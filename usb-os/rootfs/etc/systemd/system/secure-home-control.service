@@ -2,6 +2,7 @@
 Description=Secure-Home control center
 
 [Service]
+OOMScoreAdjust=-300
 WorkingDirectory=/usr/lib/secure-home
 ExecStart=/usr/bin/python3 -m secure_home.control
 Restart=always

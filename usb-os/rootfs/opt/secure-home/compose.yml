@@ -6,6 +6,7 @@ services:
     # FRIGATE_IMAGE in /etc/secure-home/frigate.env.
     image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.18.4}
     shm_size: 256mb
+    oom_score_adj: -300
     stop_grace_period: 30s
     volumes:
       - /etc/localtime:/etc/localtime:ro

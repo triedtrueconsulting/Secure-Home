@@ -100,7 +100,7 @@ sudo ./build.sh
 
 The result is `build/secure-home.img.xz`. The build only writes to its own folder.
 
-Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest` in this folder.
+Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
 
 ## What has been tested
 
