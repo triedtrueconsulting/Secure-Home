@@ -1,4 +1,9 @@
+import { alertTitle, clockTime, distanceMark, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
+
 const REFRESH_SECONDS = 5;
+// The Watch page asks for pictures and activity, which takes more work than the status.
+const WATCH_SECONDS = 20;
+const VEHICLES_SECONDS = 60;
 // Live video is the dashboard's biggest use of power, so it stops when nobody is there.
 const SLEEP_AFTER_SECONDS = 600;
 const FRIGATE = "http://127.0.0.1:5000/";
@@ -10,7 +15,10 @@ const MODES = {
 
 const $ = (selector) => document.querySelector(selector);
 let status = null;
-let tab = "cameras";
+let tab = "watch";
+let watched = { at: 0, data: { cameras: [], activity: [] } };
+let vehiclesAt = 0;
+const drawn = {};
 let enrolling = null;
 let bluetoothShown = false;
 let powerAction = null;
@@ -68,34 +76,70 @@ function fillTable(selector, rows, empty) {
   );
 }
 
-const clockTime = (seconds) =>
-  new Date(seconds * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** Whether this part of the screen needs drawing again. Redrawing would close a clip that is playing. */
+function changed(part, ...data) {
+  const now = JSON.stringify(data);
+  if (drawn[part] === now) return false;
+  drawn[part] = now;
+  return true;
+}
+
 const dayAndTime = (seconds) =>
   new Date(seconds * 1000).toLocaleString([], {
     weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
   });
 
-const DISTANCE = { near: "Near", medium: "Medium distance", far: "Far" };
-const SENSOR = { wifi: "Wi-Fi", bluetooth: "Bluetooth" };
-
-/** Short enough for the bar, naming the sensor that heard it. */
-function alertText() {
-  if (status.silent) return "";
-  return Object.entries(status.alerts).map(([kind, visit]) =>
-    [`Unknown ${SENSOR[kind]} device at ${clockTime(visit.start)}`, visit.distance, visit.place].filter(Boolean).join(", "),
-  ).join(" · ");
-}
 
 function showHeader() {
-  const { battery } = status;
+  const { battery, silent } = status;
+  $("#starting").hidden = true;
   $("#clock").textContent = clockTime(status.time);
   $("#battery").textContent = battery
     ? `${battery.percent}%${battery.charging ? "" : ", on battery"}`
     : "";
-  const text = alertText();
-  $("#alert").hidden = !text;
-  $("#alert").textContent = `${text}. Dismiss`;
-  $("#asleep-alert").textContent = text;
+  document.body.classList.toggle("silent", silent);
+  $("#silent-band").hidden = !silent;
+  $("#go-silent").hidden = silent || !status.bluetooth;
+  const alert = silent ? null : newestAlert(status.alerts);
+  $("#alert").hidden = !alert || tab === "watch";
+  $("#asleep-alert").textContent = alert ? `${alertTitle(alert)}, ${clockTime(alert.start)}` : "";
+  $("#asleep-silent").hidden = !silent;
+}
+
+async function setSilent(silent) {
+  await post("/api/bluetooth/silent", { silent });
+  await refresh();
+}
+
+async function markSeen() {
+  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen" };
+  await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
+  await refresh();
+}
+
+async function showWatch() {
+  // A new alert should not wait for its picture.
+  const alerts = JSON.stringify(status.alerts);
+  if (status.time - watched.at >= WATCH_SECONDS || watched.alerts !== alerts) {
+    watched = { at: status.time, alerts, data: await get("/api/watch") };
+  }
+  const minute = Math.floor(status.time / 60);
+  const { mode, frigate, silent } = status;
+  const root = $("#watch");
+  const playing = root.querySelector("video");
+  if (playing && !silent && Object.keys(status.alerts).length) return;
+  if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, Object.keys(status.alerts).length && minute)) return;
+  drawWatch(root, status, watched.data, { seen: markSeen, openCameras: () => open("cameras") });
+}
+
+/** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
+async function showVehicles() {
+  if (status.mode !== "full" || status.frigate !== "running") return;
+  if (status.time - vehiclesAt < VEHICLES_SECONDS) return;
+  vehiclesAt = status.time;
+  const { available, vehicles } = await get("/api/vehicles");
+  $("[data-tab=vehicles]").hidden = !available;
+  if (available && changed("vehicles", vehicles)) drawVehicles($("#vehicles"), vehicles);
 }
 
 function showCameras() {
@@ -120,19 +164,28 @@ function showCameras() {
 async function showLibrary() {
   const clips = await get("/api/clips");
   $("#no-clips").hidden = clips.length > 0;
+  if (!changed("clips", clips)) return;
   fillTable("#clips", clips.map((clip) => [
+    Object.assign(new Image(), { loading: "lazy", alt: "", src: `/clips/${clip.camera}/${clip.start}-${clip.end}.jpg` }),
     dayAndTime(clip.start),
-    clip.camera,
+    readable(clip.camera),
     `${clip.end - clip.start} s`,
     button("Play", () => {
       const player = $("#player");
       player.hidden = false;
       player.src = `/clips/${clip.camera}/${clip.start}-${clip.end}.mp4`;
       player.play();
-      $("#now-playing").textContent = `${clip.camera}, ${dayAndTime(clip.start)}`;
+      $("#now-playing").textContent = `${readable(clip.camera)}, ${dayAndTime(clip.start)}`;
       $("#library").scrollTop = 0;
     }),
   ]), "");
+}
+
+function unknownVisit(visit) {
+  const cell = document.createElement("span");
+  cell.className = "unknown";
+  cell.append(distanceMark(visit.distance, ` from ${visit.place}, ${visit.signals} signal${visit.signals === 1 ? "" : "s"}`));
+  return cell;
 }
 
 async function showNearby() {
@@ -147,7 +200,7 @@ async function showNearby() {
   const devices = nearby.devices.sort((a, b) => b.signal - a.signal);
   fillTable("#devices", devices.map((device) => [
     device.name ?? (device.own_wifi ? "On your Wi-Fi, not enrolled" : "Unknown device"),
-    DISTANCE[device.distance],
+    distanceMark(device.distance),
     device.own_wifi && !device.name
       ? button("Enroll", () => { enrolling = device.id; $("#enroll").hidden = false; $("#enroll").elements.name.focus(); })
       : "",
@@ -165,7 +218,7 @@ async function showNearby() {
   }
   fillTable("#visits", nearby.visits.map((visit) => [
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
-    `${DISTANCE[visit.distance]} from ${visit.place}, ${visit.signals} signal${visit.signals === 1 ? "" : "s"}`,
+    unknownVisit(visit),
     [
       visit.night ? "at night" : "",
       visit.enrolled_nearby.length ? `with ${visit.enrolled_nearby.join(", ")}` : "",
@@ -245,11 +298,15 @@ function showNetwork(network) {
   $("#network-internet").elements.allowed.checked = network.internet;
 }
 
+function pauseVideos() {
+  for (const video of document.querySelectorAll("video")) video.pause();
+}
+
 function sleepOrWake() {
   const asleep = status.idle_seconds >= SLEEP_AFTER_SECONDS;
   if (asleep) {
     $("#asleep time").textContent = clockTime(status.time);
-    $("#player").pause();
+    pauseVideos();
   }
   $("#asleep").hidden = !asleep;
 }
@@ -263,12 +320,15 @@ async function refresh() {
   showHeader();
   showCameras();
   if (!$("#asleep").hidden) return;
+  if (tab === "watch") await showWatch();
+  await showVehicles();
   if (tab === "cameras" && status.mode === "lite") await showLibrary();
   if (tab === "nearby") await showNearby();
   if (tab === "system") await showSystem();
 }
 
 async function open(name) {
+  if (name !== tab) pauseVideos();
   tab = name;
   for (const main of document.querySelectorAll("main")) main.classList.toggle("open", main.id === name);
   for (const item of document.querySelectorAll("nav button")) {
@@ -330,11 +390,9 @@ for (const item of document.querySelectorAll("[data-power]")) {
     $("#confirm").hidden = false;
   });
 }
-$("#alert").addEventListener("click", async () => {
-  const paths = { wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen" };
-  await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
-  await refresh();
-});
+$("#alert").addEventListener("click", () => open("watch"));
+$("#go-silent").addEventListener("click", () => setSilent(true).catch(console.error));
+$("#end-silent").addEventListener("click", () => setSilent(false).catch(console.error));
 $("#confirm-no").addEventListener("click", () => { $("#confirm").hidden = true; });
 $("#confirm-yes").addEventListener("click", async () => {
   $("#confirm").hidden = true;
@@ -353,5 +411,5 @@ for (const kind of ["keydown", "mousemove", "mousedown", "touchstart"]) {
   });
 }
 
-open("cameras");
+open("watch");
 keepRefreshing();
