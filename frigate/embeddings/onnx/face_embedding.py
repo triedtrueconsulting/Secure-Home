@@ -63,10 +63,12 @@ class FaceNetEmbedding(BaseEmbedding):
                 self.downloader.wait_for_download()
 
             # Suppress TFLite delegate creation messages that bypass Python logging
+            # TFLite threads spin while they wait for each other. When the CPU is
+            # busy, two threads can take 30 times longer than one for the same face.
             with suppress_stderr_during("tflite_interpreter_init"):
                 self.runner = Interpreter(
                     model_path=os.path.join(MODEL_CACHE_DIR, "facedet/facenet.tflite"),
-                    num_threads=2,
+                    num_threads=1,
                 )
                 self.runner.allocate_tensors()
             self.tensor_input_details = self.runner.get_input_details()

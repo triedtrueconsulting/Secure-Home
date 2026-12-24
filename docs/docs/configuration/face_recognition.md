@@ -141,6 +141,12 @@ face_recognition:
 </TabItem>
 </ConfigTabs>
 
+:::tip
+
+If it matters more that a stranger is never shown as someone you know, set `min_faces` to `3`. With the default of `1`, one lookalike frame is enough to assign a name. The trade-off is that people who are only visible for a moment, or only at night, are left unnamed more often.
+
+:::
+
 ## Usage
 
 Follow these steps to begin:
@@ -202,7 +208,7 @@ This has a few practical consequences:
 
 - A handful of wrong guesses on blurry or distant frames usually do not change the result. If Frigate sees a person as "Tom, Tom, Sam, Tom, Tom," it will still conclude the person was Tom.
 - The goal is not for every individual face crop to be correct. The goal is for each person to be recognized correctly overall, across all the faces captured while they were present.
-- A single very high confidence match will not by itself assign a sub label. Recognition must be consistent. See [I see scores above the threshold in the Recent Recognitions tab, but a sub label wasn't assigned?](#i-see-scores-above-the-threshold-in-the-recent-recognitions-tab-but-a-sub-label-wasnt-assigned) below.
+- With the default `min_faces` of `1`, a single very high confidence match can assign a sub label. Raise `min_faces` to require several matching frames. See [I see scores above the threshold in the Recent Recognitions tab, but a sub label wasn't assigned?](#i-see-scores-above-the-threshold-in-the-recent-recognitions-tab-but-a-sub-label-wasnt-assigned) below.
 
 ### Which Faces Are Worth Training?
 

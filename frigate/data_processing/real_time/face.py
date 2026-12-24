@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 
 MAX_DETECTION_HEIGHT = 1080
+# a face fills a large part of a cropped person, so less detail is needed to find it
+MAX_PERSON_DETECTION_HEIGHT = 540
 MAX_FACES_ATTEMPTS_AFTER_REC = 6
 MAX_FACE_ATTEMPTS = 12
 
@@ -134,19 +136,24 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.faces_per_second.start()
 
     def __detect_face(
-        self, input: np.ndarray, threshold: float
+        self,
+        input: np.ndarray,
+        threshold: float,
+        max_height: int = MAX_DETECTION_HEIGHT,
     ) -> tuple[int, int, int, int] | None:
         """Detect faces in input image."""
         if not self.face_detector:
             return None
 
+        input_height, input_width = input.shape[:2]
+
         # YN face detector fails at extreme definitions
         # this rescales to a size that can properly detect faces
         # still retaining plenty of detail
-        if input.shape[0] > MAX_DETECTION_HEIGHT:
-            scale_factor = MAX_DETECTION_HEIGHT / input.shape[0]
+        if input.shape[0] > max_height:
+            scale_factor = max_height / input.shape[0]
             new_width = int(scale_factor * input.shape[1])
-            input = cv2.resize(input, (new_width, MAX_DETECTION_HEIGHT))
+            input = cv2.resize(input, (new_width, max_height))
         else:
             scale_factor = 1
 
@@ -162,12 +169,16 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             if potential_face[-1] < threshold:
                 continue
 
-            raw_bbox = potential_face[0:4].astype(np.uint16)
-            x: int = int(max(raw_bbox[0], 0) / scale_factor)
-            y: int = int(max(raw_bbox[1], 0) / scale_factor)
-            w: int = int(raw_bbox[2] / scale_factor)
-            h: int = int(raw_bbox[3] / scale_factor)
-            bbox = (x, y, x + w, y + h)
+            # faces cut off by the edge of the image have negative coordinates
+            left, top, width, height = (
+                float(v) / scale_factor for v in potential_face[0:4]
+            )
+            bbox = (
+                int(max(left, 0)),
+                int(max(top, 0)),
+                int(min(left + width, input_width)),
+                int(min(top + height, input_height)),
+            )
 
             if face is None or area(bbox) > area(face):  # type: ignore[unreachable]
                 face = bbox
@@ -220,6 +231,11 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 logger.debug("Not processing due to hitting max rec attempts.")
                 return
 
+        # finding a face is wasted work until there is someone to compare it with
+        if not self.recognizer.is_ready():
+            logger.debug("Not processing face because no trained faces are loaded.")
+            return
+
         face: dict[str, Any] | None = None
 
         if self.requires_face_detection:
@@ -234,7 +250,11 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
             left, top, right, bottom = person_box
             person = bgr[top:bottom, left:right]
-            face_box = self.__detect_face(person, self.face_config.detection_threshold)
+            face_box = self.__detect_face(
+                person,
+                self.face_config.detection_threshold,
+                MAX_PERSON_DETECTION_HEIGHT,
+            )
 
             if not face_box:
                 logger.debug("Detected no faces for person object.")
