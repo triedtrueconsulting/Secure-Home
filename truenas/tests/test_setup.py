@@ -75,11 +75,32 @@ class SetupTest(unittest.TestCase):
         self.assertTrue(config["lpr"]["enabled"])
         self.assertEqual(config["cameras"], {})
 
-    def test_uses_intel_graphics(self) -> None:
+    def graphics(self, maker: str) -> None:
         vendor = self.folder / "drm" / "renderD128" / "device" / "vendor"
         vendor.parent.mkdir(parents=True)
-        vendor.write_text("0x8086\n")
-        self.assertEqual(self.run_setup()["detectors"]["ov"]["device"], "GPU")
+        vendor.write_text(f"{maker}\n")
+
+    def test_uses_intel_graphics(self) -> None:
+        self.graphics(setup.INTEL)
+        config = self.run_setup()
+        self.assertEqual(config["detectors"]["ov"]["device"], "GPU")
+        self.assertNotIn("ffmpeg", config)
+
+    def test_small_amd_computer(self) -> None:
+        self.computer("avx avx2", 11, cores=2)
+        self.graphics(setup.AMD)
+        with patch.object(setup, "amd_decodes_video", return_value=True) as check:
+            config = self.run_setup()
+        check.assert_called_once_with("/dev/dri/renderD128")
+        self.assertEqual(config["detectors"]["ov"]["device"], "CPU")
+        self.assertEqual(config["ffmpeg"]["hwaccel_args"], "preset-vaapi")
+        self.assertFalse(config["lpr"]["enabled"])
+        self.assertFalse(config["birdseye"]["enabled"])
+
+    def test_amd_graphics_that_do_not_work_are_left_alone(self) -> None:
+        self.graphics(setup.AMD)
+        with patch.object(setup, "FFMPEG", "/missing"):
+            self.assertNotIn("ffmpeg", self.run_setup())
 
     def test_little_memory_leaves_plates_off(self) -> None:
         self.computer("avx avx2", 4)

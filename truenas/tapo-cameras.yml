@@ -5,3 +5,9 @@ cameras:
 
 # Tells Frigate within seconds that a camera noticed something.
 frigate_url: http://frigate:5000
+
+# Light settings for a small NAS. For reading plates up close, use 2560 and 1440.
+# Clips from different cameras play one after another.
+width: 1280
+height: 720
+fps: 5

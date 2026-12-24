@@ -8,6 +8,10 @@ services:
     env_file: settings.env
     # Files in a TrueNAS share are often readable only by root and their owner.
     user: "0:0"
+    # Making the video costs processor time. See compose.yaml.
+    cpu_shares: 512
+    cpus: 1
+    mem_limit: 1g
     volumes:
       - /etc/localtime:/etc/localtime:ro
       # TrueNAS doesn't build again after an update, so take the code from here.

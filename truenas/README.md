@@ -13,6 +13,8 @@ Runs Secure-Home on a TrueNAS computer: recording, detection of people and vehic
 
 ## Install
 
+First open **Apps > Discover Apps** and the three-dot menu next to **Custom App**. If there is no **Install via YAML**, stop here and see [TrueNAS 24.04](#truenas-2404).
+
 1. **Make a place for it.** In TrueNAS open **Datasets**, select your pool, choose **Add Dataset**, name it `secure-home` and pick the **SMB** preset, so that you can copy files to it from your computer. Allow only your own user on the share, because the folder will hold camera passwords and recordings.
 2. **Set a limit.** Give the dataset a quota, such as 500 GiB. When it is almost full, the oldest recordings are deleted. Without a quota, recordings can fill the whole pool.
 3. **Copy the files.** Unpack `secure-home-truenas.zip` and copy what is *inside* its `secure-home` folder to the share.
@@ -45,6 +47,28 @@ Never list a camera on both the netbook and the NAS. It would drain the battery 
 
 A camera that you delete in Secure-Home comes back at the next start if the netbook or `tapo-cameras.yml` still has it. Remove it there first.
 
+## TrueNAS 24.04
+
+This version runs apps in a different way and has to be updated to 24.10 first. **Don't do that before saving your other apps.** Since June 2025 TrueNAS [no longer moves them over by itself](https://www.truenas.com/blog/app-migration-deadline/), so a movie app has to be installed again afterwards. Films and other files in your datasets are not part of the app, and stay.
+
+1. In **System > General**, save the configuration file, with the secret seed, to another computer.
+2. For every app, take pictures of its settings, above all the storage paths. If its settings are kept in an `ixVolume` or PVC instead of a folder of your own, copy them to a dataset of their own first.
+3. Make a recursive snapshot of the pool.
+4. Update to 24.10, one version at a time. Don't upgrade the pool (its ZFS features), so that going back stays possible.
+5. Install the movie app again with the same folders, and check that it plays. Then install Secure-Home.
+
+If something goes wrong, choose the old version under **System > Boot** and restart. TrueNAS 24.10 [leaves the old apps' data as it was](https://www.truenas.com/docs/scale/24.10/gettingstarted/scalereleasenotes/).
+
+## On a small NAS that also streams movies
+
+Tuned for an AMD A6-9225 with two cores and 11 GB of memory. It starts with finding people and vehicles only, on small pictures, 5 times a second.
+
+- **Limits** are in `compose.yaml`: at most one and a half processor cores and 3 GB of memory, and other apps go first when the processor is busy. Movies can slow detection down, but not stop it.
+- **AMD graphics** are used for decoding the camera video if a test on the first start works. The `setup` log says so. Detection still runs on the processor, because Frigate can't use a chip this old for it.
+- **Movies:** choose Direct Play or original quality in the player. Converting a movie can take the whole processor.
+- **Tapo cameras:** let the netbook collect them if you can. That saves the NAS the work of making the video.
+- **More features:** run it for a few days first. Then turn on plate reading (`lpr`, and `vehicle_recognition` for the log), and later face recognition with the `small` model. Turn on one at a time. If movies stutter or detection falls behind, turn the last one off.
+
 ## Vehicle color, make and model
 
 The log starts with time, photo and plate. Color, make and model need an AI model, which can run on the NAS if it has a strong graphics card, on another computer, or at a cloud provider. See [the vehicle log guide](../docs/docs/configuration/vehicle_log.md).
@@ -73,7 +97,7 @@ Stop the app. Delete `app` and `tapo-bridge` from the share, copy those two and 
 
 ## What has been tested
 
-With Docker Compose on an ordinary Linux computer, not on TrueNAS: installing with the text above, the first start, handing over a camera from the real Tapo bridge program, and an update. The settings it writes were loaded by this repository's own settings check.
+With Docker Compose on an ordinary Linux computer, not on TrueNAS: installing with the text above, the first start, handing over a camera from the real Tapo bridge program, and an update. The settings it writes were loaded by this repository's own settings check, including those for an AMD computer. The limits were checked to be in force, but not under load.
 
 Not tested: TrueNAS itself, the real Frigate image with this code laid over it, detection, a graphics chip, and a real camera. The Frigate image could not be downloaded where this was made, so a stand-in took its place.
 
