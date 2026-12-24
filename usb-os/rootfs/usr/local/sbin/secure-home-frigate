@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start Frigate in Docker, downloading it the first time.
+set -eu
+systemctl start docker.service
+cd /opt/secure-home
+PYTHONPATH=/usr/lib/secure-home python3 -c 'from secure_home.cameras import ensure_frigate_config as f; f()'
+mkdir -p /srv/secure-home/recordings
+set -- -f compose.yml
+[ -e /dev/dri/renderD128 ] && set -- "$@" -f compose.gpu.yml
+[ -e /etc/secure-home/frigate.env ] && set -- --env-file /etc/secure-home/frigate.env "$@"
+exec docker compose --progress quiet "$@" up --no-log-prefix

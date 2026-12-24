@@ -1,0 +1,17 @@
+[Unit]
+Description=Tapo cameras to Frigate
+ConditionPathExists=/etc/secure-home/tapo.yml
+After=network.target
+
+[Service]
+OOMScoreAdjust=-300
+ExecCondition=/usr/local/sbin/secure-home-mode full screen
+User=secure-home
+WorkingDirectory=/usr/lib/secure-home
+EnvironmentFile=/etc/secure-home/tapo.env
+ExecStart=/opt/secure-home/venv/bin/python -m tapo_bridge /etc/secure-home/tapo.yml /srv/secure-home/clips
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

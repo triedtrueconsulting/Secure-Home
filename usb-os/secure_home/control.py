@@ -1,0 +1,405 @@
+"""The control center shown on the netbook: python3 -m secure_home.control
+
+Answers only to the browser on this computer. Phones and other computers use
+Frigate's own page, which asks for a password.
+"""
+
+import json
+import logging
+import re
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from . import camera_net, cameras, files, watch
+
+try:
+    # Added by the Bluetooth sensor
+    from . import bluetooth_view, silent
+except ImportError:
+    bluetooth_view = silent = None
+
+logger = logging.getLogger(__name__)
+
+ADDRESS = ("127.0.0.1", 8080)
+WEB = Path(__file__).parent / "web"
+PAGES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/style.css": ("style.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/watch.js": ("watch.js", "text/javascript"),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/bluetooth.js": ("bluetooth.js", "text/javascript"),
+}
+CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg)")
+FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
+MAX_CLIPS = 200
+CHUNK = 256 * 1024
+
+
+class RequestError(ValueError):
+    """A request the control center cannot carry out, with a reason to show."""
+
+
+def service_state(name: str) -> str:
+    result = subprocess.run(
+        ["systemctl", "is-active", name], capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+def frigate_state(mode: str) -> str:
+    if mode == "lite":
+        return "not used"
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:5000/api/version", timeout=2):
+            return "running"
+    except urllib.error.HTTPError as error:
+        # On a control screen, 401 is the other computer asking to sign in.
+        if mode == "screen" and error.code < 500:
+            return "running"
+    except OSError:
+        pass
+    if mode == "screen":
+        return "not reachable"
+    images = subprocess.run(
+        ["docker", "image", "ls", "-q", "ghcr.io/blakeblackshear/frigate"],
+        capture_output=True,
+        text=True,
+    )
+    return "starting" if images.stdout.strip() else "downloading"
+
+
+def local_address() -> str | None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # sends nothing, only picks a route
+            return probe.getsockname()[0]
+        except OSError:
+            return None
+
+
+def battery() -> dict[str, Any] | None:
+    for supply in Path("/sys/class/power_supply").glob("BAT*"):
+        try:
+            return {
+                "percent": int((supply / "capacity").read_text()),
+                "charging": (supply / "status").read_text().strip() != "Discharging",
+            }
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def idle_seconds() -> int:
+    try:
+        return int(files.IDLE.read_text()) // 1000
+    except (OSError, ValueError):
+        return 0
+
+
+def wifi_alert(now: dict[str, Any]) -> dict[str, Any] | None:
+    """The visit to warn about: the open one, or a night visit nobody dismissed."""
+    seen = files.read_json(files.WIFI_SEEN, 0)
+    logged = files.read_json(files.WIFI_LOG, [])
+    nights = [visit for visit in logged if visit.get("night")]
+    for visit in (now.get("visit"), *nights[-1:]):
+        if visit and visit["start"] > seen:
+            return visit
+    return None
+
+
+def dismiss_alert(_body: dict[str, Any]) -> None:
+    files.write_json(files.WIFI_SEEN, time.time())
+
+
+def status() -> dict[str, Any]:
+    settings = files.load_settings()
+    disk = shutil.disk_usage(files.DATA)
+    wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
+    bluetooth = bluetooth_view.view() if bluetooth_view else {}
+    frigate = frigate_state(settings["mode"])
+    alerts = {
+        "camera": watch.camera_alert(settings) if frigate == "running" else None,
+        "wifi": wifi_alert(wifi),
+        "bluetooth": bluetooth.get("alert"),
+    }
+    return {
+        "mode": settings["mode"],
+        "server": settings["server"],
+        "frigate": frigate,
+        "address": local_address(),
+        "disk_free_gb": round(disk.free / 1e9, 1),
+        "disk_used_percent": round(100 * disk.used / disk.total),
+        "battery": battery(),
+        "idle_seconds": idle_seconds(),
+        "time": time.time(),
+        "alerts": {kind: visit for kind, visit in alerts.items() if visit},
+        "bluetooth": bluetooth_view is not None,
+        "silent": bool(silent and silent.get()),
+    }
+
+
+def nearby() -> dict[str, Any]:
+    wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
+    enrolled = files.read_json(files.DEVICES, {})
+    settings = files.load_settings()
+    return {
+        "state": wifi["state"],
+        "settings": settings["wifi"] | {"night": settings["night"]},
+        "visits": files.read_json(files.WIFI_LOG, [])[::-1],
+        # Addresses stay on this side. The page works with short numbers instead.
+        "devices": [
+            {key: value for key, value in device.items() if key != "address"}
+            for device in wifi.get("devices", [])
+        ],
+        "enrolled": sorted(set(enrolled.values()), key=str.lower),
+    }
+
+
+def enroll(body: dict[str, Any]) -> None:
+    name = str(body.get("name", "")).strip()
+    if not 1 <= len(name) <= 40:
+        raise RequestError("Enter the person's name")
+    if body.get("agreed") is not True:
+        raise RequestError("Only enroll a phone when its owner knows and agrees")
+    for device in files.read_json(files.WIFI_NOW, {}).get("devices", []):
+        if device["id"] == body.get("id"):
+            break
+    else:
+        raise RequestError("That device is no longer nearby")
+    if not device["own_wifi"]:
+        raise RequestError("The phone has to be connected to the farm Wi-Fi first")
+    enrolled = files.read_json(files.DEVICES, {})
+    enrolled[device["address"]] = name
+    files.write_json(files.DEVICES, enrolled)
+
+
+def forget(body: dict[str, Any]) -> None:
+    enrolled = files.read_json(files.DEVICES, {})
+    kept = {a: name for a, name in enrolled.items() if name != body.get("name")}
+    files.write_json(files.DEVICES, kept)
+
+
+def save_wifi(body: dict[str, Any]) -> None:
+    settings = files.load_settings()
+    signal, days = body.get("min_signal"), body.get("keep_days")
+    camera = str(body.get("camera", "")).strip()
+    place = str(body.get("place", "")).strip()
+    night = {"from": body.get("night_from"), "to": body.get("night_to")}
+    if not 1 <= len(place) <= 40:
+        raise RequestError("Enter where the adapter is")
+    for clock in night.values():
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(clock)):
+            raise RequestError("Night hours should look like 20:00")
+    if type(signal) is not int or not -95 <= signal <= -30:
+        raise RequestError("Range must be from -95 to -30")
+    if type(days) is not int or not 1 <= days <= 90:
+        raise RequestError("Keep the log for 1 to 90 days")
+    if camera and not re.fullmatch(r"[A-Za-z0-9_-]+", camera):
+        raise RequestError("Use the camera's name exactly as Frigate shows it")
+    settings["wifi"] |= {
+        "enabled": body.get("enabled") is True,
+        "min_signal": signal,
+        "keep_days": days,
+        "camera": camera,
+        "place": place,
+    }
+    settings["night"] = night
+    files.save_settings(settings)
+    subprocess.run(
+        ["systemctl", "--no-block", "restart", "secure-home-wifi"], check=True
+    )
+
+
+def clips() -> list[dict[str, Any]]:
+    return watch.clips()[:MAX_CLIPS]
+
+
+def add_camera(body: dict[str, Any]) -> None:
+    cameras.add_camera(
+        str(body.get("name", "")).strip(),
+        str(body.get("host", "")).strip(),
+        str(body.get("password", "")),
+        files.load_settings()["mode"],
+    )
+
+
+def camera_network() -> dict[str, Any]:
+    settings = camera_net.load()
+    if settings is None:
+        return {"kind": "none", "connected": []}
+    shown = {key: settings[key] for key in ("kind", "name", "password", "internet")}
+    return shown | {
+        "state": service_state("secure-home-camera-net"),
+        "connected": camera_net.connected(),
+    }
+
+
+def set_camera_internet(body: dict[str, Any]) -> None:
+    camera_net.set_internet(body.get("allowed") is True)
+
+
+def remove_camera(body: dict[str, Any]) -> None:
+    cameras.remove_camera(str(body.get("name")), files.load_settings()["mode"])
+
+
+def power(body: dict[str, Any]) -> None:
+    action = body.get("action")
+    if action == "setup":
+        (files.ETC / "ready").unlink(missing_ok=True)
+        action = "reboot"
+    if action not in ("reboot", "poweroff"):
+        raise RequestError("Unknown action")
+    subprocess.run(["systemctl", "--no-block", action], check=True)
+
+
+READ = {
+    "/api/status": status,
+    "/api/nearby": nearby,
+    "/api/clips": clips,
+    "/api/watch": watch.summary,
+    "/api/vehicles": watch.vehicles,
+    "/api/cameras": cameras.list_cameras,
+    "/api/camera-network": camera_network,
+}
+BLUETOOTH = "/api/bluetooth"
+CHANGE = {
+    "/api/nearby/enroll": enroll,
+    "/api/nearby/forget": forget,
+    "/api/nearby/seen": dismiss_alert,
+    "/api/nearby/settings": save_wifi,
+    "/api/watch/seen": watch.dismiss_camera_alerts,
+    "/api/cameras/add": add_camera,
+    "/api/cameras/remove": remove_camera,
+    "/api/camera-network/internet": set_camera_internet,
+    "/api/power": power,
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+
+    def do_GET(self) -> None:
+        if not self._from_this_computer():
+            return
+        page = PAGES.get(self.path)
+        if page and (WEB / page[0]).exists():
+            self._send(200, (WEB / page[0]).read_bytes(), page[1])
+        elif self.path in READ:
+            self._send_json(200, READ[self.path]())
+        elif self.path == BLUETOOTH and bluetooth_view:
+            self._send_json(200, bluetooth_view.view())
+        elif match := CLIP_PATH.fullmatch(self.path):
+            clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
+            if match[3] == "mp4":
+                self._send_clip(clip)
+            elif image := watch.picture(clip):
+                self._send(200, image, "image/jpeg", keep=True)
+            else:
+                self._send_json(404, {"error": "No picture"})
+        elif (match := FONT_PATH.fullmatch(self.path)) and (
+            font := WEB / "fonts" / match[1]
+        ).exists():
+            self._send(200, font.read_bytes(), "font/woff2", keep=True)
+        else:
+            self._send_json(404, {"error": "Not found"})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(min(length, 65536))
+        if not self._from_this_computer():
+            return
+        # Another page cannot send this type without asking first, and is refused then.
+        if self.headers.get("Content-Type") != "application/json":
+            self._send_json(415, {"error": "Expected JSON"})
+            return
+        action = CHANGE.get(self.path)
+        if bluetooth_view and self.path.startswith(f"{BLUETOOTH}/"):
+            name = self.path.removeprefix(f"{BLUETOOTH}/")
+            action = partial(bluetooth_view.act, name)
+        if action is None:
+            self._send_json(404, {"error": "Not found"})
+            return
+        try:
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise RequestError("Expected an object")
+            action(body)
+        except ValueError as error:  # includes unreadable JSON
+            self._send_json(400, {"error": str(error)})
+        else:
+            self._send_json(200, {})
+
+    def _from_this_computer(self) -> bool:
+        if self.headers.get("Host") == f"{ADDRESS[0]}:{ADDRESS[1]}":
+            return True
+        self._send_json(403, {"error": "Not allowed"})
+        return False
+
+    def _send_json(self, code: int, data: Any) -> None:
+        self._send(code, json.dumps(data).encode(), "application/json")
+
+    def _send(self, code: int, body: bytes, kind: str, keep: bool = False) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=86400" if keep else "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_clip(self, path: Path) -> None:
+        """Send a video, or the part of it the player asks for."""
+        try:
+            file = path.open("rb")
+        except FileNotFoundError:
+            self._send_json(404, {"error": "This clip has been deleted"})
+            return
+        with file:
+            size = path.stat().st_size
+            start, end = 0, size - 1
+            wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            if wanted:
+                start = int(wanted[1])
+                end = min(int(wanted[2] or end), end)
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+            self.send_response(206 if wanted else 200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            if wanted:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            file.seek(start)
+            left = end - start + 1
+            try:
+                while left and (chunk := file.read(min(CHUNK, left))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except ConnectionError:
+                pass  # the player skipped ahead or closed
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

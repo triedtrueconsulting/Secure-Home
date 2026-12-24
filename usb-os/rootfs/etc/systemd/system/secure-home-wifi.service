@@ -1,0 +1,18 @@
+[Unit]
+Description=Notice Wi-Fi devices near the USB adapter
+After=NetworkManager.service
+
+[Service]
+OOMScoreAdjust=-300
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.wifi_watch
+Restart=on-failure
+RestartSec=10
+Nice=5
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/secure-home /var/lib/secure-home
+
+[Install]
+WantedBy=multi-user.target

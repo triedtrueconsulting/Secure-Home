@@ -1,0 +1,18 @@
+xset s off
+# The dashboard stops its video after 10 minutes without use; then the screen turns off.
+xset +dpms dpms 660 660 660
+xsetroot -solid '#14171a' -cursor_name left_ptr
+amixer -q sset Master 80% unmute 2>/dev/null
+touch "$XDG_RUNTIME_DIR/woken"
+while sleep 5; do
+  xprintidle >/run/secure-home/kiosk/idle
+  if [ /run/secure-home/wake -nt "$XDG_RUNTIME_DIR/woken" ]; then
+    touch "$XDG_RUNTIME_DIR/woken"
+    xset dpms force on
+    aplay -q /usr/lib/secure-home/alert.wav 2>/dev/null
+  fi
+done &
+cd /usr/lib/secure-home
+# If memory runs out, close this before the cameras. It opens again by itself.
+echo 800 >/proc/$$/oom_score_adj
+exec python3 -m secure_home.kiosk

@@ -1,0 +1,189 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+from secure_home import cameras, control, files, hardware
+
+PHONE = "a2:b4:c6:d8:e0:f2"
+
+
+class ControlTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        base = Path(folder.name)
+        places = {
+            "ETC": base,
+            "DATA": base,
+            "SETTINGS": base / "settings.json",
+            "TAPO_CONFIG": base / "tapo.yml",
+            "TAPO_PASSWORD": base / "tapo.env",
+            "FRIGATE_CONFIG": base / "frigate" / "config.yml",
+            "CLIPS": base / "clips",
+            "DEVICES": base / "devices.json",
+            "WIFI_LOG": base / "log.json",
+            "WIFI_NOW": base / "wifi.json",
+            "WIFI_SEEN": base / "seen.json",
+        }
+        for name, path in places.items():
+            patch = mock.patch.object(files, name, path)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for target in ("subprocess.run", "shutil.chown"):
+            patch = mock.patch(target)
+            self.run = patch.start()
+            self.addCleanup(patch.stop)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), control.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_port
+
+    def request(self, method, path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(connection.close)
+        headers = {"Host": "127.0.0.1:8080", **headers}
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        return response, response.read()
+
+    def post(self, path, body):
+        kind = {"Content-Type": "application/json"}
+        response, answer = self.request("POST", path, json.dumps(body), **kind)
+        return response.status, json.loads(answer)
+
+    def test_refuses_other_pages(self):
+        response, _ = self.request("GET", "/api/status", Host="evil.example")
+        self.assertEqual(response.status, 403)
+        response, _ = self.request(
+            "POST",
+            "/api/power",
+            '{"action": "poweroff"}',
+            **{"Content-Type": "text/plain"},
+        )
+        self.assertEqual(response.status, 415)
+
+    def test_enrolling_needs_consent_and_the_farm_wifi(self):
+        devices = [
+            {"id": 1, "own_wifi": False, "address": "x"},
+            {"id": 2, "own_wifi": True, "address": PHONE},
+        ]
+        files.write_json(files.WIFI_NOW, {"state": "listening", "devices": devices})
+        enroll = "/api/nearby/enroll"
+        self.assertEqual(self.post(enroll, {"id": 2, "name": "Sam"})[0], 400)
+        self.assertEqual(
+            self.post(enroll, {"id": 1, "name": "Sam", "agreed": True})[0], 400
+        )
+        self.assertEqual(
+            self.post(enroll, {"id": 2, "name": "Sam", "agreed": True})[0], 200
+        )
+        self.assertEqual(files.read_json(files.DEVICES, {}), {PHONE: "Sam"})
+        _, page = self.request("GET", "/api/nearby")
+        self.assertNotIn(PHONE.encode(), page)
+        self.post("/api/nearby/forget", {"name": "Sam"})
+        self.assertEqual(files.read_json(files.DEVICES, {}), {})
+
+    def test_night_alert_stays_until_dismissed(self):
+        day = {"start": 10, "end": 20, "night": False}
+        night = {"start": 30, "end": 40, "night": True}
+        files.write_json(files.WIFI_LOG, [day])
+        self.assertIsNone(control.wifi_alert({}))
+        files.write_json(files.WIFI_LOG, [day, night, day | {"start": 50, "end": 60}])
+        self.assertEqual(control.wifi_alert({}), night)
+        control.dismiss_alert({})
+        self.assertIsNone(control.wifi_alert({}))
+
+    def test_three_cameras_at_most(self):
+        files.save_settings(files.load_settings() | {"mode": "lite"})
+        for number in range(1, 5):
+            camera = {
+                "name": f"cam{number}",
+                "host": f"192.168.1.{number}",
+                "password": "secret",
+            }
+            status, _ = self.post("/api/cameras/add", camera)
+            self.assertEqual(status, 200 if number <= 3 else 400)
+        self.assertEqual(yaml.safe_load(files.TAPO_CONFIG.read_text())["max_gb"], 12)
+
+    def test_adding_a_camera_in_full_mode(self):
+        files.write_json(files.SETTINGS, {"mode": "full"})
+        camera = {"name": "barn", "host": "192.168.1.50", "password": 'a"b$c\\d'}
+        self.assertEqual(self.post("/api/cameras/add", camera), (200, {}))
+        self.assertEqual(
+            files.TAPO_PASSWORD.read_text(), 'TAPO_PASSWORD="a\\"b\\$c\\\\d"\n'
+        )
+        self.assertEqual(files.TAPO_PASSWORD.stat().st_mode & 0o777, 0o600)
+        text = files.FRIGATE_CONFIG.read_text()
+        self.assertIn("# Plate and face reading", text)
+        config = yaml.safe_load(text)
+        self.assertIn("barn", config["go2rtc"]["streams"])
+        self.assertEqual(config["cameras"]["barn"]["detect"]["width"], 1280)
+        self.assertEqual(self.post("/api/cameras/add", camera)[0], 400)
+
+        second = {"name": "gate", "host": "192.168.1.51"}
+        self.assertEqual(self.post("/api/cameras/add", second)[0], 200)
+        self.assertEqual(self.post("/api/cameras/remove", {"name": "barn"})[0], 200)
+        self.assertEqual(cameras.list_cameras(), {"gate": "192.168.1.51"})
+        config = yaml.safe_load(files.FRIGATE_CONFIG.read_text())
+        self.assertEqual(list(config["cameras"]), ["gate"])
+        self.assertEqual(list(config["go2rtc"]["streams"]), ["gate"])
+
+    def test_camera_mistakes_are_explained(self):
+        for change in ({"name": "../x"}, {"host": "barn"}, {"password": ""}):
+            camera = {"name": "barn", "host": "192.168.1.50", "password": "p"} | change
+            status, answer = self.post("/api/cameras/add", camera)
+            self.assertEqual(status, 400)
+            self.assertTrue(answer["error"])
+        self.assertFalse(files.TAPO_CONFIG.exists())
+
+    def test_clips_can_be_listed_and_skipped_through(self):
+        folder = files.CLIPS / "barn" / "played"
+        folder.mkdir(parents=True)
+        (folder / "100-130+95.mp4").write_bytes(b"0123456789")
+        _, listing = self.request("GET", "/api/clips")
+        self.assertEqual(
+            json.loads(listing),
+            [{"camera": "barn", "start": 100, "end": 130, "file": "100-130+95"}],
+        )
+        response, body = self.request(
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=2-4"
+        )
+        self.assertEqual((response.status, body), (206, b"234"))
+        self.assertEqual(response.getheader("Content-Range"), "bytes 2-4/10")
+        response, body = self.request(
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=8-"
+        )
+        self.assertEqual(body, b"89")
+        response, _ = self.request(
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=10-"
+        )
+        self.assertEqual(response.status, 416)
+        response, _ = self.request("GET", "/clips/../../etc/passwd")
+        self.assertEqual(response.status, 404)
+
+
+class HardwareTest(unittest.TestCase):
+    def suggest(self, flags, megabytes):
+        return hardware.suggest_mode(
+            f"model name : Test\nflags\t\t: {flags}\n",
+            f"MemTotal: {megabytes * 1024} kB",
+        )
+
+    def test_suggestions(self):
+        self.assertEqual(self.suggest("sse4_2 avx avx2", 3800)[0], "full")
+        self.assertEqual(self.suggest("sse4_2 avx avx2", 1900)[0], "lite")
+        mode, reason = self.suggest("sse4_2", 3800)
+        self.assertEqual(mode, "lite")
+        self.assertIn("AVX or AVX2", reason)
+
+
+if __name__ == "__main__":
+    unittest.main()

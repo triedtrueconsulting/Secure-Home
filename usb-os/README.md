@@ -1,0 +1,124 @@
+# Secure-Home USB system
+
+A Linux system on a USB stick that starts straight into the Secure-Home control center. It is Ubuntu 24.04 with everything unneeded left out. It does not touch the computer's own drive.
+
+**Status: tested in a virtual machine only.** See [What has been tested](#what-has-been-tested).
+
+## What you need
+
+- A computer with a 64-bit Intel or AMD processor.
+- A USB stick of 32 GB or more, USB 3 if the computer has it. Everything on the stick is erased.
+- Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
+- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA. That one hears 2.4 GHz only and has no Bluetooth.
+
+## Make the stick
+
+1. Install [balenaEtcher](https://etcher.balena.io) on any computer.
+2. Choose `secure-home.img.xz`, choose the USB stick, and press Flash. You do not need to unpack the file.
+3. Put the stick in the netbook, turn it on and press Esc (many Asus models) or F2 to choose the USB stick.
+
+If the stick is not offered, turn off Fast Boot in the BIOS, or turn on Launch CSM on older models.
+
+## First start
+
+A few questions appear: a maintenance password, how the cameras connect, internet, time zone, and what the computer should do. There are no preset passwords.
+
+The three ways to run:
+
+| | What it does | Needs |
+|---|---|---|
+| **Full** | Frigate records and detects people and cars here | Processor with AVX and AVX2, 4 GB of memory |
+| **Lite** | Collects and shows clips from Tapo cameras. The camera does the detection | Any 64-bit processor |
+| **Control screen** | Shows Frigate running on a stronger computer | Any 64-bit processor |
+
+Setup checks the processor and suggests one. Many netbooks, and most Intel Atom, Celeron and Pentium models before 2020, have no AVX. [Frigate requires it](https://docs.frigate.video/frigate/planning_setup).
+
+Full mode downloads Frigate on its first start, so it needs internet once. It uses the official Frigate 0.18.4, the version this repository is based on. To use your own build, put `FRIGATE_IMAGE=...` in `/etc/secure-home/frigate.env`.
+
+## The screen
+
+It opens on **Watch**: the newest open alert, the latest picture from each camera, and the last 24 hours.
+
+- **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
+- **Mark as seen** closes every open alert.
+- **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
+- **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
+
+Orange means unknown, or needs attention. The page answers only to this computer, so phones open Frigate instead.
+
+## Cameras
+
+The built-in Wi-Fi card can make a private 2.4 GHz network for the cameras. Setup checks that the card supports this and says so if it doesn't. The range is about that of a phone hotspot. For more, plug an outdoor access point into the network port, turn off its own DHCP, and choose "outdoor access point" in setup.
+
+In Control screen mode the cameras can still join this computer. The System page shows the address to add to Frigate on the other computer, such as a TrueNAS server.
+
+To add a Tapo camera:
+
+1. Put a microSD card in it. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
+2. On the System page, choose **Use this address** next to the camera, give it a name, and enter your Tapo account password.
+
+Clips arrive about every 10 minutes, to spare the camera's battery. Keep alerts on in the Tapo app for immediate warnings. Limits are explained in `tapo-bridge/README.md`.
+
+Cameras with an RTSP feed are added in Frigate itself, in Full mode.
+
+## Wi-Fi watch
+
+The USB adapter listens for phones and other Wi-Fi devices around it. It only receives. It never connects to, or interferes with, anything.
+
+- **Enrolled devices** are shown by name. To enroll a phone, connect it to the camera Wi-Fi, then choose **Enroll** on the Nearby page. Do this only when its owner knows and agrees.
+- **Unknown devices** are logged as a visit: time, near, medium or far, and number of signals. The device's address is not saved, so nobody can be identified or recognized on another day.
+- **At night** an unknown device turns the screen on, plays a sound, and stays on screen until dismissed.
+- Devices using other networks, such as a neighbor's, are ignored.
+- Visits are deleted after 14 days. You can change this.
+
+One adapter cannot tell direction, and distance is rough. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
+
+## Power and processor use
+
+- Detection looks at 5 small pictures a second. Video is saved without converting it.
+- Without motion, nothing is kept.
+- After 10 minutes without use the dashboard stops its video, and the screen turns off.
+- Docker and Frigate are not started in Lite and Control screen mode.
+- Closing the lid does not stop it.
+
+## Upkeep
+
+- Security updates install by themselves. If one needs a restart, it happens at 12:00.
+- For repairs, press Ctrl+Alt+F2 and sign in as `farm` with the maintenance password. Ctrl+Alt+F1 goes back.
+- Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
+- The stick holds camera and Wi-Fi passwords and is not encrypted.
+- USB sticks wear out from constant recording. A small USB SSD lasts longer.
+
+## Build the image
+
+On Ubuntu or Debian, with `tapo-bridge/` in this repository:
+
+```sh
+sudo apt install debootstrap e2fsprogs dosfstools mtools fdisk xz-utils
+sudo ./build.sh
+```
+
+The result is `build/secure-home.img.xz`. The build only writes to its own folder.
+
+Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
+
+## What has been tested
+
+All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netbook, Alfa adapter, Bluetooth sensor or Tapo camera has been used yet.
+
+| Works | |
+|---|---|
+| Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
+| First start | All questions, and the system grows to fill the stick |
+| The computer's own drive | Unchanged after a start and a full setup |
+| Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
+| Clips | H.264 and H.265 clips play in the dashboard |
+| Control screen mode | With a stand-in web page in place of Frigate |
+| Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
+| Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
+
+| Not tested | Why |
+|---|---|
+| Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
+| Sound | The virtual machine has no sound card |
+| Wi-Fi range, battery use and heat | Needs the real equipment |

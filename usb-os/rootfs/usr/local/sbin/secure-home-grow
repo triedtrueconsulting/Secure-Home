@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stretch the main partition over the rest of the drive Secure-Home started from.
+# Other drives in the computer are not touched.
+set -eu
+partition=$(findmnt -no SOURCE /)
+number=$(cat "/sys/class/block/$(basename "$partition")/partition")
+disk=/dev/$(lsblk -no PKNAME "$partition")
+status=0
+growpart "$disk" "$number" || status=$?
+[ "$status" -le 1 ] || exit "$status" # 1 means there was nothing to grow
+resize2fs "$partition"
+touch /var/lib/secure-home/grown

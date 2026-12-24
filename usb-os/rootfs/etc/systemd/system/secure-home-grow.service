@@ -1,0 +1,11 @@
+[Unit]
+Description=Use the whole USB stick
+ConditionPathExists=!/var/lib/secure-home/grown
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/secure-home-grow
+
+[Install]
+WantedBy=multi-user.target
