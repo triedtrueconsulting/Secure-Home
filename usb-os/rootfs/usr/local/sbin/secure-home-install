@@ -132,6 +132,22 @@ EOF
   say 100 "Done"
 }
 
+# The programs are on the stick, so once it is out only the shell itself is sure to work.
+finish() {
+  local stick
+  stick=$(drive_of "$(findmnt -no SOURCE "$medium")")
+  clear
+  printf '\n\n   Secure-Home is installed.\n\n'
+  printf '   Take the USB stick out now. The computer restarts and opens the dashboard by itself.\n'
+  printf '   If nothing happens, press Enter.\n'
+  while [ -b "$stick" ]; do
+    read -r -t 1 && break
+  done
+  echo s >/proc/sysrq-trigger
+  read -r -t 2
+  echo b >/proc/sysrq-trigger
+}
+
 main() {
   dmesg --console-off 2>/dev/null
   clear
@@ -178,10 +194,7 @@ After this, the rest is automatic. Keep the charger plugged in." 17 70; then
 
   set -o pipefail
   if install_to "$drive" "$zone" | whiptail --title "$title" --gauge "Starting..." 8 70 0; then
-    box --msgbox "Secure-Home is installed.
-
-Take the USB stick out, then press Enter. The computer restarts and opens the dashboard by itself." 12 70
-    systemctl reboot
+    finish
   else
     stop "The installation did not finish. The drive may be faulty or full.
 

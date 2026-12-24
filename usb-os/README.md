@@ -1,27 +1,33 @@
 # Secure-Home USB system
 
-A Linux system on a USB stick that starts straight into the Secure-Home control center. It is Ubuntu 24.04 with everything unneeded left out. It does not touch the computer's own drive.
+A Linux system on a USB stick that starts straight into the Secure-Home control center. It is Ubuntu 24.04 with everything unneeded left out. It can run from the stick, or be installed on the computer's own drive.
 
 **Status: tested in a virtual machine only.** See [What has been tested](#what-has-been-tested).
 
 ## What you need
 
 - A computer with a 64-bit Intel or AMD processor.
-- A USB stick of 32 GB or more, USB 3 if the computer has it. Everything on the stick is erased.
+- A USB stick. 1 GB is enough for the installer. Everything on the stick is erased.
+- To install: a built-in drive of 16 GB or more.
 - Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
 - For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA (Atheros AR9271) or the older AWUS036H. Both hear 2.4 GHz only and have no Bluetooth.
 
-## Make the stick
+## Install it on a computer
 
-1. Install [balenaEtcher](https://etcher.balena.io) on any computer.
-2. Choose `secure-home.img.xz`, choose the USB stick, and press Flash. You do not need to unpack the file.
-3. Put the stick in the netbook, turn it on and press Esc (many Asus models) or F2 to choose the USB stick.
+This erases the computer's own drive, Windows included. Copy anything you want to keep first.
 
-If the stick is not offered, turn off Fast Boot in the BIOS, or turn on Launch CSM on older models.
+1. In [Rufus](https://rufus.ie), choose `secure-home.iso` and the USB stick, and press Start. If Rufus asks, choose **DD Image mode**. The stick is erased.
+2. Put the stick in the computer, turn it on and press Esc (many Asus models) or F2 to choose the stick. If it is not offered, turn off Fast Boot in the BIOS.
+3. Choose your time zone, then **Erase and install**. The screen names the drive. USB sticks and memory cards are never offered.
+4. When it says so, take the stick out. The computer restarts and the dashboard opens by itself.
 
-## First start
+There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `FarmCameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
 
-A few questions appear: a maintenance password, how the cameras connect, internet, time zone, and what the computer should do. There are no preset passwords.
+## Run it from a stick instead
+
+This leaves the computer's own drive alone. It uses the other file, `secure-home.img.xz`, and a stick of 32 GB or more. Write it with Rufus or [balenaEtcher](https://etcher.balena.io). You do not need to unpack it.
+
+The first start asks a few questions: a maintenance password, how the cameras connect, internet, time zone, and what the computer should do. There are no preset passwords.
 
 The three ways to run:
 
@@ -33,7 +39,7 @@ The three ways to run:
 
 Setup checks the processor and suggests one. Many netbooks, and most Intel Atom, Celeron and Pentium models before 2020, have no AVX. [Frigate requires it](https://docs.frigate.video/frigate/planning_setup).
 
-Full mode downloads Frigate on its first start, so it needs internet once. It uses the official Frigate 0.18.4, the version this repository is based on. To use your own build, put `FRIGATE_IMAGE=...` in `/etc/secure-home/frigate.env`.
+Full mode downloads Docker and Frigate on its first start, so it needs internet once. It uses the official Frigate 0.18.4, the version this repository is based on. To use your own build, put `FRIGATE_IMAGE=...` in `/etc/secure-home/frigate.env`.
 
 ## The screen
 
@@ -157,11 +163,11 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 On Ubuntu or Debian, with `tapo-bridge/` in this repository:
 
 ```sh
-sudo apt install debootstrap e2fsprogs dosfstools mtools fdisk xz-utils
+sudo apt install debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils
 sudo ./build.sh
 ```
 
-The result is `build/secure-home.img.xz`. The build only writes to its own folder.
+The results are `build/secure-home.iso`, the installer, and `build/secure-home.img.xz`, which runs from the stick. Set `ISO_ONLY=1` for the installer only. The build only writes to its own folder.
 
 Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
 
@@ -173,7 +179,8 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 |---|---|
 | Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
 | First start | All questions, and the system grows to fill the stick |
-| The computer's own drive | Unchanged after a start and a full setup |
+| Install on a drive | From the `.iso`, on an empty drive and on one with Windows partitions. A memory card in the same computer was not offered. The dashboard opened afterwards without the stick |
+| The computer's own drive | Unchanged after running from the stick |
 | Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
 | Clips | H.264 and H.265 clips play in the dashboard |
 | Control screen mode | With a stand-in web page in place of Frigate |
@@ -184,4 +191,5 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Sound | The virtual machine has no sound card |
+| Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |
