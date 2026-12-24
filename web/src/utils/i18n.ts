@@ -1,6 +1,7 @@
 import i18n, { t } from "i18next";
 import { initReactI18next } from "react-i18next";
 import HttpBackend from "i18next-http-backend";
+import { withProductName } from "@/utils/productName";
 import { EventType } from "@/types/search";
 
 export const getTranslatedLabel = (
@@ -34,6 +35,7 @@ i18n
 
     backend: {
       loadPath: `locales/{{lng}}/{{ns}}.json?v=${import.meta.env.VITE_GIT_COMMIT_HASH || "unknown"}`,
+      parse: (data: string) => withProductName(JSON.parse(data)),
     },
 
     ns: [
