@@ -7,7 +7,7 @@ Runs Secure-Home on a TrueNAS computer: recording, detection of people and vehic
 ## What you need
 
 - TrueNAS 24.10 or newer, with an apps pool chosen on the **Apps** page. Older versions can't run this kind of app.
-- An Intel or AMD processor with AVX2. Plate reading turns itself on with 8 GB of memory or more.
+- An Intel or AMD processor with AVX2. Plate reading turns itself on with 8 GB of memory and four processor cores or more. On a smaller computer you can still turn it on, with `lpr` and `vehicle_recognition` in `config/config.yml`.
 - Internet on the first start. It downloads a few GB.
 - A fixed address for the NAS, set in TrueNAS or reserved in your router.
 

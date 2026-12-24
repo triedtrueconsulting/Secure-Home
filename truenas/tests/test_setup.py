@@ -53,10 +53,12 @@ class SetupTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def computer(self, flags: str, memory_gb: int) -> None:
-        (self.folder / "cpuinfo").write_text(
-            f"model name\t: Test\nflags\t\t: {flags}\n"
-        )
+    def computer(self, flags: str, memory_gb: int, cores: int = 4) -> None:
+        threads = [
+            f"physical id\t: 0\ncore id\t\t: {core}\nflags\t\t: {flags}\n"
+            for core in [*range(cores), *range(cores)]
+        ]
+        (self.folder / "cpuinfo").write_text("\n".join(threads))
         (self.folder / "meminfo").write_text(f"MemTotal: {memory_gb * 1024**2} kB\n")
 
     def run_setup(self, cameras: tuple[str, ...] = (), **environment: str) -> dict:
@@ -81,6 +83,10 @@ class SetupTest(unittest.TestCase):
 
     def test_little_memory_leaves_plates_off(self) -> None:
         self.computer("avx avx2", 4)
+        self.assertFalse(self.run_setup()["lpr"]["enabled"])
+
+    def test_few_cores_leave_plates_off(self) -> None:
+        self.computer("avx avx2", 16, cores=2)
         self.assertFalse(self.run_setup()["lpr"]["enabled"])
 
     def test_old_processor_stops_with_a_reason(self) -> None:

@@ -28,6 +28,8 @@ BRIDGE_PORT = 8710
 INTEL = "0x8086"
 # Plate reading needs 4 GB on top of what TrueNAS itself uses.
 PLATE_MEMORY_GB = 8
+# An estimate, so that a small computer keeps up with several cameras.
+PLATE_CORES = 4
 
 BASE_CONFIG = """\
 # Made by Secure-Home on its first start. Change it here or in Frigate's Settings.
@@ -95,6 +97,14 @@ def processor_flags() -> set[str]:
     return set(found[1].split()) if found else set()
 
 
+def core_count() -> int:
+    text = CPU_INFO.read_text()
+    sockets = re.findall(r"^physical id\s*: (\d+)$", text, re.MULTILINE)
+    cores = re.findall(r"^core id\s*: (\d+)$", text, re.MULTILINE)
+    # Two threads of one core have the same pair of numbers.
+    return len(set(zip(sockets, cores, strict=False))) or os.cpu_count() or 1
+
+
 def memory_gb() -> float:
     found = re.search(r"^MemTotal:\s*(\d+) kB", MEMORY_INFO.read_text(), re.MULTILINE)
     return int(found[1]) / 1024**2 if found else 0
@@ -113,7 +123,8 @@ def first_config() -> str:
         )
     device = "GPU" if has_intel_gpu() else "CPU"
     # A computer sold as 8 GB reports a little less.
-    plates = memory_gb() >= PLATE_MEMORY_GB * 0.9
+    enough_memory = memory_gb() >= PLATE_MEMORY_GB * 0.9
+    plates = enough_memory and core_count() >= PLATE_CORES
     print(
         f"First start: detection on the {device}, plate reading {'on' if plates else 'off'}"
     )
