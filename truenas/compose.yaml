@@ -1,0 +1,58 @@
+# Secure-Home for TrueNAS. README.md explains how to install it.
+# Paths that start with ./ are inside the folder this file is in.
+x-secure-home: &secure-home
+  # The official Frigate image. Secure-Home's own code, in ./app, is laid over it
+  # below, so an update is: replace the files, then stop and start the app.
+  # Keep the version the same as VERSION in the Makefile. Changes to docker/ in
+  # the repository are not included.
+  image: ghcr.io/blakeblackshear/frigate:0.18.4
+  # Graphics chips, see the volumes below
+  device_cgroup_rules:
+    - "c 226:* rw"
+
+services:
+  # Runs once at each start, before Frigate. Writes the settings for this
+  # computer the first time, and adds new cameras from the bridges.
+  setup:
+    <<: *secure-home
+    entrypoint: ["python3", "-u", "/setup.py"]
+    healthcheck:
+      disable: true
+    env_file: settings.env
+    volumes:
+      - ./app/setup.py:/setup.py:ro
+      - ./config:/config
+      - /dev/dri:/dev/dri
+    restart: "no"
+
+  frigate:
+    <<: *secure-home
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 512mb
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./app/frigate:/opt/frigate/frigate:ro
+      - ./app/migrations:/opt/frigate/migrations:ro
+      - ./app/web:/opt/frigate/web:ro
+      - ./config:/config
+      - ./recordings:/media/frigate
+      # Graphics chip, for video and detection. Mounted like this instead of
+      # under "devices:" so that the app also starts on a computer without one.
+      - /dev/dri:/dev/dri
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 512000000
+    # For a small NAS that also streams movies. When the processor is busy, another
+    # app gets twice the time of this one. Otherwise there is no limit. Raise the
+    # memory on a larger computer.
+    cpu_shares: 512
+    mem_limit: 3g
+    ports:
+      # Encrypted, and asks for a password. Port 5000 has neither, so it must
+      # never be added here.
+      - 8971:8971
