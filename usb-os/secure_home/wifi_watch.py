@@ -65,6 +65,8 @@ class Watch:
 
     def see(self, sighting: Sighting, now: float) -> bool:
         """Record a signal. Returns True if it starts a new visit."""
+        if sighting.device in self.own_networks:
+            return False  # this computer's own Wi-Fi card, looking for networks
         on_own_wifi = sighting.network in self.own_networks
         if sighting.network and not on_own_wifi:
             return False  # someone else's network, such as a neighbor's house
@@ -146,10 +148,11 @@ def run_iw(*arguments: str) -> str:
 
 
 def own_networks() -> set[str]:
-    """The camera network this computer makes, and any Wi-Fi it is connected to."""
+    """This computer's Wi-Fi cards, and any Wi-Fi it is connected to."""
     found = set()
     for interface in Path("/sys/class/net").iterdir():
         if (interface / "phy80211").exists():
+            found.add((interface / "address").read_text().strip())
             words = run_iw("dev", interface.name, "link").split()
             if words[:2] == ["Connected", "to"]:
                 found.add(words[2].lower())
