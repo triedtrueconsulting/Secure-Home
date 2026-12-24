@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import subprocess
 import threading
 import time
@@ -90,8 +91,16 @@ def clips() -> list[dict[str, Any]]:
     """Tapo clips on this computer, newest first."""
     found = []
     for path in files.CLIPS.glob("*/played/*.mp4"):
-        start, end = path.stem.split("-")
-        found.append({"camera": path.parts[-3], "start": int(start), "end": int(end)})
+        # A third number, if there is one, is the camera's clock error.
+        start, end = re.match(r"(\d+)-(\d+)", path.stem).groups()
+        found.append(
+            {
+                "camera": path.parts[-3],
+                "start": int(start),
+                "end": int(end),
+                "file": path.stem,
+            }
+        )
     found.sort(key=lambda clip: clip["start"], reverse=True)
     return found
 
@@ -100,7 +109,7 @@ def _from_clips(since: float) -> tuple[list[dict], list[dict]]:
     found = clips()
     shown, newest = [], {}
     for clip in found:
-        address = f"/clips/{clip['camera']}/{clip['start']}-{clip['end']}"
+        address = f"/clips/{clip['camera']}/{clip['file']}"
         newest.setdefault(clip["camera"], (clip["start"], f"{address}.jpg"))
         if clip["start"] >= since:
             shown.append(
