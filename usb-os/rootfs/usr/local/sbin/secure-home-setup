@@ -1,0 +1,130 @@
+#!/bin/bash
+# Questions asked on the first start. Nothing here erases or changes the
+# computer's own drive.
+set -u
+export NEWT_COLORS='root=,black window=,black border=white,black textbox=white,black
+button=black,white actbutton=black,green compactbutton=white,black title=white,black
+entry=white,blue listbox=white,black actlistbox=black,white actsellistbox=black,green'
+
+title="Secure-Home setup"
+box() { whiptail --title "$title" "$@" 3>&1 1>&2 2>&3; }
+cd /usr/lib/secure-home || exit 1
+dmesg --console-off 2>/dev/null
+clear
+
+box --msgbox "Welcome to Secure-Home.
+
+This takes about two minutes. It runs from the USB stick and does not change anything on the computer's own drive.
+
+Use the arrow keys and Tab to move, and Enter to choose." 14 66
+
+# 1. Maintenance password
+while true; do
+  first=$(box --nocancel --passwordbox "Choose a maintenance password, at least 10 characters.
+
+You need it only for repairs, with the user name: farm" 12 66)
+  if [ "${#first}" -lt 10 ]; then
+    box --msgbox "That is shorter than 10 characters." 8 50
+    continue
+  fi
+  second=$(box --nocancel --passwordbox "Type it again." 9 66)
+  [ "$first" = "$second" ] && break
+  box --msgbox "The two did not match." 8 50
+done
+printf 'farm:%s\n' "$first" | chpasswd
+unset first second
+
+# 2. Camera network, before the internet because it decides which port is free
+field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]] or "")' "$1" <<<"$options"; }
+options=$(python3 -m secure_home.camera_net options)
+choices=()
+note="How will the cameras connect?"
+if [ -n "$(field wifi)" ]; then
+  choices+=(wifi "Straight to this computer, over its built-in Wi-Fi")
+else
+  note="$(field why) Cameras can still use another network.
+
+$note"
+fi
+[ -z "$(field cable)" ] || choices+=(cable "To an outdoor access point plugged into this computer")
+choices+=(none "To a Wi-Fi network the farm already has")
+while true; do
+  cameras=$(box --nocancel --menu "$note" 15 74 3 "${choices[@]}")
+  CAMERA_WIFI=$'\n'
+  if [ "$cameras" = wifi ]; then
+    name=$(box --inputbox "Name for the camera Wi-Fi" 9 66 FarmCameras) || continue
+    password=$(box --inputbox "Password for the camera Wi-Fi, at least 12 characters.
+
+Keep the suggested one or type your own. You will enter it in the Tapo app. It is also shown on the System page." 13 66 \
+      "$(python3 -m secure_home.camera_net password)") || continue
+    CAMERA_WIFI=$name$'\n'$password
+  fi
+  export CAMERA_WIFI
+  if problem=$(python3 -m secure_home.camera_net save "$cameras" 2>&1); then break; fi
+  box --msgbox "$(tail -n 1 <<<"$problem")" 9 66
+done
+unset CAMERA_WIFI password
+
+# 3. Internet
+case $cameras in
+  wifi) box --msgbox "The built-in Wi-Fi now belongs to the cameras. For internet, plug in a network cable, or a phone by USB with tethering turned on.
+
+Without internet, this computer cannot download Frigate or send phone alerts." 13 66 ;;
+  cable) box --msgbox "The network port now belongs to the cameras. Internet can come over Wi-Fi." 9 66 ;;
+esac
+box --infobox "Looking for a network..." 7 40
+until nm-online -q -t 15; do
+  choice=$(box --nocancel --menu "There is no network connection yet." 13 66 3 \
+    wifi "Choose a Wi-Fi network" \
+    retry "I plugged in a cable, look again" \
+    skip "Continue without a network") || true
+  case $choice in
+    wifi) nmtui-connect ;;
+    skip) break ;;
+  esac
+done
+
+# 4. Time zone
+dpkg-reconfigure --frontend=dialog tzdata
+
+# 5. What this computer should do
+{ read -r suggested; read -r processor; read -r reason; } < <(python3 -m secure_home.hardware)
+if [ "$suggested" = full ]; then
+  advice="Suggested: full. For $processor, $reason."
+else
+  advice="Suggested: lite. For $processor, $reason."
+fi
+while true; do
+  mode=$(box --nocancel --default-item "$suggested" --menu "$advice" 17 76 3 \
+    full "Run Frigate here: record and detect people and cars" \
+    lite "Collect and show Tapo clips, very light on the processor" \
+    screen "Show Frigate that runs on another, stronger computer")
+  server=""
+  if [ "$mode" = full ] && [ "$suggested" != full ]; then
+    box --defaultno --yesno "Frigate will probably not start here, because $reason.
+
+Try it anyway? You can run this setup again from the System page." 12 66 || continue
+  fi
+  if [ "$mode" = screen ]; then
+    server=$(box --inputbox "Address of the computer that runs Frigate, such as 192.168.1.20" 10 66) || continue
+    if ! [[ $server =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+      box --msgbox "That does not look like an address." 8 50
+      continue
+    fi
+  fi
+  break
+done
+
+MODE=$mode SERVER=$server python3 -c '
+import os
+from secure_home import files
+settings = files.load_settings() | {"mode": os.environ["MODE"], "server": os.environ["SERVER"]}
+files.save_settings(settings)
+'
+if [ "$mode" = screen ]; then
+  [[ $server == *:* ]] || server=$server:8971
+  sed "s/@SERVER@/$server/" screen.conf >/etc/secure-home/screen.conf
+fi
+touch /etc/secure-home/ready
+sync
+clear

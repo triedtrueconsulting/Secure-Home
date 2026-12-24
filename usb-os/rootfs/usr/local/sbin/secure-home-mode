@@ -1,0 +1,6 @@
+#!/bin/sh
+# Succeeds if Secure-Home is set up and runs in the given mode.
+[ -e /etc/secure-home/ready ] || exit 1
+cd /usr/lib/secure-home || exit 1
+exec python3 -c 'import sys; from secure_home.files import load_settings
+sys.exit(load_settings()["mode"] != sys.argv[1])' "$1"

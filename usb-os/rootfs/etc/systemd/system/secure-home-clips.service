@@ -1,0 +1,16 @@
+[Unit]
+Description=Collect Tapo clips
+ConditionPathExists=/etc/secure-home/tapo.yml
+After=network.target
+
+[Service]
+ExecCondition=/usr/local/sbin/secure-home-mode lite
+User=secure-home
+WorkingDirectory=/usr/lib/secure-home
+EnvironmentFile=/etc/secure-home/tapo.env
+ExecStart=/opt/secure-home/venv/bin/python -m secure_home.clips_only
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

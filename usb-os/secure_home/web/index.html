@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Secure-Home</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<header>
+  <strong>Secure-Home</strong>
+  <nav>
+    <button data-tab="cameras">Cameras</button>
+    <button data-tab="nearby">Nearby</button>
+    <button data-tab="system">System</button>
+  </nav>
+  <button id="alert" title="Dismiss" hidden></button>
+  <span id="battery"></span>
+  <time id="clock"></time>
+</header>
+
+<main id="cameras">
+  <div id="frigate-wait" hidden><p></p></div>
+  <iframe id="frigate" title="Frigate" allow="autoplay; fullscreen" hidden></iframe>
+  <div id="library" hidden>
+    <video id="player" controls hidden></video>
+    <p id="now-playing"></p>
+    <h2>Recorded clips</h2>
+    <p id="no-clips">No clips yet. Add your Tapo cameras on the System page. New clips are collected about every 10 minutes.</p>
+    <table><tbody id="clips"></tbody></table>
+  </div>
+</main>
+
+<main id="nearby">
+  <section>
+    <h2>Wi-Fi</h2>
+    <p id="wifi-state"></p>
+    <div id="wifi-now">
+      <h3>In range now</h3>
+      <table><tbody id="devices"></tbody></table>
+      <form id="enroll" hidden>
+        <p>Enroll this phone so it is shown by name and does not raise an alert.</p>
+        <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
+        <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
+        <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>
+        <p class="error"></p>
+      </form>
+    </div>
+    <h3>Enrolled</h3>
+    <ul id="enrolled"></ul>
+    <h3>Unknown devices</h3>
+    <p class="hint">An unknown device means "check the cameras". It can be a visitor, or a worker who is not enrolled. One phone can count as several signals, because phones change the address they send. Near, medium and far are rough. One adapter cannot tell the direction, only that the device is around it.</p>
+    <table><tbody id="visits"></tbody></table>
+    <h3>Settings</h3>
+    <form id="wifi-settings">
+      <label class="check"><input type="checkbox" name="enabled"> Watch for Wi-Fi devices</label>
+      <label>Where the adapter is <input name="place" maxlength="40" required autocomplete="off"></label>
+      <label>Night starts <span class="unit"><input name="night_from" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
+      <label>Night ends <span class="unit"><input name="night_to" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
+      <p class="hint">At night an unknown device turns the screen on, plays a sound, and the alert stays until you dismiss it.</p>
+      <label>Ignore signals weaker than <span class="unit"><input type="number" name="min_signal" min="-95" max="-30" required> dBm</span></label>
+      <p class="hint">-60 is close by, -75 is a wider area, -90 is as far as the adapter can hear.</p>
+      <label>Keep the log for <span class="unit"><input type="number" name="keep_days" min="1" max="90" required> days</span></label>
+      <label data-mode="full">Frigate camera to mark when an unknown device appears <input name="camera" autocomplete="off"></label>
+      <button>Save</button>
+      <p class="error"></p>
+    </form>
+  </section>
+  <section id="bluetooth" hidden></section>
+</main>
+
+<main id="system">
+  <section>
+    <h2>This computer</h2>
+    <dl id="facts"></dl>
+    <p class="actions">
+      <button class="quiet" data-power="reboot">Restart</button>
+      <button class="quiet" data-power="poweroff">Shut down</button>
+      <button class="quiet" data-power="setup">Run setup again</button>
+    </p>
+    <p id="confirm" hidden><span></span> <button id="confirm-yes">Yes</button> <button class="quiet" id="confirm-no">No</button></p>
+    <p class="error" id="power-error"></p>
+  </section>
+  <section data-mode="full">
+    <h2>Watch from a phone</h2>
+    <ol>
+      <li>On the Cameras page, open Frigate's Settings, then Users, and set a password for "admin".</li>
+      <li>On a phone on the same Wi-Fi, open <b id="phone-address"></b></li>
+      <li>The phone warns about the certificate, because Frigate makes its own. Continue, and sign in as admin.</li>
+    </ol>
+  </section>
+  <section id="camera-network" hidden>
+    <h2>Camera network</h2>
+    <p id="network-state"></p>
+    <dl id="network-facts"></dl>
+    <h3>Connected now or recently</h3>
+    <table><tbody id="joined"></tbody></table>
+    <form id="network-internet">
+      <label class="check"><input type="checkbox" name="allowed"> Let the cameras use the internet</label>
+      <p class="hint">The Tapo app needs this to set up a camera, to send its own phone alerts and to update the camera.</p>
+      <p class="error"></p>
+    </form>
+  </section>
+  <section data-mode="full lite">
+    <h2>Tapo cameras</h2>
+    <table><tbody id="tapo"></tbody></table>
+    <form id="add-camera">
+      <label>Name <input name="name" placeholder="barn" pattern="[a-z][a-z0-9_]*" required autocomplete="off"></label>
+      <label>Address <input name="host" placeholder="192.168.1.50" required autocomplete="off"></label>
+      <label>Tapo account password <input name="password" type="password" autocomplete="off"></label>
+      <p class="hint">The address is in the Tapo app, under the camera's Device Info. Leave the password empty to use the one already saved. The camera needs a microSD card.</p>
+      <button>Add camera</button>
+      <p class="error"></p>
+    </form>
+  </section>
+</main>
+
+<div id="asleep" hidden><time></time><p id="asleep-alert"></p><p>Still watching. Press a key or move the mouse.</p></div>
+<script src="app.js" type="module"></script>
+</body>
+</html>

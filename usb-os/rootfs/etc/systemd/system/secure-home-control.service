@@ -1,0 +1,11 @@
+[Unit]
+Description=Secure-Home control center
+
+[Service]
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.control
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

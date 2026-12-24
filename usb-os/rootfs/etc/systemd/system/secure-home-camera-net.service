@@ -1,0 +1,14 @@
+[Unit]
+Description=Private network for the cameras
+ConditionPathExists=/etc/secure-home/camera-net.json
+After=NetworkManager.service nftables.service secure-home-setup.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.camera_net
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

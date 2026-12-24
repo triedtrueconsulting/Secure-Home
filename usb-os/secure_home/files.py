@@ -1,0 +1,88 @@
+"""Where things live, and safe reading and writing of small files."""
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+ETC = Path("/etc/secure-home")
+STATE = Path("/var/lib/secure-home")
+RUN = Path("/run/secure-home")
+DATA = Path("/srv/secure-home")
+
+SETTINGS = ETC / "settings.json"
+TAPO_CONFIG = ETC / "tapo.yml"
+TAPO_PASSWORD = ETC / "tapo.env"
+FRIGATE_CONFIG = DATA / "frigate" / "config.yml"
+CLIPS = DATA / "clips"
+DEVICES = STATE / "devices.json"
+WIFI_LOG = STATE / "wifi-log.json"
+WIFI_NOW = RUN / "wifi.json"
+WIFI_SEEN = STATE / "wifi-seen.json"
+# Writing here turns the screen on and plays the alert sound.
+WAKE = RUN / "wake"
+IDLE = RUN / "kiosk" / "idle"
+
+DEFAULT_SETTINGS = {
+    # full: Frigate runs here. lite: Tapo clips only. screen: shows another computer's Frigate.
+    "mode": "lite",
+    "server": "",
+    "night": {"from": "20:00", "to": "06:00"},
+    "wifi": {
+        "enabled": True,
+        # Where the adapter is, so an alert says which area to check
+        "place": "House",
+        "adapter": "auto",
+        # Frigate camera that films the area around the Wi-Fi adapter
+        "camera": "",
+        # Ignore anything weaker than this, in dBm. Closer to 0 means nearer.
+        "min_signal": -75,
+        "keep_days": 14,
+    },
+}
+
+
+def read_json(path: Path, default: Any) -> Any:
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def write_text(path: Path, text: str, mode: int = 0o600) -> None:
+    """Replace a file in one step, so a power cut never leaves half of it."""
+    temporary = path.with_name(path.name + ".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(descriptor, "w") as file:
+        os.fchmod(file.fileno(), mode)
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(temporary, path)
+
+
+def write_json(path: Path, data: Any) -> None:
+    write_text(path, json.dumps(data, indent=2) + "\n")
+
+
+def load_settings() -> dict[str, Any]:
+    saved = read_json(SETTINGS, {})
+    wifi = DEFAULT_SETTINGS["wifi"] | saved.get("wifi", {})
+    night = DEFAULT_SETTINGS["night"] | saved.get("night", {})
+    return DEFAULT_SETTINGS | saved | {"wifi": wifi, "night": night}
+
+
+def save_settings(settings: dict[str, Any]) -> None:
+    write_text(SETTINGS, json.dumps(settings, indent=2) + "\n", 0o640)
+    # The sensors run without administrator rights and have to read this.
+    shutil.chown(SETTINGS, group="secure-home")
+
+
+def is_night(settings: dict[str, Any], moment: float) -> bool:
+    clock = time.strftime("%H:%M", time.localtime(moment))
+    start, end = settings["night"]["from"], settings["night"]["to"]
+    if start <= end:
+        return start <= clock < end
+    return clock >= start or clock < end

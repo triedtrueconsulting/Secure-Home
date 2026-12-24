@@ -1,0 +1,29 @@
+name: secure-home
+services:
+  frigate:
+    container_name: frigate
+    # Same version as the Secure-Home repository. To run your own build, set
+    # FRIGATE_IMAGE in /etc/secure-home/frigate.env.
+    image: ${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:0.18.4}
+    shm_size: 256mb
+    stop_grace_period: 30s
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /srv/secure-home/frigate:/config
+      - /srv/secure-home/recordings:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 512000000
+    ports:
+      # This page has no password, so only this computer may open it.
+      - 127.0.0.1:5000:5000
+      # Sign-in required. For phones and other computers.
+      - 8971:8971
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks: [cameras]
+networks:
+  cameras:
+    driver_opts:
+      com.docker.network.bridge.name: secure-home

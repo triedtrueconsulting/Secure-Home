@@ -1,0 +1,25 @@
+# Leave out what a small camera computer never uses. Applies to updates too.
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+# Firmware for servers, phones, ARM boards and large graphics cards
+path-exclude=/lib/firmware/nvidia/*
+path-exclude=/usr/lib/firmware/nvidia/*
+path-exclude=/lib/firmware/amdgpu/*
+path-exclude=/usr/lib/firmware/amdgpu/*
+path-exclude=/lib/firmware/qcom/*
+path-exclude=/usr/lib/firmware/qcom/*
+path-exclude=/lib/firmware/mellanox/*
+path-exclude=/usr/lib/firmware/mellanox/*
+path-exclude=/lib/firmware/netronome/*
+path-exclude=/usr/lib/firmware/netronome/*
+path-exclude=/lib/firmware/mrvl/prestera/*
+path-exclude=/usr/lib/firmware/mrvl/prestera/*
+path-exclude=/lib/firmware/liquidio/*
+path-exclude=/usr/lib/firmware/liquidio/*
+path-exclude=/lib/firmware/dpaa2/*
+path-exclude=/usr/lib/firmware/dpaa2/*
+path-exclude=/lib/firmware/qed/*
+path-exclude=/usr/lib/firmware/qed/*

@@ -1,0 +1,12 @@
+[Unit]
+Description=Connect to Frigate on another computer
+After=network.target
+
+[Service]
+ExecCondition=/usr/local/sbin/secure-home-mode screen
+ExecStart=/usr/sbin/nginx -c /etc/secure-home/screen.conf -g "daemon off; pid /run/secure-home/nginx.pid;"
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

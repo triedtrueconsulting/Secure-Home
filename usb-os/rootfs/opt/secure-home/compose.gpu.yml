@@ -1,0 +1,5 @@
+# Added when the computer has a video chip that can decode video.
+services:
+  frigate:
+    devices:
+      - /dev/dri:/dev/dri
