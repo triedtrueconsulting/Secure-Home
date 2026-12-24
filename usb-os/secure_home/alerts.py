@@ -1,0 +1,59 @@
+"""Night hours, the screen wake-up and phone alerts, shared by every sensor.
+
+Callers check silent.get() first. Nothing here is sent in silent mode.
+"""
+
+import json
+import logging
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+SETTINGS = Path("/etc/secure-home/settings.json")
+WAKE = Path("/run/secure-home/wake")
+NIGHT = {"from": "20:00", "to": "06:00"}
+
+log = logging.getLogger("alerts")
+
+
+def _section(name: str) -> dict:
+    try:
+        section = json.loads(SETTINGS.read_text()).get(name)
+    except (OSError, ValueError, AttributeError):
+        section = None
+    return section if isinstance(section, dict) else {}
+
+
+def night(wall: float) -> bool:
+    """Whether a time falls in the night hours, in the netbook's time zone."""
+    hours = NIGHT | _section("night")
+    clock = time.strftime("%H:%M", time.localtime(wall))
+    start, end = hours["from"], hours["to"]
+    if start <= end:
+        return start <= clock < end
+    return clock >= start or clock < end
+
+
+def wake() -> None:
+    """Ask the control center to turn the screen on and play the sound."""
+    try:
+        WAKE.write_text("bluetooth")
+    except OSError as error:
+        log.warning("Could not wake the screen: %s", error)
+
+
+def send(title: str, text: str) -> None:
+    """Send a phone alert, if an ntfy address is set. Never waits or raises."""
+    url = _section("alerts").get("ntfy_url")
+    if url:
+        body = f"{title}\n{text}".encode()
+        threading.Thread(target=_post, args=(url, body), daemon=True).start()
+
+
+def _post(url: str, body: bytes) -> None:
+    try:
+        request = urllib.request.Request(url, data=body, method="POST")
+        urllib.request.urlopen(request, timeout=5).close()
+    except (OSError, ValueError) as error:
+        log.warning("Phone alert not sent: %s", error)
