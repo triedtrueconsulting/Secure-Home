@@ -59,6 +59,8 @@ Red means unknown, or needs attention. The page answers only to this computer, s
 
 The built-in Wi-Fi card can make a private 2.4 GHz network for the cameras. Setup checks that the card supports this and says so if it doesn't. The range is about that of a phone hotspot. For more, plug an outdoor access point into the network port, turn off its own DHCP, and choose "outdoor access point" in setup.
 
+Devices on this network can reach the internet, unless you turn that off on the System page, but not other computers on your own network.
+
 In Control screen mode the cameras can still join this computer. The System page shows the address to add to Frigate on the other computer, such as a TrueNAS server.
 
 To add a Tapo camera:
