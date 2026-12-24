@@ -110,6 +110,7 @@ class TestTapoCamera(unittest.TestCase):
         with self.assertLogs("tapo_bridge.camera", "WARNING"):
             clips = self.camera.clips_since(now - 3600)
         self.assertEqual(clips, [Clip(now - 200, now - 170)])
+        self.assertEqual(clips[0].clock_error, self.tapo.clock_error)
 
         with patch("tapo_bridge.camera.Downloader") as downloader:
             downloader.side_effect = StopIteration

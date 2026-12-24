@@ -42,13 +42,28 @@ class TestClipStore(unittest.TestCase):
             self.history(),
             [
                 {
-                    "clip": "100-130.mp4",
+                    "clip": "100-130+0.mp4",
                     "recorded_start": 100,
                     "recorded_end": 130,
                     "played_start": 5000.12,
+                    "clock_error": 0,
                 }
             ],
         )
+
+    def test_clock_correction_survives_a_restart(self):
+        for error in (-7200, 95):
+            with self.subTest(error):
+                self.add(Clip(100, 130, error))
+                clip = ClipStore(self.folder).pending_clips()[0]
+                self.store.finish(clip, 5000)
+                self.assertEqual(self.history()[-1]["clock_error"], error)
+
+    def test_files_saved_before_corrections_were_recorded(self):
+        (self.store.pending / "100-130.mp4").write_bytes(b"video")
+        self.store.finish(self.store.pending_clips()[0], 5000)
+        self.assertNotIn("clock_error", self.history()[0])
+        self.assertTrue((self.store.played / "100-130.mp4").exists())
 
     def test_only_old_played_clips_are_deleted(self):
         now = int(time.time())

@@ -77,6 +77,7 @@ class TapoCamera:
                         Clip(
                             int(recording["startTime"]) + self._clock_error,
                             int(recording["endTime"]) + self._clock_error,
+                            self._clock_error,
                         )
                     )
             day += timedelta(days=1)

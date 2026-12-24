@@ -9,7 +9,7 @@ These cameras have no RTSP feed. They sleep, wake on motion, and save a clip to 
 ## What to expect
 
 - **It is not live.** The clip reaches Frigate minutes after the event. See [Motion alerts](#motion-alerts) for a faster warning.
-- **Frigate shows the time of playback.** The real time is printed in the bottom right of the picture, and listed in `playback.jsonl`.
+- **Frigate shows the time of playback.** The real time is printed in the bottom right of the picture, and listed in `playback.jsonl`. There, `clock_error` is how many seconds were added to the camera's own time.
 - **Only motion the camera noticed is available.** If the camera did not record it, Frigate cannot see it.
 - **Plates are readable only up close.** The lens is very wide. Expect about 15 feet or less, and test at night. This is an estimate from the lens angle, not a measurement.
 - **Logging in to the camera uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge logs in as rarely as it can, as described below.

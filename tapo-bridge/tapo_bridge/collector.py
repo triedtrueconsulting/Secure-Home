@@ -57,7 +57,8 @@ class Collector(threading.Thread):
         self._retain_days = retain_days
         self._stopping = stopping
         self.failures = 0
-        self._attempts: dict[Clip, int] = {}
+        # By the camera's own start time, which stays the same between checks
+        self._attempts: dict[int, int] = {}
         self.battery: int | None = None
         self._unfinished = False
         self._watcher = watcher
@@ -165,6 +166,7 @@ class Collector(threading.Thread):
         self._quiet_checks = 0 if clips else min(self._quiet_checks + 1, 10)
         self._unfinished = bool(clips)
         for clip in clips:
+            camera_start = clip.start - (clip.clock_error or 0)
             if self._stopping.is_set():
                 break
             try:
@@ -174,8 +176,8 @@ class Collector(threading.Thread):
                 logger.info("%s: %s, will try again", self.camera_name, error)
                 break
             except DownloadError as error:
-                self._attempts[clip] = self._attempts.get(clip, 0) + 1
-                if self._attempts[clip] < MAX_ATTEMPTS:
+                self._attempts[camera_start] = self._attempts.get(camera_start, 0) + 1
+                if self._attempts[camera_start] < MAX_ATTEMPTS:
                     logger.warning(
                         "%s: %s for %s, will try again",
                         self.camera_name,
@@ -188,7 +190,7 @@ class Collector(threading.Thread):
                     self.camera_name,
                     clip.filename,
                 )
-            self._attempts.pop(clip, None)
+            self._attempts.pop(camera_start, None)
             self._store.cursor = clip.start
         else:
             self._unfinished = False
