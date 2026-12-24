@@ -4,6 +4,7 @@ ConditionPathExists=/etc/secure-home/tapo.yml
 After=network.target
 
 [Service]
+OOMScoreAdjust=-300
 ExecCondition=/usr/local/sbin/secure-home-mode lite
 User=secure-home
 WorkingDirectory=/usr/lib/secure-home

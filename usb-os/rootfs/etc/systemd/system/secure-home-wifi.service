@@ -3,6 +3,7 @@ Description=Notice Wi-Fi devices near the USB adapter
 After=NetworkManager.service
 
 [Service]
+OOMScoreAdjust=-300
 WorkingDirectory=/usr/lib/secure-home
 ExecStart=/usr/bin/python3 -m secure_home.wifi_watch
 Restart=on-failure

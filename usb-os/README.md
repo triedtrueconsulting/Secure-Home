@@ -9,7 +9,7 @@ A Linux system on a USB stick that starts straight into the Secure-Home control 
 - A computer with a 64-bit Intel or AMD processor.
 - A USB stick of 32 GB or more, USB 3 if the computer has it. Everything on the stick is erased.
 - Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
-- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036H. That one hears 2.4 GHz only and has no Bluetooth.
+- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA. That one hears 2.4 GHz only and has no Bluetooth.
 
 ## Make the stick
 
@@ -100,4 +100,25 @@ sudo ./build.sh
 
 The result is `build/secure-home.img.xz`. The build only writes to its own folder.
 
-Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest` in this folder.
+Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
+
+## What has been tested
+
+All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netbook, Alfa adapter, Bluetooth sensor or Tapo camera has been used yet.
+
+| Works | |
+|---|---|
+| Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
+| First start | All questions, and the system grows to fill the stick |
+| The computer's own drive | Unchanged after a start and a full setup |
+| Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
+| Clips | H.264 and H.265 clips play in the dashboard |
+| Control screen mode | With a stand-in web page in place of Frigate |
+| Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
+| Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
+
+| Not tested | Why |
+|---|---|
+| Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
+| Sound | The virtual machine has no sound card |
+| Wi-Fi range, battery use and heat | Needs the real equipment |

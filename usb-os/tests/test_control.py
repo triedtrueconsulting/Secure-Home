@@ -101,6 +101,18 @@ class ControlTest(unittest.TestCase):
         control.dismiss_alert({})
         self.assertIsNone(control.wifi_alert({}))
 
+    def test_three_cameras_at_most(self):
+        files.save_settings(files.load_settings() | {"mode": "lite"})
+        for number in range(1, 5):
+            camera = {
+                "name": f"cam{number}",
+                "host": f"192.168.1.{number}",
+                "password": "secret",
+            }
+            status, _ = self.post("/api/cameras/add", camera)
+            self.assertEqual(status, 200 if number <= 3 else 400)
+        self.assertEqual(yaml.safe_load(files.TAPO_CONFIG.read_text())["max_gb"], 12)
+
     def test_adding_a_camera_in_full_mode(self):
         files.write_json(files.SETTINGS, {"mode": "full"})
         camera = {"name": "barn", "host": "192.168.1.50", "password": 'a"b$c\\d'}

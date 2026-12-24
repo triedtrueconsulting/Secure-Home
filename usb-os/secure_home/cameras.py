@@ -13,6 +13,10 @@ from . import camera_net, files
 # Smaller than the camera's own picture. Making the stream costs processor time all
 # day, and Frigate looks for people and vehicles in a much smaller picture anyway.
 WIDTH, HEIGHT, FPS = 1280, 720, 5
+# What a small computer keeps up with.
+MAX_CAMERAS = 3
+# Space for played clips. In Lite mode they are the only recordings.
+CLIPS_GB = {"lite": 12}
 
 BASE_FRIGATE_CONFIG = """\
 # Made by Secure-Home. You can change it here or in Frigate's own settings.
@@ -43,13 +47,13 @@ record:
   continuous:
     days: 0
   motion:
-    days: 3
+    days: 1
   alerts:
     retain:
       days: 30
   detections:
     retain:
-      days: 14
+      days: 7
 snapshots:
   enabled: true
 birdseye:
@@ -86,6 +90,10 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
         )
     if name in cameras:
         raise CameraError("There is already a camera with that name")
+    if len(cameras) >= MAX_CAMERAS:
+        raise CameraError(
+            f"Secure-Home runs up to {MAX_CAMERAS} cameras. Remove one first"
+        )
     try:
         ipaddress.IPv4Address(host)
     except ValueError:
@@ -99,7 +107,7 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
         escaped = re.sub(r'([\\"$`])', r"\\\1", password)
         files.write_text(files.TAPO_PASSWORD, f'TAPO_PASSWORD="{escaped}"\n')
     camera_net.reserve(host)
-    _save(cameras | {name: host})
+    _save(cameras | {name: host}, mode)
     if mode == "full":
         _edit_frigate(lambda config: _add_to_frigate(config, name))
     restart_services(mode)
@@ -109,7 +117,7 @@ def remove_camera(name: str, mode: str) -> None:
     cameras = list_cameras()
     if cameras.pop(name, None) is None:
         raise CameraError("There is no camera with that name")
-    _save(cameras)
+    _save(cameras, mode)
     if mode == "full":
         _edit_frigate(lambda config: _remove_from_frigate(config, name))
     restart_services(mode)
@@ -131,7 +139,7 @@ def restart_services(mode: str) -> None:
         subprocess.run(["systemctl", "--no-block", "restart", *services], check=True)
 
 
-def _save(cameras: dict[str, str]) -> None:
+def _save(cameras: dict[str, str], mode: str) -> None:
     if not cameras:
         files.TAPO_CONFIG.unlink(missing_ok=True)
         return
@@ -141,6 +149,8 @@ def _save(cameras: dict[str, str]) -> None:
         "height": HEIGHT,
         "fps": FPS,
     }
+    if mode in CLIPS_GB:
+        config["max_gb"] = CLIPS_GB[mode]
     # The bridge runs without administrator rights and has to read this.
     files.write_text(files.TAPO_CONFIG, yaml.safe_dump(config, sort_keys=False), 0o644)
 
