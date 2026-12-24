@@ -141,8 +141,9 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 ## Notes
 
 - Clips are copied, not moved. The originals stay on the camera's card.
-- Played clips are deleted after `retain_days`. Export anything you need as evidence from Frigate or the camera before then.
-- If Frigate is off, clips wait and play when it returns.
+- Played clips are deleted after `retain_days`, or sooner when the copies reach `max_gb`. Export anything you need as evidence from Frigate or the camera before then.
+- If Frigate is off, clips wait and play when it returns. Waiting clips are never deleted. If they fill `max_gb`, newer ones stay on the camera's card until there is room.
+- Clips from different cameras play one after another, so three cameras that notice the same event don't overload a small computer. The last one reaches Frigate a few minutes later. Motion alerts are not delayed. On a stronger computer, raise `clips_at_once`.
 - Each camera uses about a tenth of a CPU core between clips at full resolution, and more while a clip plays. If you don't need plates, setting `width: 1280` and `height: 720` lowers the work for the bridge and Frigate. Use the same size in Frigate's `detect` settings.
 - The video has no password. Do not publish port 8710 to your network.
 - Camera access uses [pytapo](https://github.com/JurajNyiri/pytapo), which is unofficial. A Tapo firmware update can break it. Which settings to read, and how firmwares differ, was learned from [Tapo Control](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control) by the same author. None of its code is included.

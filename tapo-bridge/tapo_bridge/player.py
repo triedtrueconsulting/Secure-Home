@@ -39,6 +39,7 @@ class Player(threading.Thread):
         height: int,
         fps: int,
         stopping: threading.Event,
+        turns: threading.Semaphore,
     ) -> None:
         super().__init__(name=f"play-{name}", daemon=True)
         self.camera_name = name
@@ -47,6 +48,8 @@ class Player(threading.Thread):
         self._height = height
         self._fps = fps
         self._stopping = stopping
+        # Shared by all cameras, to limit how many play a clip at the same time.
+        self._turns = turns
         self._viewers: set[queue.Queue[bytes | None]] = set()
         self._viewers_lock = threading.Lock()
         self._frame_size = width * height * 3 // 2
@@ -93,8 +96,13 @@ class Player(threading.Thread):
         # With nobody watching, keep the clips until Frigate is back.
         if not self._viewers:
             return
-        if clips := self._store.pending_clips():
-            self._store.finish(clips[0], self._play(encoder, clips[0]))
+        clips = self._store.pending_clips()
+        # Without a free turn, send more idle pictures and ask again after them.
+        if clips and self._turns.acquire(blocking=False):
+            try:
+                self._store.finish(clips[0], self._play(encoder, clips[0]))
+            finally:
+                self._turns.release()
 
     def _play(self, encoder: subprocess.Popen, clip: Clip) -> float | None:
         decoder = self._start_decoder(clip)
@@ -146,6 +154,8 @@ class Player(threading.Thread):
         )
         return subprocess.Popen(
             ["ffmpeg", "-nostdin", "-loglevel", "error"]
+            # One thread keeps up easily, and needs a third less memory.
+            + ["-threads", "1"]
             + ["-i", str(self._store.pending / clip.filename)]
             + ["-map", "0:v:0", "-vf", filters, "-f", "rawvideo", "pipe:1"],
             stdout=subprocess.PIPE,
@@ -158,6 +168,7 @@ class Player(threading.Thread):
             + ["-s", f"{self._width}x{self._height}", "-framerate", "1000"]
             + ["-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]
             + ["-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "superfast"]
+            + ["-threads", "1"]
             + ["-tune", "zerolatency", "-crf", "21", "-g", "600"]
             + ["-force_key_frames", "expr:gte(t,n_forced*2)"]
             + ["-f", "mpegts", "-flush_packets", "1", "pipe:1"],

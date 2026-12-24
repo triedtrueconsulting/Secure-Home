@@ -80,6 +80,20 @@ class TestClipStore(unittest.TestCase):
         self.assertEqual([e["clip"] for e in self.history()], [recent.filename])
         self.assertEqual(self.store.pending_clips(), [waiting])
 
+    def test_oldest_played_clips_make_room_and_waiting_ones_stay(self):
+        clips = [Clip(900, 930), Clip(1000, 1030), Clip(1100, 1130)]
+        for clip in clips:
+            self.add(clip)
+        self.store.finish(clips[0], 1.0)
+        self.store.finish(clips[1], 2.0)
+        # Each clip is 5 bytes.
+        self.assertTrue(self.store.make_room(11))
+        self.assertEqual(
+            [path.name for path in self.store.played.iterdir()], [clips[1].filename]
+        )
+        self.assertFalse(self.store.make_room(5))
+        self.assertEqual(self.store.pending_clips(), [clips[2]])
+
 
 if __name__ == "__main__":
     unittest.main()

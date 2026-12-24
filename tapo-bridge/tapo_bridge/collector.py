@@ -44,6 +44,7 @@ class Collector(threading.Thread):
         watcher: Watcher | None = None,
         watch_seconds: int = 0,
         viewed_within: Callable[[float], bool] = lambda seconds: False,
+        max_bytes: int | None = None,
     ) -> None:
         super().__init__(name=f"collect-{name}", daemon=True)
         self.camera_name = name
@@ -64,6 +65,7 @@ class Collector(threading.Thread):
         self._watcher = watcher
         self._watch_seconds = watch_seconds
         self._viewed_within = viewed_within
+        self._max_bytes = max_bytes
         self._last_check: float | None = None
 
     def run(self) -> None:
@@ -168,6 +170,13 @@ class Collector(threading.Thread):
         for clip in clips:
             camera_start = clip.start - (clip.clock_error or 0)
             if self._stopping.is_set():
+                break
+            if self._max_bytes and not self._store.make_room(self._max_bytes):
+                logger.warning(
+                    "%s: too many clips are waiting for Frigate, leaving new ones "
+                    "on the camera. Check that Frigate is running",
+                    self.camera_name,
+                )
                 break
             try:
                 self._store.add(camera.download(clip, self._store.incoming), clip)

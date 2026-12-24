@@ -17,6 +17,8 @@ class TestConfig(unittest.TestCase):
         config = load_config(Path(__file__).parent.parent / "config.example.yml")
         self.assertEqual(config.cameras, {"barn": "192.168.1.50"})
         self.assertEqual(config.poll_minutes, 10)
+        self.assertEqual(config.clips_at_once, 1)
+        self.assertEqual(config.max_bytes_per_camera, 4 * 10**9)
 
     def test_camera_settings(self):
         config = load(
