@@ -1,14 +1,32 @@
-"""Live view on demand, with limits so that it cannot drain the battery."""
+"""Live video, opened once per camera and used for everything.
 
+The same video goes to the recording, to Frigate and to whoever is watching.
+Limits keep it from draining the battery.
+"""
+
+import contextlib
+import logging
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 
+from .clips import Clip, ClipStore
 from .shared import SharedCamera
+from .stream import LiveStream
+from .video import save
+
+logger = logging.getLogger(__name__)
 
 MAX_SECONDS = 120
 HOURLY_SECONDS = 600
+# Animals can wake a camera all night, and a person may come right after them. So
+# after this many recordings within an hour they get shorter, but never stop.
+LONG_RECORDINGS = 3
+SHORT_SECONDS = 15
+# Only a camera that is running low also leaves some time between them.
+LOW_BATTERY = 50
+LOW_BATTERY_GAP_SECONDS = 60
 
 
 class LiveRefusedError(Exception):
@@ -16,11 +34,40 @@ class LiveRefusedError(Exception):
 
 
 class LiveView:
-    def __init__(self, camera: SharedCamera, min_battery: int) -> None:
+    def __init__(
+        self,
+        camera: SharedCamera,
+        min_battery: int,
+        store: ClipStore,
+        record_seconds: int = 30,
+        max_bytes: int | None = None,
+        on_recorded: Callable[[], object] = lambda: None,
+    ) -> None:
         self._camera = camera
         self._min_battery = min_battery
+        self._store = store
+        self._record_seconds = record_seconds
+        self._max_bytes = max_bytes
+        self._on_recorded = on_recorded
         self._sessions: deque[tuple[float, float]] = deque()
+        self._recordings: deque[float] = deque()
         self._lock = threading.Lock()
+        self._stream: LiveStream | None = None
+        self._until = 0.0
+        self._viewers = 0
+        self._recording = False
+        self._wanted = 0.0
+        self._save_leftovers()
+
+    def _save_leftovers(self) -> None:
+        """Keep what was being recorded when the power went out."""
+        for path in self._store.incoming.glob("live-*.ts"):
+            started = int(path.stem.removeprefix("live-")) // 10**9
+            clip = Clip(started, max(int(path.stat().st_mtime), started + 1))
+            finished = self._store.incoming / clip.filename
+            if path.stat().st_size and save(path, finished):
+                self._store.add(finished, clip)
+            path.unlink()
 
     def seconds_left(self) -> float:
         """How long a view may last now, given the past hour's use."""
@@ -31,11 +78,24 @@ class LiveView:
             used = sum(seconds for _, seconds in self._sessions)
         return min(MAX_SECONDS, HOURLY_SECONDS - used)
 
-    def watch(self, write: Callable[[bytes], object]) -> None:
-        """Send live video to write until the time is up or write fails."""
+    def _battery_problem(self) -> str | None:
         battery = self._camera.battery
         if battery is not None and battery < self._min_battery:
-            raise LiveRefusedError(f"The battery is at {battery}%, live view is off")
+            return f"The battery is at {battery}%, live view is off"
+        return None
+
+    def watch_recording(self, write: Callable[[bytes], object]) -> None:
+        """Send what is being recorded now to write. This never wakes the camera."""
+        with self._lock:
+            stream = self._stream if self._recording else None
+        if stream is None:
+            raise LiveRefusedError("The recording has already ended")
+        self._pass_on(stream, write, MAX_SECONDS)
+
+    def watch(self, write: Callable[[bytes], object]) -> None:
+        """Send live video to write until the time is up or write fails."""
+        if problem := self._battery_problem():
+            raise LiveRefusedError(problem)
         seconds = self.seconds_left()
         if seconds < 1:
             raise LiveRefusedError(
@@ -43,9 +103,123 @@ class LiveView:
                 "hour. Try again later, to save the battery"
             )
         started = time.monotonic()
+        with self._lock:
+            self._viewers += 1
+            stream = self._open(seconds)
         try:
-            self._camera.live(write, seconds)
+            self._pass_on(stream, write, seconds)
         finally:
             ended = time.monotonic()
             with self._lock:
+                self._viewers -= 1
                 self._sessions.append((ended, ended - started))
+
+    @staticmethod
+    def _pass_on(
+        stream: LiveStream, write: Callable[[bytes], object], seconds: float
+    ) -> None:
+        until = time.monotonic() + seconds
+        try:
+            for chunk in stream.read():
+                write(chunk)
+                if time.monotonic() >= until:
+                    break
+        except OSError:
+            pass  # the viewer left
+        if stream.error and stream.started_at is None:
+            raise stream.error
+
+    # Recording what woke the camera
+
+    def record(self) -> str | None:
+        """Start recording, or return the reason for not doing so."""
+        if not self._record_seconds:
+            return "Recording from live video is turned off"
+        if problem := self._battery_problem():
+            return problem
+        if self._max_bytes and not self._store.make_room(self._max_bytes):
+            return "Too many clips are waiting for Frigate"
+        now = time.monotonic()
+        with self._lock:
+            while self._recordings and self._recordings[0] < now - 3600:
+                self._recordings.popleft()
+            seconds = self._record_seconds
+            if len(self._recordings) >= LONG_RECORDINGS:
+                battery = self._camera.battery
+                low = battery is not None and battery <= LOW_BATTERY
+                if low and now - self._recordings[-1] < LOW_BATTERY_GAP_SECONDS:
+                    return "Another recording was just made, and the battery is low"
+                seconds = min(seconds, SHORT_SECONDS)
+            self._recordings.append(now)
+            self._recording = True
+            self._open(seconds)
+        return None
+
+    def take_recording(self) -> LiveStream | None:
+        """The video being recorded now, for Frigate.
+
+        Whoever takes it plays all of it, notes when in played_at, and sets taken.
+        """
+        with self._lock:
+            if self._recording and self._stream and not self._stream.taken:
+                self._stream.taken = threading.Event()
+                return self._stream
+        return None
+
+    # The one connection to the camera
+
+    def _open(self, seconds: float) -> LiveStream:
+        """Join the open video, or start one. Call with the lock held."""
+        now = time.monotonic()
+        if self._stream:
+            self._until = max(self._until, now + seconds)
+            return self._stream
+        # The time counts from the first picture. Waking up takes a moment.
+        self._until = 0.0
+        self._wanted = seconds
+        path = self._store.incoming / f"live-{time.time_ns()}.ts"
+        self._stream = LiveStream(path)
+        threading.Thread(target=self._run, args=(self._stream,), daemon=True).start()
+        return self._stream
+
+    def _run(self, stream: LiveStream) -> None:
+        def write(chunk: bytes) -> None:
+            now = time.monotonic()
+            if stream.started_at is None:
+                self._until = max(self._until, now + self._wanted)
+            stream.write(chunk)
+            if now >= self._until or not (self._recording or self._viewers):
+                raise BrokenPipeError  # makes the camera go back to sleep
+
+        error = None
+        try:
+            self._camera.live(write, MAX_SECONDS)
+        # pytapo raises plain Exception for most camera errors
+        except Exception as problem:
+            error = problem
+        with self._lock:
+            recording = self._recording
+            self._stream, self._recording = None, False
+        stream.close(error)
+        try:
+            if recording:
+                self._keep(stream)
+        finally:
+            stream.path.unlink(missing_ok=True)
+
+    def _keep(self, stream: LiveStream) -> None:
+        if stream.started_at is None:
+            logger.warning("Could not record: %r", stream.error)
+        else:
+            clip = Clip(int(stream.started_at), round(stream.ended_at))
+            finished = self._store.incoming / clip.filename
+            if save(stream.path, finished):
+                if stream.taken:
+                    stream.taken.wait(MAX_SECONDS)
+                self._store.add(finished, clip)
+                if stream.played_at:
+                    self._store.finish(clip, stream.played_at)
+                logger.info("Recorded %s from live video", clip.filename)
+        # The camera is awake anyway, so this is the cheapest moment to check on it.
+        with contextlib.suppress(Exception):
+            self._on_recorded()

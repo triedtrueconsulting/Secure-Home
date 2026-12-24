@@ -2,6 +2,7 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -10,6 +11,8 @@ from unittest import mock
 import yaml
 
 from secure_home import cameras, control, files, hardware
+from secure_home.live import LiveError
+from secure_home.motion_live import MotionLive
 
 PHONE = "a2:b4:c6:d8:e0:f2"
 
@@ -32,6 +35,8 @@ class ControlTest(unittest.TestCase):
             "WIFI_NOW": base / "wifi.json",
             "WIFI_SEEN": base / "seen.json",
             "WIFI_EVENTS": base / "events.json",
+            "WAKE": base / "wake",
+            "IDLE": base / "idle",
             "PROTECTION_NOW": base / "protection.json",
             "PROTECTION_SEEN": base / "protection-seen.json",
         }
@@ -62,6 +67,48 @@ class ControlTest(unittest.TestCase):
         kind = {"Content-Type": "application/json"}
         response, answer = self.request("POST", path, json.dumps(body), **kind)
         return response.status, json.loads(answer)
+
+    def test_live_view_by_itself_can_be_turned_off(self):
+        self.assertTrue(files.load_settings()["motion_live"])
+        self.assertEqual(self.post("/api/motion-live", {"enabled": False})[0], 200)
+        self.assertFalse(files.load_settings()["motion_live"])
+        self.assertEqual(self.post("/api/motion-live", {"enabled": "no"})[0], 400)
+
+    def test_page_waits_for_movement(self):
+        offer = {"id": int(time.time() * 1000), "camera": "barn"}
+        motion = MotionLive()
+
+        def notice():
+            with motion._changed:
+                motion._offer = offer
+                motion._changed.notify_all()
+
+        with mock.patch.object(control, "motion", motion):
+            threading.Timer(0.3, notice).start()
+            started = time.monotonic()
+            _, answer = self.request("GET", "/api/motion-live?after=0")
+        self.assertEqual(json.loads(answer), {"motion_live": offer})
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_live_view_says_whether_somebody_asked_for_it(self):
+        with (
+            mock.patch.object(
+                control.cameras, "list_cameras", return_value={"barn": ""}
+            ),
+            mock.patch.object(
+                control.live, "watch", side_effect=LiveError("no")
+            ) as watch,
+        ):
+            self.request("GET", "/live/barn.mp4?motion=1798089600123")
+            self.request("GET", "/live/barn.mp4?1798089600123")
+        asked = [call.args[2] for call in watch.call_args_list]
+        self.assertEqual(asked, [True, False])
+
+    def test_an_alert_wakes_the_page_with_the_screen(self):
+        files.IDLE.write_text("900000")
+        self.assertEqual(control.idle_seconds(), 900)
+        files.WAKE.write_text("now")
+        self.assertLess(control.idle_seconds(), 5)
 
     def test_refuses_other_pages(self):
         response, _ = self.request("GET", "/api/status", Host="evil.example")

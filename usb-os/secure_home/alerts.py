@@ -43,15 +43,18 @@ def wake() -> None:
         log.warning("Could not wake the screen: %s", error)
 
 
-def send(title: str, text: str, urgent: bool = False) -> None:
+def send(title: str, text: str, urgent: bool = False, quiet: bool = False) -> None:
     """Send a phone alert, if an ntfy address is set. Never waits or raises.
 
-    An urgent one uses ntfy's highest priority, the loudest on the phone.
+    An urgent one uses ntfy's highest priority, the loudest on the phone. A quiet
+    one only appears in the list, without a sound.
     """
     url = _section("alerts").get("ntfy_url")
     if url:
         body = f"{title}\n{text}".encode()
         headers = {"Priority": "urgent"} if urgent else {}
+        if quiet:
+            headers = {"Priority": "low"}
         threading.Thread(target=_post, args=(url, body, headers), daemon=True).start()
 
 

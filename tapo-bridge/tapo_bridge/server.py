@@ -1,17 +1,24 @@
-"""Serve each camera's clips at /<name>.ts, live view at /live/<name>.ts and /status."""
+"""Serve each camera's clips at /<name>.ts, live video at /live/<name>.ts, /status, and /motion."""
 
+import contextlib
 import json
 import logging
+import re
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .camera import CameraBusyError
 from .clips import ClipStore
 from .collector import Collector
 from .live import LiveRefusedError, LiveView
+from .motion import MotionBoard
 from .player import Player
 from .settings import Caretaker
 
 logger = logging.getLogger(__name__)
+
+
+MOTION_PATH = re.compile(r"/motion\?after=(\d{1,15})&wait=(\d{1,2})")
 
 
 class BridgeServer(ThreadingHTTPServer):
@@ -25,6 +32,7 @@ class BridgeServer(ThreadingHTTPServer):
         stores: dict[str, ClipStore],
         caretakers: dict[str, Caretaker],
         live_views: dict[str, LiveView],
+        board: MotionBoard | None = None,
     ) -> None:
         super().__init__(address, Handler)
         self.players = players
@@ -32,6 +40,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.stores = stores
         self.caretakers = caretakers
         self.live_views = live_views
+        self.board = board or MotionBoard()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -42,10 +51,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/status":
             self._send_status()
+        elif match := MOTION_PATH.fullmatch(self.path):
+            # Answers as soon as there is something to tell.
+            notices = self.server.board.after(int(match[1]), int(match[2]))
+            with contextlib.suppress(ConnectionError):  # gave up waiting
+                self._send_json(notices)
         elif live_view := self.server.live_views.get(
-            self.path.removeprefix("/live/").removesuffix(".ts")
+            self.path.removeprefix("/live/")
+            .removesuffix("?recording")
+            .removesuffix(".ts")
         ):
-            self._send_live(live_view)
+            only_recording = self.path.endswith("?recording")
+            self._send_live(
+                live_view.watch_recording if only_recording else live_view.watch
+            )
         elif player := self.server.players.get(
             self.path.removeprefix("/").removesuffix(".ts")
         ):
@@ -66,14 +85,17 @@ class Handler(BaseHTTPRequestHandler):
             }
             for name, collector in self.server.collectors.items()
         }
-        body = json.dumps(status).encode()
+        self._send_json(status)
+
+    def _send_json(self, data: dict | list) -> None:
+        body = json.dumps(data).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_live(self, live_view: LiveView) -> None:
+    def _send_live(self, watch: Callable[[Callable[[bytes], object]], None]) -> None:
         started = False
 
         def write(chunk: bytes) -> None:
@@ -86,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(chunk)
 
         try:
-            live_view.watch(write)
+            watch(write)
         # pytapo raises plain Exception for most camera errors
         except Exception as error:
             if started:

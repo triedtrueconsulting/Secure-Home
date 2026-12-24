@@ -19,7 +19,8 @@ class Config:
     cameras: dict[str, str]
     poll_minutes: int = 10
     max_poll_minutes: int = 30
-    watch_seconds: int = 10
+    watch_seconds: int = 3
+    record_seconds: int = 30
     frigate_url: str | None = None
     min_battery: int = 20
     retain_days: int = 14
@@ -41,6 +42,7 @@ LIMITS = {
     "poll_minutes": (5, 60),
     "max_poll_minutes": (5, 240),
     "watch_seconds": (0, 60),
+    "record_seconds": (0, 120),
     "min_battery": (0, 100),
     "retain_days": (1, 365),
     "max_gb": (1, 1000),

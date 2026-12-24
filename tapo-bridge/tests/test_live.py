@@ -32,7 +32,10 @@ class TestLive(unittest.TestCase):
         self.tapo = None
         self.replies = [reply("video/mp2t", VIDEO)] * 5
         self.shared = SharedCamera(self.connect, Caretaker("barn", {}))
-        self.view = LiveView(self.shared, min_battery=20)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = ClipStore(Path(folder.name))
+        self.view = LiveView(self.shared, 20, self.store)
 
     def connect(self):
         self.logins += 1
@@ -59,36 +62,35 @@ class TestLive(unittest.TestCase):
         self.assertEqual(self.logins, 2)
 
     def test_a_clip_check_ending_does_not_cut_off_the_viewer(self):
-        closed = []
-        chunks = []
+        events = []
 
         def write(chunk):
-            if not chunks:
-                self.tapo.close = lambda: closed.append(len(chunks))
+            if not events:
+                self.tapo.close = lambda: events.append("closed")
                 threading.Thread(target=self.shared.close).start()
-            chunks.append(chunk)
+            events.append("video")
 
-        self.view.watch(write)
-        self.assertEqual(len(chunks), 5)
-        self.assertEqual(closed[0], 5)
+        self.shared.live(write, 5)
+        self.assertEqual(events[:6], ["video"] * 5 + ["closed"])
 
-    def test_live_view_is_not_taken_for_motion(self):
+    def test_live_view_counts_as_using_the_camera(self):
+        self.assertIsNone(self.shared.last_viewed())
         during = []
-        self.assertFalse(self.shared.viewed_within(20))
-        self.view.watch(lambda chunk: during.append(self.shared.viewed_within(20)))
-        self.assertTrue(all(during))
-        self.assertTrue(self.shared.viewed_within(20))
-        self.assertFalse(self.shared.viewed_within(0))
-
+        self.shared.live(
+            lambda chunk: during.append(
+                live.time.monotonic() - self.shared.last_viewed()
+            ),
+            5,
+        )
+        self.assertTrue(all(abs(age) < 0.1 for age in during))
+        ended = self.shared.last_viewed()
+        self.assertAlmostEqual(ended, live.time.monotonic(), delta=1)
         collector = Collector(
             *("barn", self.shared.fresh, None, 10, 30, 20, 14, threading.Event()),
-            viewed_within=self.shared.viewed_within,
+            last_viewed=self.shared.last_viewed,
         )
-        now = live.time.monotonic()
-        collector._last_check = now - 600
-        self.assertTrue(collector._woken_by_us(now))
-        self.shared._viewed_at = now - 60
-        self.assertFalse(collector._woken_by_us(now))
+        collector._last_check = ended - 600
+        self.assertEqual(collector._last_used(), ended)
 
     def test_viewer_leaving_keeps_the_login(self):
         def leave(chunk):
@@ -139,13 +141,11 @@ class TestLive(unittest.TestCase):
         self.assertEqual(self.shared.battery_percent(), 71)
 
     def test_over_http(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
         server = BridgeServer(
             ("127.0.0.1", 0),
             {},
             {"barn": SimpleNamespace(battery=71, failures=0)},
-            {"barn": ClipStore(Path(folder.name))},
+            {"barn": self.store},
             {"barn": self.shared._caretaker},
             {"barn": self.view},
         )

@@ -4,12 +4,14 @@ Answers only to the browser on this computer. Phones and other computers use
 Frigate's own page, which asks for a password.
 """
 
+import contextlib
 import json
 import logging
 import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +22,7 @@ from typing import Any
 
 from . import camera_net, cameras, cases, files, incidents_view, overview, watch
 from .live import LiveError, LiveProxy
+from .motion_live import WAIT_SECONDS, MotionLive
 from .wifi_protect import EventLog
 
 try:
@@ -48,11 +51,13 @@ PAGES = {
 CLIP_PATH = re.compile(
     r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg|large\.jpg)"
 )
-LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?\d+)?")
+LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?(motion=)?\d+)?")
+MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 CHUNK = 256 * 1024
 live = LiveProxy()
+motion = MotionLive()
 
 
 class RequestError(ValueError):
@@ -111,9 +116,14 @@ def battery() -> dict[str, Any] | None:
 
 def idle_seconds() -> int:
     try:
-        return int(files.IDLE.read_text()) // 1000
+        idle = int(files.IDLE.read_text()) // 1000
     except (OSError, ValueError):
         return 0
+    try:
+        # An alert turned the screen on, so there is something to look at.
+        return min(idle, max(int(time.time() - files.WAKE.stat().st_mtime), 0))
+    except OSError:
+        return idle
 
 
 def wifi_alert(now: dict[str, Any]) -> dict[str, Any] | None:
@@ -230,6 +240,8 @@ def status() -> dict[str, Any]:
         "alerts": {kind: visit for kind, visit in alerts.items() if visit},
         "bluetooth": bluetooth_view is not None,
         "silent": bool(silent and silent.get()),
+        "motion_live": motion.offer(),
+        "motion_live_enabled": settings["motion_live"],
     }
 
 
@@ -302,6 +314,12 @@ def save_wifi(body: dict[str, Any]) -> None:
     settings["night"] = night
     files.save_settings(settings)
     restart_wifi_watch()
+
+
+def set_motion_live(body: dict[str, Any]) -> None:
+    if type(body.get("enabled")) is not bool:
+        raise RequestError("Choose on or off")
+    files.save_settings(files.load_settings() | {"motion_live": body["enabled"]})
 
 
 def clips() -> list[dict[str, Any]]:
@@ -381,6 +399,7 @@ CHANGE = {
     "/api/cameras/add": add_camera,
     "/api/cameras/remove": remove_camera,
     "/api/camera-network/internet": set_camera_internet,
+    "/api/motion-live": set_motion_live,
     "/api/power": power,
 }
 
@@ -413,7 +432,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send_still(clip, large=match[3] == "large.jpg")
         elif match := LIVE_PATH.fullmatch(self.path):
-            self._send_live(match[1])
+            self._send_live(match[1], by_itself=bool(match[2]))
+        elif match := MOTION_PATH.fullmatch(self.path):
+            # Answers when a camera notices movement, so the page needs no hurry.
+            offer = motion.next_offer(int(match[1]), WAIT_SECONDS)
+            with contextlib.suppress(ConnectionError):  # the page was closed
+                self._send_json(200, {"motion_live": offer})
         elif (match := FONT_PATH.fullmatch(self.path)) and (
             font := WEB / "fonts" / match[1]
         ).exists():
@@ -519,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
             except ConnectionError:
                 pass  # the player skipped ahead or closed
 
-    def _send_live(self, camera: str) -> None:
+    def _send_live(self, camera: str, by_itself: bool) -> None:
         if camera not in cameras.list_cameras():
             self._send_json(404, {"error": "There is no camera with that name"})
             return
@@ -537,7 +561,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(chunk)
 
         try:
-            live.watch(camera, write)
+            live.watch(camera, write, by_itself)
         except LiveError as error:
             self._send_json(503, {"error": str(error)})
             return
@@ -550,6 +574,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    threading.Thread(target=motion.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 

@@ -220,7 +220,9 @@ class TestCaretaker(unittest.TestCase):
         answers["getLensMaskConfig"]["lens_mask"]["lens_mask_info"]["enabled"] = "on"
         motion = answers["getDetectionConfig"]["motion_detection"]["motion_det"]
         motion["enabled"] = "off"
-        answers["getSdCardStatus"]["harddisk_manage"]["hd_info"] = []
+        answers["getSdCardStatus"]["harddisk_manage"]["hd_info"] = [
+            {"hd_info_1": {"status": "abnormal"}}
+        ]
         clock = answers["getClockStatus"]["system"]["clock_status"]
         clock["seconds_from_1970"] -= 3600
         warnings = self.check({}).warnings
