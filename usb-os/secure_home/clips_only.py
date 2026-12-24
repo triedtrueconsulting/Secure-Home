@@ -11,6 +11,7 @@ import sys
 import threading
 from functools import partial
 
+from tapo_bridge.__main__ import make_watcher
 from tapo_bridge.camera import TapoCamera
 from tapo_bridge.clips import ClipStore
 from tapo_bridge.collector import Collector
@@ -42,13 +43,16 @@ def main() -> None:
         for clip in store.pending_clips():  # left over from full mode
             store.finish(clip, None)
         Collector(
-            name,
-            partial(TapoCamera, host, password),
-            store,
-            config.poll_minutes,
-            config.min_battery,
-            config.retain_days,
-            stopping,
+            name=name,
+            connect=partial(TapoCamera, host, password),
+            store=store,
+            poll_minutes=config.poll_minutes,
+            max_poll_minutes=config.max_poll_minutes,
+            min_battery=config.min_battery,
+            retain_days=config.retain_days,
+            stopping=stopping,
+            watcher=make_watcher(name, host, config),
+            watch_seconds=config.watch_seconds,
         ).start()
     stopping.wait()
 

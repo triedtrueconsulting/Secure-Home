@@ -11,6 +11,7 @@ import re
 import secrets
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,9 @@ SETTINGS = files.ETC / "camera-net.json"
 LEASES = files.STATE / "camera-leases"
 RESERVED = files.ETC / "camera-addresses"
 CONNECTION = "secure-home-cameras"
+CONNECTION_FILE = Path(
+    f"/etc/NetworkManager/system-connections/{CONNECTION}.nmconnection"
+)
 # Some sleeping Tapo cameras are reported not to wake for their own router. So this
 # computer has two addresses: it calls cameras from the first (used by default
 # because it is listed first), and tells them the second is their router.
@@ -75,17 +79,18 @@ def save(kind: str, name: str = "", password: str = "") -> None:
     """Choose the camera network. kind: wifi, cable or none."""
     if kind == "none":
         SETTINGS.unlink(missing_ok=True)
-        subprocess.run(
-            ["nmcli", "connection", "delete", CONNECTION], capture_output=True
-        )
+        CONNECTION_FILE.unlink(missing_ok=True)
+        subprocess.run(["nmcli", "connection", "reload"], check=True)
         return
     interface = find_wifi_card()[0] if kind == "wifi" else find_ethernet()
     if interface is None:
         raise ValueError("There is no network port for that")
     if kind == "wifi" and not (1 <= len(name.encode()) <= 32):
         raise ValueError("The network name must have 1 to 32 characters")
-    if kind == "wifi" and not re.fullmatch(r"[ -~]{12,63}", password):
-        raise ValueError("The Wi-Fi password needs 12 to 63 plain characters")
+    if kind == "wifi" and not re.fullmatch(r"[!-\[\]-~]{12,63}", password):
+        raise ValueError(
+            "The Wi-Fi password needs 12 to 63 letters, numbers or signs, without spaces"
+        )
     settings = {
         "kind": kind,
         "interface": interface,
@@ -95,38 +100,49 @@ def save(kind: str, name: str = "", password: str = "") -> None:
         "internet": True,
     }
     files.write_json(SETTINGS, settings)
-    _make_connection(settings)
+    files.write_text(CONNECTION_FILE, connection_file(settings))
+    subprocess.run(["nmcli", "connection", "reload"], check=True)
 
 
-def _make_connection(settings: dict[str, Any]) -> None:
-    subprocess.run(["nmcli", "connection", "delete", CONNECTION], capture_output=True)
-    options = {
-        "connection.autoconnect-priority": "100",
-        "ipv4.method": "manual",
-        "ipv4.addresses": f"{CALLER}/24,{ROUTER}/24",
-        "ipv4.never-default": "yes",
-        "ipv6.method": "disabled",
-    }
-    kind = ["type", "ethernet"]
+def connection_file(settings: dict[str, Any]) -> str:
+    """The network in NetworkManager's own format.
+
+    Written by hand because nmcli stores it through netplan here, which turns an
+    access point's fixed addresses into NetworkManager's own address sharing.
+    """
+    lines = [
+        "[connection]",
+        f"id={CONNECTION}",
+        f"uuid={uuid.uuid5(uuid.NAMESPACE_DNS, CONNECTION)}",
+        f"type={'wifi' if settings['kind'] == 'wifi' else 'ethernet'}",
+        f"interface-name={settings['interface']}",
+        "autoconnect-priority=100",
+    ]
     if settings["kind"] == "wifi":
-        kind = ["type", "wifi", "ssid", settings["name"]]
-        options |= {
-            "802-11-wireless.mode": "ap",
-            "802-11-wireless.band": "bg",
-            "802-11-wireless.channel": str(CHANNEL),
-            "802-11-wireless-security.key-mgmt": "wpa-psk",
-            "802-11-wireless-security.proto": "rsn",
-            "802-11-wireless-security.pairwise": "ccmp",
-            "802-11-wireless-security.group": "ccmp",
-            "802-11-wireless-security.psk": settings["password"],
-        }
-    words = [word for option in options.items() for word in option]
-    subprocess.run(
-        ["nmcli", "connection", "add", "con-name", CONNECTION]
-        + ["ifname", settings["interface"], *kind, "--", *words],
-        check=True,
-        capture_output=True,
-    )
+        name = "".join(f"{byte};" for byte in settings["name"].encode())
+        lines += [
+            "[wifi]",
+            "mode=ap",
+            "band=bg",
+            f"channel={CHANNEL}",
+            f"ssid={name}",
+            "[wifi-security]",
+            "key-mgmt=wpa-psk",
+            "proto=rsn;",
+            "pairwise=ccmp;",
+            "group=ccmp;",
+            f"psk={settings['password']}",
+        ]
+    lines += [
+        "[ipv4]",
+        "method=manual",
+        f"address1={CALLER}/24",
+        f"address2={ROUTER}/24",
+        "never-default=true",
+        "[ipv6]",
+        "method=disabled",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def load() -> dict[str, Any] | None:

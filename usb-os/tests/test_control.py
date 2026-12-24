@@ -135,21 +135,24 @@ class ControlTest(unittest.TestCase):
     def test_clips_can_be_listed_and_skipped_through(self):
         folder = files.CLIPS / "barn" / "played"
         folder.mkdir(parents=True)
-        (folder / "100-130.mp4").write_bytes(b"0123456789")
+        (folder / "100-130+95.mp4").write_bytes(b"0123456789")
         _, listing = self.request("GET", "/api/clips")
         self.assertEqual(
-            json.loads(listing), [{"camera": "barn", "start": 100, "end": 130}]
+            json.loads(listing),
+            [{"camera": "barn", "start": 100, "end": 130, "file": "100-130+95"}],
         )
         response, body = self.request(
-            "GET", "/clips/barn/100-130.mp4", Range="bytes=2-4"
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=2-4"
         )
         self.assertEqual((response.status, body), (206, b"234"))
         self.assertEqual(response.getheader("Content-Range"), "bytes 2-4/10")
         response, body = self.request(
-            "GET", "/clips/barn/100-130.mp4", Range="bytes=8-"
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=8-"
         )
         self.assertEqual(body, b"89")
-        response, _ = self.request("GET", "/clips/barn/100-130.mp4", Range="bytes=10-")
+        response, _ = self.request(
+            "GET", "/clips/barn/100-130+95.mp4", Range="bytes=10-"
+        )
         self.assertEqual(response.status, 416)
         response, _ = self.request("GET", "/clips/../../etc/passwd")
         self.assertEqual(response.status, 404)

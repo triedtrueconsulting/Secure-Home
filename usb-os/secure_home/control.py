@@ -39,7 +39,7 @@ PAGES = {
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/incidents.js": ("incidents.js", "text/javascript"),
 }
-CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+)\.(mp4|jpg)")
+CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg)")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 CHUNK = 256 * 1024

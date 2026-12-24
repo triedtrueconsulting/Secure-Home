@@ -181,14 +181,14 @@ async function showLibrary() {
   $("#no-clips").hidden = clips.length > 0;
   if (!changed("clips", clips)) return;
   fillTable("#clips", clips.map((clip) => [
-    Object.assign(new Image(), { loading: "lazy", alt: "", src: `/clips/${clip.camera}/${clip.start}-${clip.end}.jpg` }),
+    Object.assign(new Image(), { loading: "lazy", alt: "", src: `/clips/${clip.camera}/${clip.file}.jpg` }),
     dayAndTime(clip.start),
     readable(clip.camera),
     `${clip.end - clip.start} s`,
     button("Play", () => {
       const player = $("#player");
       player.hidden = false;
-      player.src = `/clips/${clip.camera}/${clip.start}-${clip.end}.mp4`;
+      player.src = `/clips/${clip.camera}/${clip.file}.mp4`;
       player.play();
       $("#now-playing").textContent = `${readable(clip.camera)}, ${dayAndTime(clip.start)}`;
       $("#library").scrollTop = 0;
