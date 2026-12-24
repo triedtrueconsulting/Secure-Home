@@ -319,6 +319,7 @@ async function showSystem() {
   const network = await get("/api/camera-network");
   $("#camera-network").hidden = network.kind === "none";
   if (network.kind !== "none") showNetwork(network);
+  showPhones(await get("/api/phones"), network);
   const cameras = Object.entries(await get("/api/cameras"));
   fillTable("#tapo", cameras.map(([name, host]) => [
     name, host,
@@ -343,6 +344,23 @@ function facts(selector, values) {
     detail.textContent = value;
     return [term, detail];
   }));
+}
+
+function showPhones({ phones, code, minutes_left: minutes }, network) {
+  fillTable("#phone-list", phones.map(({ id, name, added }) => [
+    name, `Since ${dayAndTime(added)}`,
+    button("Remove", async () => {
+      await post("/api/phones/remove", { id });
+      await refresh();
+    }),
+  ]), "No phones yet.");
+  $("#phone-waiting").hidden = !code;
+  $("#phone-code").textContent = code ? "Make a new code" : "Connect a phone";
+  if (!code) return;
+  $("#phone-wifi").textContent = network.name ? `the Wi-Fi "${network.name}"` : "the same network as this computer";
+  $("#laptop-address").textContent = network.kind === "none" ? status.address ?? "Not connected" : network.address;
+  $("#one-time-code").textContent = code;
+  $("#code-minutes").textContent = minutes > 1 ? `${minutes} more minutes` : "less than 2 more minutes";
 }
 
 function showNetwork(network) {
@@ -506,6 +524,16 @@ for (const item of document.querySelectorAll("[data-power]")) {
   });
 }
 $("#watch-live").addEventListener("click", () => watchLive(true).catch(console.error));
+$("#phone-code").addEventListener("click", async () => {
+  const error = $("#phones .error");
+  error.textContent = "";
+  try {
+    await post("/api/phones/code", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
 $("#motion-live input").addEventListener("change", async (event) => {
   const error = $("#motion-live .error");
   error.textContent = "";
