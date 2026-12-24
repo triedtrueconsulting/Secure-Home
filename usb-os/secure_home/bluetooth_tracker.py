@@ -408,26 +408,32 @@ class Tracker:
         return self.settings["day_alerts"] or alerts.night(wall)
 
     def _open(self, kind, wall, peak, zone, name=None, count=1) -> int:
+        unknown = kind in ("unknown", "private")
+        by_day = unknown and not self._loud_hours(wall)
+        outcome = "log" if kind == "known" or by_day else self._outcome()
         event = self.database.execute(
             "INSERT INTO events (kind, name, started, peak, zone, count, outcome)"
-            " VALUES (?, ?, ?, ?, ?, ?, 'log')",
-            (kind, name, wall, peak, zone, count),
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (kind, name, wall, peak, zone, count, outcome),
         ).lastrowid
-        details = (kind, peak, zone, name, count)
-        if kind in ("unknown", "private") and not self._loud_hours(wall):
-            self.daytime[event] = details  # an alert if it is still here at night
-        elif kind != "known":
-            self._announce(event, *details)
+        if by_day:  # an alert if it is still here at night
+            self.daytime[event] = (kind, peak, zone, name)
+        if outcome == "alert":
+            self._notify(kind, peak, zone, name)
         return event
 
-    def _announce(self, event: int, kind, peak, zone, name, count) -> None:
-        quiet = silent.get()
+    def _outcome(self) -> str:
+        return "silent" if silent.get() else "alert"
+
+    def _announce(self, event: int, *details) -> None:
+        outcome = self._outcome()
         self.database.execute(
-            "UPDATE events SET outcome = ? WHERE id = ?",
-            ("silent" if quiet else "alert", event),
+            "UPDATE events SET outcome = ? WHERE id = ?", (outcome, event)
         )
-        if quiet:
-            return
+        if outcome == "alert":
+            self._notify(*details)
+
+    def _notify(self, kind, peak, zone, name) -> None:
         if kind == "missing":
             title, text = f"{name} is no longer heard", f"Last heard by: {zone}."
         elif kind == "moved":

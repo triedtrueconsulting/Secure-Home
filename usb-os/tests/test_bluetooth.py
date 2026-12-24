@@ -43,6 +43,13 @@ def report_packet(address_type, address, rssi, data=b"\x02\x01\x06"):
     return bytes([0x04, 0x3E, len(body)]) + body
 
 
+def extended_packet(address_type, address, rssi, data=b"\x02\x01\x06"):
+    raw = bytes.fromhex(address.replace(":", ""))[::-1]
+    body = bytes([0x0D, 1, 0x13, 0, address_type]) + raw + bytes([1, 0, 0xFF, 127])
+    body += struct.pack("b", rssi) + bytes(9) + bytes([len(data)]) + data
+    return bytes([0x04, 0x3E, len(body)]) + body
+
+
 def fixed(address, rssi=-70):
     return Report(address, True, rssi)
 
@@ -481,7 +488,25 @@ class HciTest(unittest.TestCase):
         for length in range(len(packet)):
             self.assertEqual(bluetooth_hci.parse_reports(packet[:length]), [])
 
+    def test_bluetooth_5_reports(self):
+        packet = extended_packet(1, TAG, -70)
+        self.assertEqual(bluetooth_hci.parse_reports(packet), [fixed(TAG)])
+        for length in range(len(packet)):
+            self.assertEqual(bluetooth_hci.parse_reports(packet[:length]), [])
+        self.assertEqual(
+            bluetooth_hci.parse_reports(extended_packet(0xFF, TAG, -70)), []
+        )
+
     def test_listener_only_ever_scans_passively(self):
+        old = (0, report_packet, {0x2003, 0x200B, 0x200C}, 4)
+        new = (1 << 12, extended_packet, {0x2003, 0x2041, 0x2042}, 7)
+        for features, report, expected, kind_at in (old, new):
+            with self.subTest(features=features):
+                opcodes, setup = self.listen(features, report)
+                self.assertEqual(opcodes, expected)
+                self.assertEqual(setup[kind_at], 0)  # passive
+
+    def listen(self, features, report):
         ours, adapter = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         commands = []
 
@@ -489,14 +514,18 @@ class HciTest(unittest.TestCase):
             while command := adapter.recv(256):
                 commands.append(command)
                 opcode = struct.unpack_from("<H", command, 1)[0]
-                enabling = opcode == 0x200C and command[4] == 1
-                refused = 0x0C if opcode == 0x200C and not enabling else 0
+                switch = opcode in (0x200C, 0x2042)
+                enabling = switch and command[4] == 1
+                answer = bytes([0x0C if switch and not enabling else 0])
+                if opcode == 0x2003:
+                    answer += features.to_bytes(8, "little")
                 if enabling:  # a report can arrive before the answer
-                    adapter.send(report_packet(1, TAG, -80))
-                adapter.send(struct.pack("<BBBBHB", 4, 0x0E, 4, 1, opcode, refused))
+                    adapter.send(report(1, TAG, -80))
+                header = struct.pack("<BBBBH", 4, 0x0E, 3 + len(answer), 1, opcode)
+                adapter.send(header + answer)
                 if enabling:
-                    adapter.send(report_packet(1, TAG, -60))
-                    adapter.send(report_packet(0, TV, 127))
+                    adapter.send(report(1, TAG, -60))
+                    adapter.send(report(0, TV, 127))
 
         thread = threading.Thread(target=controller, daemon=True)
         thread.start()
@@ -507,9 +536,8 @@ class HciTest(unittest.TestCase):
         thread.join(2)
         adapter.close()
         opcodes = {struct.unpack_from("<H", c, 1)[0] for c in commands}
-        self.assertEqual(opcodes, {0x200B, 0x200C})
-        parameters = next(c for c in commands if c[1:3] == b"\x0b\x20")
-        self.assertEqual(parameters[4], 0)  # passive
+        setup = next(c for c in commands if c[1:3] in (b"\x0b\x20", b"\x41\x20"))
+        return opcodes, setup
 
 
 class RemoteTest(unittest.TestCase):

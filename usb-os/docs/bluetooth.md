@@ -2,7 +2,7 @@
 
 Listens for Bluetooth devices near the netbook, and near any small sensors you add around the farm. It learns what always stays put, ignores that, and reports what is new.
 
-**Status: not yet tried on real Bluetooth hardware.** It has been tested with simulated devices only.
+**Status: not yet tried on real Bluetooth hardware.** It has been tested on Ubuntu 24.04 with its real Bluetooth software, using virtual adapters and virtual devices. That can't show real range, or how a given phone or adapter behaves.
 
 ## What it does
 

@@ -5,12 +5,15 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent))
 
 from test_bluetooth import private_address
 
@@ -80,6 +83,20 @@ class FakeBluez:
             )
         )
 
+    def announce(self):
+        """The real service announces a new phone with Connected already set."""
+        from dbus_next import Message, Variant
+
+        self.bus.send(
+            Message.new_signal(
+                "/",
+                "org.freedesktop.DBus.ObjectManager",
+                "InterfacesAdded",
+                "oa{sa{sv}}",
+                [PHONE, {"org.bluez.Device1": {"Connected": Variant("b", True)}}],
+            )
+        )
+
     def handle(self, message):
         from dbus_next import Message, MessageType, Variant
 
@@ -91,6 +108,8 @@ class FakeBluez:
         if message.member == "GetManagedObjects":
             objects = {"/org/bluez/hci0": {"org.bluez.Adapter1": {}}}
             return Message.new_method_return(message, "a{oa{sa{sv}}}", [objects])
+        if message.member == "Set" and len(self.calls) < 5:
+            return Message.new_error(message, "org.bluez.Error.Busy", "powering on")
         if message.member == "Get":
             return Message.new_method_return(message, "v", [Variant("s", IDENTITY)])
         if message.member == "RegisterAdvertisement":
@@ -115,7 +134,7 @@ class FakeBluez:
             )
         )
         self.adverts = {name: value.value for name, value in answer.body[0].items()}
-        self.changed(Connected=True)
+        self.announce()
 
     async def pair(self, request):
         from dbus_next import Message, MessageType
@@ -259,7 +278,7 @@ class PairTest(unittest.TestCase):
         self.finish()
 
     def test_no_phone_in_time(self):
-        with mock.patch.object(bluetooth_pair, "SECONDS", 0.5):
+        with mock.patch.object(bluetooth_pair, "SECONDS", 4):
             self.begin(method="RequestConfirmation")
             self.step("confirm")
             self.assertIn("in time", self.step("failed")["message"])

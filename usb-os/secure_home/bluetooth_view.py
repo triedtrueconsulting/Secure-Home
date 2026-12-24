@@ -37,6 +37,7 @@ def view() -> dict:
     live.sort(key=lambda device: -device["rssi"])
     database = store.connect()
     try:
+        database.execute("BEGIN")  # so that everything shown is from one moment
         events = database.execute(
             "SELECT id, kind, name, started, ended, peak, zone, count, outcome,"
             " camera, camera_event, incident FROM events ORDER BY started DESC LIMIT 100"

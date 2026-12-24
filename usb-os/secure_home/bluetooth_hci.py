@@ -21,8 +21,11 @@ ERFKILL = 132
 
 COMMAND, EVENT = 0x01, 0x04
 COMMAND_COMPLETE, COMMAND_STATUS, LE_META = 0x0E, 0x0F, 0x3E
-ADVERTISING_REPORT = 0x02
+ADVERTISING_REPORT, EXTENDED_REPORT = 0x02, 0x0D
+READ_FEATURES = 0x2003
 SET_SCAN_PARAMETERS, SET_SCAN_ENABLE = 0x200B, 0x200C
+SET_EXTENDED_PARAMETERS, SET_EXTENDED_ENABLE = 0x2041, 0x2042
+EXTENDED_ADVERTISING = 1 << 12
 PASSIVE = 0x00
 
 
@@ -50,21 +53,30 @@ def parse_reports(packet: bytes) -> list[Report]:
     """Read the address type, address and signal strength, and nothing else."""
     if len(packet) < 5 or packet[0] != EVENT or packet[1] != LE_META:
         return []
-    if packet[3] != ADVERTISING_REPORT:
+    # Where a report keeps its address type, address, signal strength and data
+    # length, and whether the signal strength comes after the data instead.
+    if packet[3] == ADVERTISING_REPORT:
+        type_at, address_at, rssi_at, length_at, header, extra = 1, 2, None, 8, 9, 1
+    elif packet[3] == EXTENDED_REPORT:
+        type_at, address_at, rssi_at, length_at, header, extra = 2, 3, 13, 23, 24, 0
+    else:
         return []
     reports = []
-    position = 5
+    start = 5
     for _ in range(packet[4]):
-        if len(packet) < position + 10:
+        if len(packet) < start + header:
             break
-        address_type = packet[position + 1]
-        address = packet[position + 2 : position + 8][::-1].hex(":").upper()
-        end = position + 9 + packet[position + 8]
-        if len(packet) <= end:
+        end = start + header + packet[start + length_at]
+        if len(packet) < end + extra:
             break
-        rssi = struct.unpack_from("b", packet, end)[0]
-        position = end + 1
-        if rssi != 127:  # 127 means the adapter could not measure it
+        address_type = packet[start + type_at]
+        raw = packet[start + address_at : start + address_at + 6]
+        address = raw[::-1].hex(":").upper()
+        position = end if rssi_at is None else start + rssi_at
+        rssi = struct.unpack_from("b", packet, position)[0]
+        start = end + extra
+        # 127 means the strength is unknown, and 0xFF that no address was sent.
+        if rssi != 127 and address_type != 0xFF:
             reports.append(Report(address, is_fixed(address_type, address), rssi))
     return reports
 
@@ -119,9 +131,17 @@ class Listener:
         self.sock = sock
         interval = 160  # 100 ms, in units of 0.625 ms
         window = max(4, min(interval, round(interval * duty)))
+        scan = struct.pack("<BHH", PASSIVE, interval, window)
+        answer, _ = self._command(READ_FEATURES)
+        # Bluetooth 5 adapters refuse the older commands once Linux has used any
+        # of the newer ones, which it does when it turns the adapter on.
+        self.extended = bool(int.from_bytes(answer, "little") & EXTENDED_ADVERTISING)
         self._enable(False)
-        parameters = struct.pack("<BHHBB", PASSIVE, interval, window, 0, 0)
-        self._command(SET_SCAN_PARAMETERS, parameters)
+        if self.extended:
+            one_megabit = b"\x01"
+            self._command(SET_EXTENDED_PARAMETERS, b"\0\0" + one_megabit + scan)
+        else:
+            self._command(SET_SCAN_PARAMETERS, scan + b"\0\0")
 
     def listen(self, seconds: float) -> list[Report]:
         """Return the strongest report from each device heard.
@@ -131,7 +151,7 @@ class Listener:
         """
         self._enable(False)
         heard: dict[str, Report] = {}
-        self._collect(heard, self._command(SET_SCAN_ENABLE, b"\x01\x01"))
+        self._collect(heard, self._enable(True))
         deadline = time.monotonic() + seconds
         while (left := deadline - time.monotonic()) > 0:
             packet = self._receive(left)
@@ -147,12 +167,18 @@ class Listener:
                 if known is None or report.rssi > known.rssi:
                     heard[report.address] = report
 
-    def _enable(self, on: bool) -> None:
+    def _enable(self, on: bool) -> list[bytes]:
         # Stopping a scan that isn't running is refused, which is harmless.
-        self._command(SET_SCAN_ENABLE, bytes([on, 1]), check=on)
+        if self.extended:
+            opcode, data = SET_EXTENDED_ENABLE, bytes([on, 1, 0, 0, 0, 0])
+        else:
+            opcode, data = SET_SCAN_ENABLE, bytes([on, 1])
+        return self._command(opcode, data, check=on)[1]
 
-    def _command(self, opcode: int, data: bytes, check: bool = True) -> list[bytes]:
-        """Send a command, wait for the answer, and return other packets seen."""
+    def _command(
+        self, opcode: int, data: bytes = b"", check: bool = True
+    ) -> tuple[bytes, list[bytes]]:
+        """Send a command. Returns its answer, and other packets seen meanwhile."""
         others = []
         try:
             self.sock.send(struct.pack("<BHB", COMMAND, opcode, len(data)) + data)
@@ -165,8 +191,10 @@ class Listener:
                 continue
             if packet[1] == COMMAND_COMPLETE:
                 answered, status = struct.unpack_from("<HB", packet, 4)
+                answer = packet[7:]
             elif packet[1] == COMMAND_STATUS:
                 status, _, answered = struct.unpack_from("<BBH", packet, 3)
+                answer = b""
             else:
                 others.append(packet)
                 continue
@@ -174,7 +202,7 @@ class Listener:
                 continue
             if status and check:
                 raise AdapterError("error", f"Adapter refused with code {status}")
-            return others
+            return answer, others
         raise AdapterError("error", "The Bluetooth adapter stopped answering")
 
     def _receive(self, timeout: float) -> bytes | None:

@@ -36,6 +36,10 @@ class PairingError(Exception):
     """Carries a message for the person enrolling the phone."""
 
 
+class Busy(PairingError):
+    """The Bluetooth service is in the middle of something. Try again."""
+
+
 def _run(*command: str) -> bool:
     try:
         return subprocess.run(command, timeout=30, check=False).returncode == 0
@@ -208,22 +212,41 @@ class Session:
             )
         )
         if answer.message_type == MessageType.ERROR:
-            raise PairingError(f"Bluetooth refused: {answer.error_name}")
+            busy = answer.error_name in (
+                "org.bluez.Error.Busy",
+                "org.bluez.Error.InProgress",
+                "org.bluez.Error.NotReady",
+            )
+            raise (Busy if busy else PairingError)(
+                f"Bluetooth refused: {answer.error_name}"
+            )
         return answer.body
+
+    async def _patient_call(self, *arguments):
+        """The service refuses changes while it is still turning the adapter on."""
+        for _ in range(20):
+            try:
+                return await self.call(*arguments)
+            except Busy:
+                await asyncio.sleep(0.5)
+        return await self.call(*arguments)
 
     async def _watch_signals(self) -> None:
         from dbus_next import Message
 
-        await self.bus.call(
-            Message(
-                destination="org.freedesktop.DBus",
-                path="/org/freedesktop/DBus",
-                interface="org.freedesktop.DBus",
-                member="AddMatch",
-                signature="s",
-                body=["type='signal',interface='org.freedesktop.DBus.Properties'"],
+        for interface in ("Properties", "ObjectManager"):
+            await self.bus.call(
+                Message(
+                    destination="org.freedesktop.DBus",
+                    path="/org/freedesktop/DBus",
+                    interface="org.freedesktop.DBus",
+                    member="AddMatch",
+                    signature="s",
+                    body=[
+                        f"type='signal',interface='org.freedesktop.DBus.{interface}'"
+                    ],
+                )
             )
-        )
 
     async def _adapter(self) -> str:
         for _ in range(20):  # the adapter shows up shortly after the service
@@ -250,14 +273,18 @@ class Session:
             ("Alias", Variant("s", "Secure-Home")),
             ("Pairable", Variant("b", True)),
         ):
-            await self.call(adapter, properties, "Set", "ssv", ADAPTER, name, value)
+            await self._patient_call(
+                adapter, properties, "Set", "ssv", ADAPTER, name, value
+            )
         manager = "org.bluez.AgentManager1"
         agent = f"{ROOT}/agent"
-        await self.call(
+        await self._patient_call(
             "/org/bluez", manager, "RegisterAgent", "os", agent, "KeyboardDisplay"
         )
-        await self.call("/org/bluez", manager, "RequestDefaultAgent", "o", agent)
-        await self.call(
+        await self._patient_call(
+            "/org/bluez", manager, "RequestDefaultAgent", "o", agent
+        )
+        await self._patient_call(
             adapter,
             "org.bluez.GattManager1",
             "RegisterApplication",
@@ -265,7 +292,7 @@ class Session:
             f"{ROOT}/app",
             {},
         )
-        await self.call(
+        await self._patient_call(
             adapter,
             "org.bluez.LEAdvertisingManager1",
             "RegisterAdvertisement",
@@ -322,12 +349,17 @@ class Session:
         await self.bus.send(reply)
 
     def _signal(self, message) -> None:
-        if message.member != "PropertiesChanged" or not message.body:
+        # A phone seen for the first time is announced already connected.
+        if message.member == "PropertiesChanged":
+            path = message.path
+            interface, changed = message.body[0], message.body[1]
+        elif message.member == "InterfacesAdded":
+            path, interface = message.body[0], DEVICE
+            changed = message.body[1].get(DEVICE, {})
+        else:
             return
-        interface, changed = message.body[0], message.body[1]
         if interface != DEVICE:
             return
-        path = message.path
         if "Connected" in changed and changed["Connected"].value and not self.phone:
             self._start(self._request_pairing(path))
         if path != self.phone or self.paired.done():
@@ -392,6 +424,7 @@ def make_interfaces() -> dict:
     class Advertisement(ServiceInterface):
         def __init__(self):
             super().__init__("org.bluez.LEAdvertisement1")
+            self.power = 0
 
         @method()
         def Release(self):
@@ -408,6 +441,14 @@ def make_interfaces() -> dict:
         @dbus_property(access=read)
         def LocalName(self) -> "s":  # noqa: F821
             return "Secure-Home"
+
+        @dbus_property()
+        def TxPower(self) -> "n":  # noqa: F821
+            return self.power
+
+        @TxPower.setter
+        def TxPower(self, value: "n"):  # noqa: F821
+            self.power = value  # newer adapters report the power they chose
 
         @dbus_property(access=read)
         def Discoverable(self) -> "b":  # noqa: F821
