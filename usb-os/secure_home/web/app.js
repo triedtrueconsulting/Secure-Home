@@ -264,6 +264,7 @@ async function showSystem() {
       await refresh();
     }),
   ]), "No Tapo cameras yet.");
+  $("#own-address").textContent = status.address ?? "secure-home.local";
   $("#streams").replaceChildren(...cameras.map(([name]) => {
     const item = document.createElement("li");
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
