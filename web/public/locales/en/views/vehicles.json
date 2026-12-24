@@ -1,0 +1,58 @@
+{
+  "documentTitle": "Vehicles - Frigate",
+  "title": "Vehicles",
+  "search": "Search plate, name, color, make or model",
+  "download": "Download spreadsheet",
+  "loadMore": "Load more",
+  "empty": "No vehicles found",
+  "error": "The vehicle log could not be loaded",
+  "viewDetails": "View footage of this vehicle",
+  "noPlate": "No plate read",
+  "noDetails": "No vehicle details",
+  "lowConfidence": "Make and model are a guess",
+  "infrared": "Night vision, no color",
+  "keep": "Keep this vehicle",
+  "stopKeeping": "Stop keeping this vehicle",
+  "keepFailed": "The change could not be saved",
+  "status": {
+    "label": "Filter by status",
+    "all": "All vehicles",
+    "known": "Known",
+    "unfamiliar": "Unfamiliar",
+    "no_plate": "No plate"
+  },
+  "color": {
+    "black": "Black",
+    "white": "White",
+    "silver": "Silver",
+    "gray": "Gray",
+    "red": "Red",
+    "blue": "Blue",
+    "green": "Green",
+    "brown": "Brown",
+    "tan": "Tan",
+    "gold": "Gold",
+    "yellow": "Yellow",
+    "orange": "Orange",
+    "purple": "Purple"
+  },
+  "type": {
+    "pickup": "Pickup",
+    "suv": "SUV",
+    "sedan": "Sedan",
+    "hatchback": "Hatchback",
+    "van": "Van",
+    "box_truck": "Box truck",
+    "flatbed_truck": "Flatbed truck",
+    "semi_truck": "Semi truck",
+    "motorcycle": "Motorcycle",
+    "atv": "ATV",
+    "tractor": "Tractor",
+    "bus": "Bus",
+    "other": "Other vehicle"
+  },
+  "trailer": {
+    "livestock": "Livestock trailer",
+    "other": "Trailer"
+  }
+}

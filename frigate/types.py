@@ -40,3 +40,4 @@ class TrackedObjectUpdateTypesEnum(str, Enum):
     face = "face"
     lpr = "lpr"
     classification = "classification"
+    vehicle = "vehicle"

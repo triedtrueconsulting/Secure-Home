@@ -1459,6 +1459,22 @@
       "description": "Time in seconds after which an unseen plate is expired from the tracker (for dedicated LPR cameras only)."
     }
   },
+  "vehicle_recognition": {
+    "label": "Vehicle recognition",
+    "description": "Settings for the vehicle log and AI recognition of vehicle color, make, model, and type.",
+    "enabled": {
+      "label": "Enable vehicle recognition",
+      "description": "Enable or disable the vehicle log and AI recognition of vehicle color, make, model, and type for all cameras; can be overridden per-camera."
+    },
+    "objects": {
+      "label": "Vehicle objects",
+      "description": "Object labels that are treated as vehicles."
+    },
+    "ai_details": {
+      "label": "AI vehicle details",
+      "description": "Send one photo of each vehicle to the GenAI provider to record its color, make, model, and type. Turn this off to keep the vehicle log and its plates without any AI requests."
+    }
+  },
   "camera_groups": {
     "label": "Camera groups",
     "description": "Configuration for named camera groups used to organize cameras in the UI.",

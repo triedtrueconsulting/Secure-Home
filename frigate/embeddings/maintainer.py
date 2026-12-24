@@ -48,6 +48,9 @@ from frigate.data_processing.post.license_plate import (
 from frigate.data_processing.post.object_descriptions import ObjectDescriptionProcessor
 from frigate.data_processing.post.review_descriptions import ReviewDescriptionProcessor
 from frigate.data_processing.post.semantic_trigger import SemanticTriggerProcessor
+from frigate.data_processing.post.vehicle_recognition import (
+    VehicleRecognitionProcessor,
+)
 from frigate.data_processing.real_time.api import RealTimeProcessorApi
 from frigate.data_processing.real_time.bird import BirdRealTimeProcessor
 from frigate.data_processing.real_time.custom_classification import (
@@ -118,6 +121,7 @@ class EmbeddingMaintainer(threading.Thread):
                 CameraConfigUpdateEnum.review,
                 CameraConfigUpdateEnum.review_genai,
                 CameraConfigUpdateEnum.semantic_search,
+                CameraConfigUpdateEnum.vehicle_recognition,
                 CameraConfigUpdateEnum.zones,
             ],
         )
@@ -263,6 +267,16 @@ class EmbeddingMaintainer(threading.Thread):
                 self.embeddings,
             )
             self.post_processors.append(self.semantic_trigger_processor)
+
+        if (
+            self.config.vehicle_recognition.enabled
+            and self.config.vehicle_recognition.ai_details
+        ):
+            self.post_processors.append(
+                VehicleRecognitionProcessor(
+                    self.config, self.requestor, metrics, self.genai_manager
+                )
+            )
 
         self._sync_genai_processors()
 
@@ -638,6 +652,16 @@ class EmbeddingMaintainer(threading.Thread):
                         {"event_id": event_id, "camera": camera, "type": "image"},
                         PostProcessDataEnum.tracked_object,
                     )
+                elif isinstance(processor, VehicleRecognitionProcessor):
+                    if updated_db:
+                        processor.process_data(
+                            {
+                                "event": event,
+                                "camera": camera,
+                                "thumbnail": thumbnail,
+                            },
+                            PostProcessDataEnum.tracked_object,
+                        )
                 elif isinstance(processor, ObjectDescriptionProcessor):
                     if not updated_db:
                         # Still need to cleanup tracked events even if not processing

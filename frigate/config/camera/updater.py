@@ -37,6 +37,7 @@ class CameraConfigUpdateEnum(str, Enum):
     snapshots = "snapshots"
     timestamp_style = "timestamp_style"
     ui = "ui"
+    vehicle_recognition = "vehicle_recognition"
     zones = "zones"
 
 
@@ -150,6 +151,8 @@ class CameraConfigUpdateSubscriber:
             config.onvif.autotracking = updated_config
         elif update_type == CameraConfigUpdateEnum.timestamp_style:
             config.timestamp_style = updated_config
+        elif update_type == CameraConfigUpdateEnum.vehicle_recognition:
+            config.vehicle_recognition = updated_config
         elif update_type == CameraConfigUpdateEnum.zones:
             config.zones = updated_config
 

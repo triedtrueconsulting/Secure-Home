@@ -46,6 +46,7 @@ const sidebars: SidebarsConfig = {
           "configuration/semantic_search",
           "configuration/face_recognition",
           "configuration/license_plate_recognition",
+          "configuration/vehicle_log",
           "configuration/bird_classification",
           {
             type: "category",

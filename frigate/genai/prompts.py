@@ -13,7 +13,7 @@ from playhouse.shortcuts import model_to_dict
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.config.classification import ObjectClassificationType
 from frigate.config.ui import UnitSystemEnum
-from frigate.data_processing.post.types import ReviewMetadata
+from frigate.data_processing.post.types import ReviewMetadata, VehicleMetadata
 from frigate.models import Event
 
 
@@ -194,6 +194,42 @@ Guidelines:
         prompt += f"\nProvide your answer in {preferred_language}"
 
     return prompt
+
+
+def build_vehicle_prompt(infrared: bool) -> str:
+    """Build the prompt for vehicle color, make, model, and type recognition."""
+    infrared_note = (
+        "\n- This is an infrared night image, so real colors are not visible. "
+        "Set `color` to `unknown`."
+        if infrared
+        else ""
+    )
+
+    return f"""
+Identify the main vehicle in this security camera image: the largest one, closest to the center.
+
+Your answer goes into a log that may be used as evidence, so a wrong answer is worse than `unknown`.
+- Only report what is clearly visible. Use `unknown` for anything you cannot tell.
+- `make` is the manufacturer and `model` is the model name, without a year or trim level. Give them only when a badge, grille, or body shape supports them. If you know the make but not the model, set only `model` to `unknown`.
+- `type` is the body type.
+- `trailer` is what the vehicle is towing: `livestock` for a stock or horse trailer, `other` for any other trailer, `none` if the back of the vehicle is visible and nothing is attached.
+- `confidence` is how sure you are of the make and model, as a decimal from 0.0 to 1.0.
+- Do not report the license plate or describe people.{infrared_note}
+
+Respond with a JSON object matching the provided schema.
+"""
+
+
+def build_vehicle_response_format() -> dict[str, Any]:
+    """Build the structured-output JSON schema for vehicle recognition."""
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "vehicle_metadata",
+            "strict": True,
+            "schema": VehicleMetadata.model_json_schema(),
+        },
+    }
 
 
 def build_object_description_prompt(

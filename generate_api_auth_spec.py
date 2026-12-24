@@ -62,6 +62,7 @@ from frigate.api import (
     preview,
     record,
     review,
+    vehicles,
 )
 from frigate.api.auth import require_admin_by_default
 
@@ -153,6 +154,7 @@ def build_app() -> FastAPI:
         notification.router,
         export.router,
         event.router,
+        vehicles.router,
         media.router,
         motion_search.router,
         record.router,

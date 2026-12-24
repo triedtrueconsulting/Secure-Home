@@ -100,6 +100,8 @@ def require_admin_by_default():
         "/cases",
         "/exports",
         "/jobs/export",
+        "/vehicles",
+        "/vehicles/export.csv",
     }
 
     # Path prefixes that should be exempt (for paths with parameters)

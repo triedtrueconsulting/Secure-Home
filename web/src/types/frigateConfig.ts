@@ -507,6 +507,10 @@ export interface FrigateConfig {
     enabled: boolean;
   };
 
+  vehicle_recognition?: {
+    enabled: boolean;
+  };
+
   logger: {
     default: string;
     logs: Record<string, string>;

@@ -3,7 +3,7 @@ import { FrigateConfig } from "@/types/frigateConfig";
 import { NavData } from "@/types/navigation";
 import { useMemo } from "react";
 import { isDesktop } from "react-device-detect";
-import { FaCompactDisc, FaVideo } from "react-icons/fa";
+import { FaCar, FaCompactDisc, FaVideo } from "react-icons/fa";
 import { IoSearch } from "react-icons/io5";
 import { LuConstruction } from "react-icons/lu";
 import { MdCategory, MdChat, MdVideoLibrary } from "react-icons/md";
@@ -19,6 +19,7 @@ export const ID_PLAYGROUND = 5;
 export const ID_FACE_LIBRARY = 6;
 export const ID_CLASSIFICATION = 7;
 export const ID_CHAT = 8;
+export const ID_VEHICLES = 9;
 
 export default function useNavigation(
   variant: "primary" | "secondary" = "primary",
@@ -68,6 +69,14 @@ export default function useNavigation(
           url: "/export",
         },
         {
+          id: ID_VEHICLES,
+          variant,
+          icon: FaCar,
+          title: "menu.vehicles",
+          url: "/vehicles",
+          enabled: config?.vehicle_recognition?.enabled ?? false,
+        },
+        {
           id: ID_PLAYGROUND,
           variant,
           icon: LuConstruction,
@@ -100,6 +109,12 @@ export default function useNavigation(
           enabled: isDesktop && isAdmin && hasChatAgent,
         },
       ] as NavData[],
-    [config?.face_recognition?.enabled, hasChatAgent, variant, isAdmin],
+    [
+      config?.face_recognition?.enabled,
+      config?.vehicle_recognition?.enabled,
+      hasChatAgent,
+      variant,
+      isAdmin,
+    ],
   );
 }

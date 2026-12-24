@@ -741,6 +741,21 @@ lpr:
       # Required: string to replace the matched pattern with
       replacement: "0"
 
+# Optional: Configuration for the vehicle log
+# NOTE: enabled can be overridden at the camera level, where required_zones can also be set
+vehicle_recognition:
+  # Optional: Enable the vehicle log (default: shown below)
+  enabled: False
+  # Optional: Object labels that are treated as vehicles (default: shown below)
+  objects:
+    - car
+    - motorcycle
+    - bus
+    - truck
+  # Optional: Send one photo of each vehicle to the GenAI provider to record its color,
+  #           make, model, and type (default: shown below)
+  ai_details: True
+
 # Optional: Configuration for AI / LLM providers
 # WARNING: Depending on the provider, this will send thumbnails over the internet
 # to Google or OpenAI's LLMs to generate descriptions. GenAI features can be configured at

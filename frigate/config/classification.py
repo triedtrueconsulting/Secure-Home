@@ -8,10 +8,12 @@ __all__ = [
     "CameraFaceRecognitionConfig",
     "CameraLicensePlateRecognitionConfig",
     "CameraAudioTranscriptionConfig",
+    "CameraVehicleRecognitionConfig",
     "FaceRecognitionConfig",
     "SemanticSearchConfig",
     "CameraSemanticSearchConfig",
     "LicensePlateRecognitionConfig",
+    "VehicleRecognitionConfig",
 ]
 
 
@@ -431,6 +433,39 @@ class CameraLicensePlateRecognitionConfig(FrigateBaseModel):
         description="Enhancement level (0-10) to apply to plate crops prior to OCR; higher values may not always improve results, levels above 5 may only work with night time plates and should be used with caution.",
         ge=0,
         le=10,
+    )
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
+
+
+class VehicleRecognitionConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=False,
+        title="Enable vehicle recognition",
+        description="Enable or disable the vehicle log and AI recognition of vehicle color, make, model, and type for all cameras; can be overridden per-camera.",
+    )
+    objects: list[str] = Field(
+        default=["car", "motorcycle", "bus", "truck"],
+        title="Vehicle objects",
+        description="Object labels that are treated as vehicles.",
+    )
+    ai_details: bool = Field(
+        default=True,
+        title="AI vehicle details",
+        description="Send one photo of each vehicle to the GenAI provider to record its color, make, model, and type. Turn this off to keep the vehicle log and its plates without any AI requests.",
+    )
+
+
+class CameraVehicleRecognitionConfig(FrigateBaseModel):
+    enabled: bool = Field(
+        default=False,
+        title="Enable vehicle recognition",
+        description="Enable or disable the vehicle log and AI vehicle recognition on this camera.",
+    )
+    required_zones: list[str] = Field(
+        default_factory=list,
+        title="Required zones",
+        description="Only log vehicles that entered one of these zones. Use this to leave out a public road or a neighboring property.",
     )
 
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
