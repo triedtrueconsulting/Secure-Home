@@ -143,7 +143,7 @@ class Joiner:
 
 
 def message(row: sqlite3.Row, signals: list[Signal], now: float) -> tuple[str, str]:
-    """The phone alert. It names no people, because it leaves the farm."""
+    """The phone alert. It names no people, because it leaves the property."""
     places = list(dict.fromkeys(s.place for s in signals if s.place))
     where = f" at {', '.join(places[:3])}" if places else ""
     heading = f"{row['title']}{where}"

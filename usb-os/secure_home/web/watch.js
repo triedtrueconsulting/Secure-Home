@@ -1,6 +1,6 @@
-// The Watch page: the open alert, the latest picture from each camera, and recent activity.
+// The Watch page around the cameras: the open alert, what the sensors noticed, and the log.
 
-import { dayChart, nearbyChart, systemsCheck, weekChart } from "./charts.js";
+import { cameraCheck, dayChart, nearbyChart, systemsCheck, weekChart } from "./charts.js";
 
 // How far from an alert a camera's clip can be and still be shown with it.
 const BEFORE_ALERT_SECONDS = 5 * 60;
@@ -23,21 +23,12 @@ export const clockTime = (seconds) =>
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 export const readable = (name) => (name === "suv" ? "SUV" : name.replace(/_/g, " "));
 
-/** The roof from the logo, stacked higher as a device gets closer. Always beside the word. */
+/** Bars that fill up as a device gets closer. Always beside the word. */
 export function distanceMark(distance, more = "") {
   if (!DISTANCES[distance]) return make("span", { textContent: `Distance not known${more}` });
   const [lit, word] = DISTANCES[distance];
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 32 32");
-  svg.setAttribute("class", "rafters");
-  svg.setAttribute("aria-hidden", "true");
-  for (let row = 0; row < 3; row++) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", `M4 ${30 - row * 9} 16 ${21 - row * 9} 28 ${30 - row * 9}`);
-    if (row < lit) path.setAttribute("class", "lit");
-    svg.append(path);
-  }
-  return make("span", { className: "distance" }, svg, `${word}${more}`);
+  const bars = [1, 2, 3].map((bar) => make("i", { className: bar <= lit ? "lit" : "" }));
+  return make("span", { className: "distance" }, make("span", { className: "strength", ariaHidden: "true" }, ...bars), `${word}${more}`);
 }
 
 export const plate = (text) => make("span", { className: "plate", textContent: text });
@@ -114,49 +105,30 @@ function detail(item) {
   ].filter(Boolean).join(", ");
 }
 
-function alertPanel(alert, others, status, activity, actions) {
-  const seen = pictureFor(alert, activity);
-  const media = make("div", { className: "media" });
-  const showPicture = () => media.replaceChildren(seen
-    ? image(seen.picture, `Camera picture from ${readable(seen.place)}`, "The picture has been deleted.")
-    : make("p", { textContent: "No camera picture from around that time yet." }));
-  showPicture();
-
-  const facts = make("dl");
-  const fact = (name, value) => facts.append(make("div", {}, make("dt", { textContent: name }), make("dd", {}, value)));
-  if (seen && alert.kind !== "camera") fact("Camera", `${capital(readable(seen.place))} at ${clockTime(seen.time)}`);
+/** The bar above the cameras while an alert is open. Its picture is shown in the camera's own window. */
+function alertBar(alert, others, status, seen, activity, actions) {
   const read = seen?.plate ?? activity.find((item) => item.plate && alert.events?.includes(item.id))?.plate;
-  if (read) fact("Plate", plate(read));
   const together = others.filter((one) => alert.kind !== "incident" || one.start >= alert.start - JOINED_SECONDS);
-  for (const device of [alert, ...together].filter((one) => ["wifi", "bluetooth"].includes(one.kind))) {
+  const heard = [alert, ...together].filter((one) => ["wifi", "bluetooth"].includes(one.kind)).map((device) => {
     const count = device.signals ?? device.count;
-    fact(device.kind === "wifi" ? "Wi-Fi" : "Bluetooth",
-      distanceMark(device.distance, count > 1 ? `, ${count} signals` : ""));
-  }
-
-  if (alert.kind === "incident") fact("Score", scoreLine(alert));
+    return make("span", {}, `${device.kind === "wifi" ? "Wi-Fi" : "Bluetooth"} `, distanceMark(device.distance, count > 1 ? `, ${count} signals` : ""));
+  });
+  const facts = make("p", { className: "facts" },
+    make("span", { textContent: `${clockTime(alert.start)}, ${ago(alert.start, status.time)}` }),
+    alert.kind === "incident" ? make("span", { textContent: `Score: ${scoreLine(alert)}` }) : null,
+    read ? plate(read) : null, ...heard,
+    alert.night === false ? null : make("span", { textContent: "Call the police before anyone goes out there" }));
 
   const buttons = make("div", { className: "actions" });
-  if (alert.kind === "incident") {
-    const more = make("button", { type: "button", textContent: "See the timeline" });
-    more.addEventListener("click", () => actions.openIncident(alert.id));
-    buttons.append(more);
-  }
   if (seen?.clip) {
     const play = make("button", { type: "button", textContent: "Play the clip" });
-    play.addEventListener("click", () => {
-      const playing = media.querySelector("video");
-      if (playing) {
-        showPicture();
-        play.textContent = "Play the clip";
-        return;
-      }
-      const video = make("video", { src: seen.clip, controls: true, autoplay: true });
-      video.addEventListener("error", () => media.replaceChildren(make("p", { textContent: "The clip could not be played." })));
-      media.replaceChildren(video);
-      play.textContent = "Close the clip";
-    });
+    play.addEventListener("click", () => actions.playClip(seen));
     buttons.append(play);
+  }
+  if (alert.kind === "incident") {
+    const more = make("button", { type: "button", className: seen?.clip ? "quiet" : "", textContent: "See the timeline" });
+    more.addEventListener("click", () => actions.openIncident(alert.id));
+    buttons.append(more);
   }
   const mark = make("button", { type: "button", className: "quiet", textContent: "Mark as seen" });
   const problem = make("p", { className: "error" });
@@ -170,67 +142,60 @@ function alertPanel(alert, others, status, activity, actions) {
     }
   });
   buttons.append(mark);
-
-  return make("section", { className: "alert-panel" }, media, make("div", { className: "told" },
-    make("p", { className: "when", textContent: `Alert at ${clockTime(alert.start)}, ${ago(alert.start, status.time)}` }),
-    make("h1", { textContent: alertTitle(alert) }),
-    facts,
-    alert.kind === "incident" ? make("p", { className: "hint", textContent: whyLine(alert) }) : null,
-    alert.kind === "protection" ? make("p", { textContent: alert.detail }) : null,
-    buttons, problem,
-    alert.night === false ? null : make("p", { className: "hint", textContent: "Call the police before anyone goes out there." }),
-  ));
+  return make("section", { className: "now alerting" },
+    make("div", {}, make("h1", { textContent: alertTitle(alert) }), facts,
+      alert.kind === "protection" ? make("p", { className: "facts", textContent: alert.detail }) : null, problem), buttons);
 }
 
-function quietPanel(status, activity) {
+function quietBar(status, activity) {
   const held = Object.keys(status.alerts).length || activity.filter((item) => item.held).length;
   const newest = activity[0];
   const text = status.silent
     ? (held ? "Alerts are being held back" : "Nothing has been held back")
     : "No open alerts";
-  return make("section", { className: "quiet-panel" },
+  return make("section", { className: "now" }, make("div", {},
     make("h1", { textContent: text }),
-    make("p", { textContent: newest
-      ? `Last activity at ${clockTime(newest.time)}: ${describe(newest).toLowerCase()}${newest.place ? `, ${readable(newest.place)}` : ""}.`
-      : "Nothing seen in the last 24 hours." }));
+    make("p", { className: "facts", textContent: newest
+      ? `Last activity at ${clockTime(newest.time)}: ${describe(newest).toLowerCase()}${newest.place ? `, ${readable(newest.place)}` : ""}`
+      : "Nothing seen in the last 24 hours" })));
 }
 
-function cameraCard(camera, actions) {
-  const name = capital(readable(camera.name));
-  const card = make("button", { type: "button", className: "camera" },
-    make("span", { className: "media" }, camera.picture
-      ? image(camera.picture, "", "No picture")
-      : make("span", { textContent: "No picture yet" })),
-    make("strong", { textContent: name }),
-    make("span", { textContent: camera.time ? `Last at ${clockTime(camera.time)}` : "Nothing lately" }));
-  card.addEventListener("click", () => actions.openCamera(camera.name));
-  return card;
+function logList(items, count, about = detail) {
+  return items.length
+    ? make("ol", { className: "log" }, ...items.slice(0, count).map((item) => make("li", {},
+      make("time", { textContent: clockTime(item.time) }),
+      make("span", {}, describe(item), make("small", { textContent: about(item) })))))
+    : make("p", { className: "hint", textContent: "Nothing in the last 24 hours." });
 }
 
-/** Draw the page. The caller only calls this when something has changed. */
-export function drawWatch(root, status, { cameras, activity, overview }, actions) {
+/** What the Watch page is about right now: the open alert, and what a camera saw of it. */
+export function currentAlert(status, activity) {
   const alert = status.silent ? null : newestAlert(status.alerts);
+  return { alert, seen: alert && pictureFor(alert, activity) };
+}
+
+/** Draw what goes around the cameras. The caller only calls this when something has changed. */
+export function drawWatch(now, history, status, { cameras, activity, overview }, actions) {
+  const { alert, seen } = currentAlert(status, activity);
   const others = alert
     ? Object.entries(status.alerts).filter(([kind]) => kind !== alert.kind).map(([kind, other]) => ({ ...other, kind }))
     : [];
-  const pictures = make("div", { className: "cameras" }, ...cameras.map((camera) => cameraCard(camera, actions)));
-  const log = make("ol", { className: "log" }, ...activity.slice(0, 8).map((item) => make("li", {},
-    make("time", { textContent: clockTime(item.time) }),
-    make("span", {}, describe(item), make("small", { textContent: detail(item) })))));
-  const none = status.mode === "screen"
-    ? "The other computer's cameras are on the Recordings page."
-    : status.mode === "full" && status.frigate !== "running"
-      ? "Frigate is not ready yet."
-      : "No cameras yet. Add them on the System page.";
-  root.replaceChildren(
-    alert ? alertPanel(alert, others, status, activity, actions) : quietPanel(status, activity),
-    make("div", { className: "board" },
-      make("div", {}, dayChart(overview, status.time), weekChart(overview, status.time),
-        make("section", { className: "panel" }, make("h2", { textContent: "Latest pictures" }),
-          cameras.length ? pictures : make("p", { className: "hint", textContent: none }))),
-      make("div", {}, nearbyChart(overview), systemsCheck(status, overview, cameras),
-        make("section", { className: "panel" }, make("h2", { textContent: "Log" }),
-          activity.length ? log : make("p", { className: "hint", textContent: "Nothing logged." })))));
+  now.replaceChildren(alert ? alertBar(alert, others, status, seen, activity, actions) : quietBar(status, activity));
+  history.replaceChildren(
+    dayChart(overview, status.time, alert?.start),
+    weekChart(overview, status.time),
+    nearbyChart(overview),
+    systemsCheck(status, overview, cameras),
+    make("section", { className: "panel" }, make("h2", { textContent: "Log" }), logList(activity, 7)));
+}
+
+/** Under the cameras on their own page: how each one is doing, and what it saw. */
+export function drawByCamera(root, status, { cameras, activity, overview }) {
+  root.replaceChildren(...cameras.map((camera) => make("section", { className: "panel" },
+    make("h2", { textContent: capital(readable(camera.name)) }),
+    cameraCheck(camera, status, overview),
+    logList(activity.filter((item) => item.kind === "camera" && item.place === camera.name), 4,
+      (item) => (item.plate ? `Plate ${item.plate}` : "")))));
 }
 
 const STATUSES = { known: null, unfamiliar: "Unfamiliar", no_plate: "Unknown" };

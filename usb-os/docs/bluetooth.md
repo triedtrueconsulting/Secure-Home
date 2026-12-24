@@ -1,6 +1,6 @@
 # Bluetooth sensor
 
-Listens for Bluetooth devices near the netbook, and near any small sensors you add around the farm. It learns what always stays put, ignores that, and reports what is new.
+Listens for Bluetooth devices near the netbook, and near any small sensors you add around the property. It learns what always stays put, ignores that, and reports what is new.
 
 **Status: not yet tried on real Bluetooth hardware.** It has been tested on Ubuntu 24.04 with its real Bluetooth software, using virtual adapters and virtual devices. That can't show real range, or how a given phone or adapter behaves.
 
@@ -9,14 +9,14 @@ Listens for Bluetooth devices near the netbook, and near any small sensors you a
 - **First day: learning.** For 24 hours of listening, it notes which devices stay in one place, such as a TV or a pump controller. There are no unknown device alerts until this finishes. To start over, press **Learn what stays put again**.
 - **Night: alerts.** An unknown device turns on the screen, plays the sound and sends a phone alert if you set one up. Night is 8 PM to 6 AM unless you change it in the Nearby tab.
 - **Day: log only.** An unknown device that is still there when night starts then raises the alert.
-- **Equipment.** You also get an alert, day or night, when equipment it has learned goes quiet for 30 minutes or seems to have moved, or when a farm sensor goes offline for 5 minutes. A dead battery looks the same as a theft.
+- **Equipment.** You also get an alert, day or night, when equipment it has learned goes quiet for 30 minutes or seems to have moved, or when one of those sensors goes offline for 5 minutes. A dead battery looks the same as a theft.
 - **Silent mode.** Stops phone alerts, sounds and pop-ups, for Wi-Fi as well. Everything is still logged.
 
 ## What it can't do
 
 - **It can't point to a device.** One sensor gives no direction. With several, the alert names the sensor that heard the device best.
 - **Distance is a rough guess.** Near is likely within 15 ft, medium roughly 10 to 50 ft, and far roughly 30 ft or more. A pocket, a wall or a different phone changes them. A walk test, described below, turns these into a range in feet for your site.
-- **Range is short.** Expect tens of feet around each sensor, not the whole farm. Cameras and gate alerts still do the main job.
+- **Range is short.** Expect tens of feet around each sensor, not the whole property. Cameras and gate alerts still do the main job.
 - **It misses devices that aren't broadcasting.** That includes phones with Bluetooth off, and older "classic" Bluetooth devices, which only answer when asked. This sensor never asks.
 - **It can't tell strangers' phones apart.** Phones keep changing their Bluetooth address. The sensor counts them and reports when there are more than usual. If some are usually nearby, one extra phone may be missed, and it can't say which signal is the new one. Enrolling your own and your workers' phones helps, because those are then left out of the count.
 
@@ -102,7 +102,7 @@ Each sensor signs what it sends, so nobody can fake one without its key. The add
 
 ## If the netbook's Bluetooth is too old
 
-This needs Bluetooth 4.0 or newer. If the Nearby tab says the netbook is too old, plug in a USB Bluetooth adapter. Farm sensors work either way.
+This needs Bluetooth 4.0 or newer. If the Nearby tab says the netbook is too old, plug in a USB Bluetooth adapter. The small sensors work either way.
 
 ## Power use
 

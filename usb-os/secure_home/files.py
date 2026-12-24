@@ -45,7 +45,7 @@ DEFAULT_SETTINGS = {
         "min_signal": -75,
         "keep_days": 14,
         # Only for a camera network made by a separate router or access point:
-        # its name, and the addresses of the farm's own transmitters.
+        # its name, and the addresses of your own transmitters.
         "network": "",
         "access_points": [],
     },
