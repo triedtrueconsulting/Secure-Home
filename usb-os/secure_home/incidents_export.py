@@ -10,11 +10,14 @@ import html
 import io
 import json
 import logging
+import shutil
 import sqlite3
 import subprocess
 import tempfile
 import time
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -117,12 +120,46 @@ def drives() -> list[dict[str, str]]:
 
 
 def copy_to_drive(store: Store, incident: Any, drive: str, names: bool) -> None:
-    chosen = next((d for d in drives() if d["path"] == drive), None)
-    if chosen is None:
-        raise ValueError("Plug in a USB stick and try again")
     row = store.incident(incident)
     if row is None or not row["saved"]:
         raise ValueError("Keep the incident first, so its files are copied")
+    with _opened(drive) as folder:
+        target = _free_name(folder, row)
+        try:
+            write(store, row, target, names)
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+
+
+def copy_case(
+    store: Store, case: sqlite3.Row, linked: list[sqlite3.Row], drive: str, names: bool
+) -> None:
+    """Put a case on a USB stick: one page about it, and each incident's own file."""
+    with _opened(drive) as stick:
+        day = time.strftime("%Y-%m-%d")
+        name = f"Secure-Home case {case['id']}, {day}"
+        folder, number = stick / name, 2
+        while folder.exists():
+            folder, number = stick / f"{name} ({number})", number + 1
+        folder.mkdir()
+        try:
+            listed = []
+            for row in linked:
+                target = _free_name(folder, row)
+                write(store, row, target, names)
+                listed.append((row, target.name))
+            (folder / "case.html").write_text(_case_page(case, listed))
+        except OSError:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+
+
+@contextmanager
+def _opened(drive: str) -> Iterator[Path]:
+    chosen = next((d for d in drives() if d["path"] == drive), None)
+    if chosen is None:
+        raise ValueError("Plug in a USB stick and try again")
     with tempfile.TemporaryDirectory() as mount:
         mounted = subprocess.run(
             ["mount", "-t", chosen["kind"], "-o", "nosuid,nodev,noexec"]
@@ -134,12 +171,9 @@ def copy_to_drive(store: Store, incident: Any, drive: str, names: bool) -> None:
             logger.warning("Could not open the USB stick: %s", mounted.stderr.strip())
             raise ValueError("The USB stick could not be opened. Try another one")
         try:
-            target = _free_name(Path(mount), row)
-            try:
-                write(store, row, target, names)
-            except OSError as error:
-                target.unlink(missing_ok=True)
-                raise ValueError(f"Could not copy: {error.strerror or error}") from None
+            yield Path(mount)
+        except OSError as error:
+            raise ValueError(f"Could not copy: {error.strerror or error}") from None
         finally:
             # This waits until everything is really on the stick.
             closed = subprocess.run(["umount", mount], capture_output=True, text=True)
@@ -345,5 +379,41 @@ def _report(
 <h2>Files</h2>
 <p>Each file is an exact copy of what this computer received, checked with SHA-256 when it was copied. Tapo clips were downloaded from the camera's memory card. The card may still hold the original. Other videos and pictures were made by Frigate from the camera's stream.</p>
 <table><tr><th>File</th><th>Bytes</th><th>Copied</th><th>SHA-256</th></tr>{copies}</table>
+</html>
+"""
+
+
+def _case_page(case: sqlite3.Row, listed: list[tuple[sqlite3.Row, str]]) -> str:
+    esc = html.escape
+    facts = {
+        "Police case number": case["police"],
+        "License plate": case["plate"],
+        "Description by the owner": case["look"],
+        "Losses reported by the owner": case["losses"],
+        "Notes from the owner": case["note"],
+    }
+    rows = "".join(
+        f"<tr><th>{name}</th><td>{esc(text).replace(chr(10), '<br>')}</td></tr>"
+        for name, text in facts.items()
+        if text
+    )
+    incidents = "".join(
+        f'<tr><td class="time">{_local(row["start"])}<br>to {_local(row["end"])}</td>'
+        f"<td>{esc(row['name'] or row['title'])}</td><td>{esc(file)}</td></tr>"
+        for row, file in listed
+    )
+    return f"""<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>{esc(case["name"])}</title><style>{STYLE}</style>
+<h1>{esc(case["name"])}</h1>
+<p class="note">Case opened {_local(case["opened"])}, copied {_local(time.time())} by Secure-Home.</p>
+<table>{rows}</table>
+<h2>Incidents</h2>
+<table><tr><th>Time</th><th>What was noticed</th><th>File in this folder</th></tr>{incidents}</table>
+<h2>How to read this</h2>
+<ul>
+<li>The owner of the land put these incidents together, because they believe the same person or vehicle was involved. The system did not decide that, and does not compare faces or phones.</li>
+<li>Descriptions and notes are the owner's own words.</li>
+<li>Plates are read by software and can be wrong. Check them against the pictures in each incident's file.</li>
+</ul>
 </html>
 """

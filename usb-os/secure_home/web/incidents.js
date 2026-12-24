@@ -9,7 +9,7 @@ const FRIGATE = {
 };
 const SVG = "http://www.w3.org/2000/svg";
 
-const day = (seconds) => new Date(seconds * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+export const day = (seconds) => new Date(seconds * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 const exact = (seconds) => new Date(seconds * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const size = (bytes) => (bytes < 1e6 ? "under 1 MB" : `${Math.round(bytes / 1e6)} MB`);
 
@@ -24,7 +24,7 @@ async function ask(path, body) {
   return answer;
 }
 
-function button(text, action, props = {}) {
+export function button(text, action, props = {}) {
   const element = make("button", { type: "button", textContent: text, ...props });
   element.addEventListener("click", action);
   return element;
@@ -52,6 +52,25 @@ function sketch(places, visited = []) {
         order.length ? `${order.join(", ")}. ${name}` : name));
   }
   return map;
+}
+
+/** Do something, and show under the button what went wrong. */
+export function doing(problem, action, busy) {
+  return async (event) => {
+    event.preventDefault();
+    const pressed = event.submitter ?? event.currentTarget;
+    const text = pressed.textContent;
+    problem.textContent = "";
+    pressed.disabled = true;
+    if (busy) pressed.textContent = busy;
+    try {
+      await action();
+    } catch (error) {
+      problem.textContent = error.message;
+    }
+    pressed.textContent = text;
+    pressed.disabled = false;
+  };
 }
 
 /** Places in the order things happened, without repeats in a row. */
@@ -88,25 +107,6 @@ export function mount(root) {
     root.replaceChildren();
     root.scrollTop = 0;
     return refresh();
-  }
-
-  /** Do something, and show under the button what went wrong. */
-  function doing(problem, action, busy) {
-    return async (event) => {
-      event.preventDefault();
-      const pressed = event.submitter ?? event.currentTarget;
-      const text = pressed.textContent;
-      problem.textContent = "";
-      pressed.disabled = true;
-      if (busy) pressed.textContent = busy;
-      try {
-        await action();
-      } catch (error) {
-        problem.textContent = error.message;
-      }
-      pressed.textContent = text;
-      pressed.disabled = false;
-    };
   }
 
   function drawList() {

@@ -1,4 +1,5 @@
 import { alertTitle, clockTime, distanceMark, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
+import { closeLive, drawViews, enlarge, showAges } from "./views.js";
 
 const REFRESH_SECONDS = 5;
 // The Watch page asks for pictures and activity, which takes more work than the status.
@@ -16,12 +17,13 @@ const MODES = {
 const $ = (selector) => document.querySelector(selector);
 let status = null;
 let tab = "watch";
-let watched = { at: 0, data: { cameras: [], activity: [] } };
+let watched = { at: 0, data: null };
 let vehiclesAt = 0;
 const drawn = {};
 let enrolling = null;
 let bluetoothShown = false;
 let incidents = null;
+let cases = null;
 let powerAction = null;
 
 async function get(path) {
@@ -132,19 +134,31 @@ async function openIncident(id) {
   await showIncidents(id);
 }
 
-async function showWatch() {
+async function showCases() {
+  if (!cases) {
+    const { mount } = await import("/cases.js");
+    cases = mount($("#cases"), { openIncident });
+  }
+  await cases.refresh();
+}
+
+async function loadWatch() {
   // A new alert should not wait for its picture.
   const alerts = JSON.stringify(status.alerts);
-  if (status.time - watched.at >= WATCH_SECONDS || watched.alerts !== alerts) {
-    watched = { at: status.time, alerts, data: await get("/api/watch") };
-  }
+  if (watched.data && status.time - watched.at < WATCH_SECONDS && watched.alerts === alerts) return;
+  const [seen, overview] = await Promise.all([get("/api/watch"), get("/api/overview")]);
+  watched = { at: status.time, alerts, data: { ...seen, overview } };
+}
+
+async function showWatch() {
+  await loadWatch();
   const minute = Math.floor(status.time / 60);
   const { mode, frigate, silent } = status;
   const root = $("#watch");
   const playing = root.querySelector("video");
   if (playing && !silent && Object.keys(status.alerts).length) return;
-  if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, Object.keys(status.alerts).length && minute)) return;
-  drawWatch(root, status, watched.data, { seen: markSeen, openCameras: () => open("cameras"), openIncident });
+  if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, status.battery, status.disk_used_percent, minute)) return;
+  drawWatch(root, status, watched.data, { seen: markSeen, openCamera: (name) => { enlarge(name); open("views"); }, openIncident });
 }
 
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
@@ -157,7 +171,13 @@ async function showVehicles() {
   if (available && changed("vehicles", vehicles)) drawVehicles($("#vehicles"), vehicles);
 }
 
-function showCameras() {
+async function showViews() {
+  await loadWatch();
+  if (changed("views", watched.data.cameras)) drawViews($("#views"), watched.data.cameras);
+  showAges();
+}
+
+function showRecordings() {
   const lite = status.mode === "lite";
   const ready = status.frigate === "running";
   $("#library").hidden = !lite;
@@ -170,7 +190,7 @@ function showCameras() {
   };
   $("#frigate-wait p").textContent = waiting[status.frigate] ?? "";
   // Load the page only while someone can see it.
-  const wanted = !lite && ready && tab === "cameras" && $("#asleep").hidden;
+  const wanted = !lite && ready && tab === "recordings" && $("#asleep").hidden;
   const frame = $("#frigate");
   if (wanted && !frame.src) frame.src = FRIGATE;
   if (!wanted && frame.src) frame.removeAttribute("src");
@@ -323,6 +343,7 @@ function sleepOrWake() {
   if (asleep) {
     $("#asleep time").textContent = clockTime(status.time);
     pauseVideos();
+    closeLive();
   }
   $("#asleep").hidden = !asleep;
 }
@@ -334,18 +355,23 @@ async function refresh() {
   }
   sleepOrWake();
   showHeader();
-  showCameras();
+  showRecordings();
   if (!$("#asleep").hidden) return;
   if (tab === "watch") await showWatch();
+  if (tab === "views") await showViews();
   await showVehicles();
-  if (tab === "cameras" && status.mode === "lite") await showLibrary();
+  if (tab === "recordings" && status.mode === "lite") await showLibrary();
   if (tab === "incidents") await showIncidents();
+  if (tab === "cases") await showCases();
   if (tab === "nearby") await showNearby();
   if (tab === "system") await showSystem();
 }
 
 async function open(name) {
-  if (name !== tab) pauseVideos();
+  if (name !== tab) {
+    pauseVideos();
+    closeLive();
+  }
   tab = name;
   for (const main of document.querySelectorAll("main")) main.classList.toggle("open", main.id === name);
   for (const item of document.querySelectorAll("nav button")) {

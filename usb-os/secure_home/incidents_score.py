@@ -24,6 +24,8 @@ POINTS = {
     "group": 10,
     "unfamiliar_vehicle": 15,
     "unread_vehicle": 10,
+    "case_vehicle": 45,
+    "repeat_vehicle": 20,
     "livestock_trailer": 15,
     "other_trailer": 10,
     "device": 10,
@@ -45,6 +47,8 @@ RULES = [
     (f"{GROUP} or more people on one camera at once", POINTS["group"]),
     ("A vehicle with an unfamiliar plate", POINTS["unfamiliar_vehicle"]),
     ("A vehicle whose plate could not be read", POINTS["unread_vehicle"]),
+    ("Its plate is in one of your open cases", POINTS["case_vehicle"]),
+    ("Its unfamiliar plate was here before", POINTS["repeat_vehicle"]),
     ("It pulls a livestock trailer", POINTS["livestock_trailer"]),
     ("It pulls another trailer", POINTS["other_trailer"]),
     ("An unknown phone or device nearby", POINTS["device"]),
@@ -169,6 +173,13 @@ def _score_moment(
             add("unfamiliar_vehicle", "Vehicle with an unfamiliar plate", unfamiliar)
         else:
             add("unread_vehicle", "Vehicle, plate not read", vehicles)
+        in_case = [v for v in vehicles if v.data.get("case")]
+        repeat = [v for v in vehicles if v.data.get("repeat")]
+        if in_case:
+            name = in_case[0].data["case"]
+            add("case_vehicle", f"Its plate is in your case {name}", in_case)
+        elif repeat:
+            add("repeat_vehicle", "This unfamiliar plate was here before", repeat)
         livestock = [v for v in vehicles if v.data.get("trailer") == "livestock"]
         other = [v for v in vehicles if v.data.get("trailer") == "other"]
         if livestock:
