@@ -44,14 +44,16 @@ class FakeTapo:
     def __init__(self, host, user, password, cloudPassword):
         self.login = (host, user, password, cloudPassword)
         self.logger = SimpleNamespace(debugLog=lambda message: None)
+        self.host = host
         self.recordings = {}
+        self.clock_error = 0
         self.replies = []
 
     def getUserID(self):
         return 1
 
     def getTimeCorrection(self):
-        return 0
+        return self.clock_error
 
     def getAudioConfig(self):
         return {}
@@ -98,6 +100,32 @@ class TestTapoCamera(unittest.TestCase):
             for i, (start, end) in enumerate(spans)
         ]
         self.assertEqual(self.camera.clips_since(now - 300), [Clip(*spans[0])])
+
+    def test_wrong_camera_clock_is_corrected(self):
+        now = int(time.time())
+        self.tapo.clock_error = 400 * 86400
+        start = now - 200 - self.tapo.clock_error
+        day = datetime.fromtimestamp(start).strftime("%Y%m%d")
+        self.tapo.recordings[day] = [{"x": {"startTime": start, "endTime": start + 30}}]
+        with self.assertLogs("tapo_bridge.camera", "WARNING"):
+            clips = self.camera.clips_since(now - 3600)
+        self.assertEqual(clips, [Clip(now - 200, now - 170)])
+
+        with patch("tapo_bridge.camera.Downloader") as downloader:
+            downloader.side_effect = StopIteration
+            with self.assertRaises(RuntimeError):
+                self.camera.download(clips[0], Path("/tmp"))
+        self.assertEqual(downloader.call_args.args[1:3], (start, start + 30))
+
+    def test_a_clock_that_wobbles_does_not_repeat_a_clip(self):
+        now = int(time.time())
+        today = datetime.now().strftime("%Y%m%d")
+        self.tapo.recordings[today] = [
+            {"x": {"startTime": now - 200, "endTime": now - 170}}
+        ]
+        clip = self.camera.clips_since(now - 1000)[0]
+        self.tapo.clock_error = 2
+        self.assertEqual(self.camera.clips_since(clip.start), [])
 
     def test_quiet_days_are_searched_only_once(self):
         searched = []

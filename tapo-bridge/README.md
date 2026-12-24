@@ -88,6 +88,15 @@ You need Frigate running in Docker, and the camera on the same network with a mi
 
 6. Walk past the camera, wait for the next check, and look for the clip in Frigate. A plain gray picture between clips is normal.
 
+## Without internet
+
+The bridge, the camera's login and its microSD recording are all local, and TP-Link forum staff say [recording continues without internet](https://community.tp-link.com/en/smart-home/forum/topic/539338). This has not been tried on a C425.
+
+- **First setup needs internet**, and so do firmware updates.
+- **The clock can drift**, because the cameras set it from the internet. The bridge corrects clip times when it can. It is better to run a time server on the camera network and [redirect the cameras' time requests to it](https://peyloride.com/posts/fixing-tapo-cameras-time-without-internet-access-openwrt-setup/).
+- **Tapo app alerts stop.** Use the bridge's [motion alerts](#motion-alerts).
+- **Refuse blocked traffic instead of dropping it** (`REJECT`, not `DROP`). [One owner](https://community.tp-link.com/en/smart-home/forum/topic/734360) had late and missing recordings otherwise.
+
 ## If something is wrong
 
 `docker compose logs tapo-bridge` says what happened at each check. For the battery level and waiting clips:
@@ -98,6 +107,8 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 
 - **Login fails:** check the password, then the Third-Party Compatibility setting from step 1. The bridge waits longer after each failure because repeated bad logins lock the camera.
 - **Checks fail now and then:** connect only one program to each camera. Don't run this bridge and the Home Assistant Tapo integration on the same one.
+- **The camera answers but won't wake up:** the log says so. One owner found that a sleeping camera ignores logins that come from its own router's address. If this computer also provides the cameras' Wi-Fi, give it a second address on that network and hand out the other one as the router.
+- **The camera's clock is wrong:** see [Without internet](#without-internet).
 - **Clips are missing or late:** check that `TZ` in `.env` matches the camera's time zone.
 - **The bridge says the camera is in use:** close the live view in the Tapo app.
 

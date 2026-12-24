@@ -135,6 +135,12 @@ class Collector(threading.Thread):
                 self.wait_minutes(),
                 error,
             )
+            if self._watcher and self._watcher.works(started):
+                logger.warning(
+                    "%s: the camera answers in its sleep but could not be reached. "
+                    "See 'answers but won't wake up' in the README",
+                    self.camera_name,
+                )
             self._disconnect()
 
     def _collect(self, camera: Camera) -> bool:
