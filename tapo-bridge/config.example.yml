@@ -1,0 +1,12 @@
+# Copy to config.yml. The Tapo password goes in .env, not here.
+cameras:
+  barn: # letters, numbers and _ only; use the same name in Frigate
+    host: 192.168.1.50 # reserve this address for the camera in your router
+
+# Optional settings, shown with their defaults.
+# poll_minutes: 10       # 5 to 60. Lower finds clips sooner but drains the battery faster
+# min_battery: 20        # below this percentage, leave clips on the camera's card
+# retain_days: 14        # delete the bridge's copies of played clips after this long
+# width: 2560
+# height: 1440
+# fps: 10

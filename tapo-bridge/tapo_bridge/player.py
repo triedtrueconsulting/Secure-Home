@@ -1,0 +1,179 @@
+"""Turn one camera's clips into a video stream that never stops.
+
+Frigate expects a camera that is always on. Between clips it gets a plain gray
+picture. Clips are played in real time, one at a time.
+"""
+
+import contextlib
+import logging
+import queue
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+
+from .clips import Clip, ClipStore
+
+logger = logging.getLogger(__name__)
+
+# Frigate ignores motion while it adjusts to a sudden change of the whole
+# picture, so hold the first frame before anything in the clip moves.
+SETTLE_SECONDS = 3
+# Long enough for Frigate to end the objects of one clip before the next.
+GAP_SECONDS = 6
+CHUNK = 188 * 64
+# About 20 seconds of video. A viewer that falls further behind is dropped.
+VIEWER_BACKLOG = 1000
+
+
+class Player(threading.Thread):
+    def __init__(
+        self,
+        name: str,
+        store: ClipStore,
+        width: int,
+        height: int,
+        fps: int,
+        stopping: threading.Event,
+    ) -> None:
+        super().__init__(name=f"play-{name}", daemon=True)
+        self.camera_name = name
+        self._store = store
+        self._width = width
+        self._height = height
+        self._fps = fps
+        self._stopping = stopping
+        self._viewers: set[queue.Queue[bytes | None]] = set()
+        self._viewers_lock = threading.Lock()
+        self._frame_size = width * height * 3 // 2
+        luma = width * height
+        self._idle_frame = b"\x40" * luma + b"\x80" * (self._frame_size - luma)
+        self._next_frame_at = 0.0
+
+    def watch(self) -> Iterator[bytes]:
+        """Yield the live MPEG-TS stream to one viewer."""
+        viewer: queue.Queue[bytes | None] = queue.Queue(VIEWER_BACKLOG)
+        with self._viewers_lock:
+            self._viewers.add(viewer)
+        try:
+            while (chunk := viewer.get()) is not None:
+                yield chunk
+        finally:
+            with self._viewers_lock:
+                self._viewers.discard(viewer)
+
+    def run(self) -> None:
+        while not self._stopping.is_set():
+            encoder = self._start_encoder()
+            reader = threading.Thread(
+                target=self._broadcast, args=(encoder,), daemon=True
+            )
+            reader.start()
+            try:
+                self._next_frame_at = time.monotonic()
+                while not self._stopping.is_set():
+                    self._play_next(encoder)
+            except BrokenPipeError:
+                logger.error("%s: video encoder stopped, restarting", self.camera_name)
+                self._stopping.wait(5)
+            finally:
+                encoder.kill()
+                with contextlib.suppress(BrokenPipeError):
+                    encoder.stdin.close()
+                encoder.wait()
+                reader.join()
+
+    def _play_next(self, encoder: subprocess.Popen) -> None:
+        for _ in range(GAP_SECONDS * self._fps):
+            self._send(encoder, self._idle_frame)
+        # With nobody watching, keep the clips until Frigate is back.
+        if not self._viewers:
+            return
+        if clips := self._store.pending_clips():
+            self._store.finish(clips[0], self._play(encoder, clips[0]))
+
+    def _play(self, encoder: subprocess.Popen, clip: Clip) -> float | None:
+        decoder = self._start_decoder(clip)
+        played_at = None
+        try:
+            while len(frame := decoder.stdout.read(self._frame_size)) == (
+                self._frame_size
+            ):
+                if played_at is None:
+                    for _ in range(SETTLE_SECONDS * self._fps):
+                        self._send(encoder, frame)
+                    played_at = time.time()
+                self._send(encoder, frame)
+        finally:
+            decoder.kill()
+            decoder.wait()
+            decoder.stdout.close()
+        if played_at is None:
+            logger.error("%s: could not read %s", self.camera_name, clip.filename)
+        else:
+            logger.info("%s: played %s", self.camera_name, clip.filename)
+        return played_at
+
+    def _send(self, encoder: subprocess.Popen, frame: bytes) -> None:
+        """Hand a frame to the encoder at the moment it is due."""
+        self._next_frame_at += 1 / self._fps
+        delay = self._next_frame_at - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        elif delay < -1:
+            # Too slow to keep up: carry on from now instead of rushing.
+            self._next_frame_at = time.monotonic()
+        encoder.stdin.write(frame)
+
+    def _start_decoder(self, clip: Clip) -> subprocess.Popen:
+        size = f"{self._width}:{self._height}"
+        filters = ",".join(
+            [
+                "setpts=PTS-STARTPTS",
+                f"fps={self._fps}",
+                f"scale={size}:force_original_aspect_ratio=decrease",
+                f"pad={size}:(ow-iw)/2:(oh-ih)/2",
+                # The real time of recording, since Frigate shows the time of playback.
+                rf"drawtext=text='RECORDED %{{pts\:localtime\:{clip.start}}}'"
+                ":font=DejaVu Sans:fontsize=h/36:x=w-tw-10:y=h-th-10"
+                ":fontcolor=white:box=1:boxcolor=black:boxborderw=6",
+                "format=yuv420p",
+            ]
+        )
+        return subprocess.Popen(
+            ["ffmpeg", "-nostdin", "-loglevel", "error"]
+            + ["-i", str(self._store.pending / clip.filename)]
+            + ["-map", "0:v:0", "-vf", filters, "-f", "rawvideo", "pipe:1"],
+            stdout=subprocess.PIPE,
+        )
+
+    def _start_encoder(self) -> subprocess.Popen:
+        return subprocess.Popen(
+            ["ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p"]
+            + ["-s", f"{self._width}x{self._height}", "-r", str(self._fps)]
+            + ["-i", "pipe:0", "-c:v", "libx264", "-preset", "superfast"]
+            + ["-tune", "zerolatency", "-crf", "21", "-g", str(self._fps * 2)]
+            + ["-f", "mpegts", "-flush_packets", "1", "pipe:1"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+
+    def _broadcast(self, encoder: subprocess.Popen) -> None:
+        while chunk := encoder.stdout.read1(CHUNK):
+            with self._viewers_lock:
+                for viewer in list(self._viewers):
+                    try:
+                        viewer.put_nowait(chunk)
+                    except queue.Full:
+                        logger.warning("%s: dropped a slow viewer", self.camera_name)
+                        self._drop(viewer)
+        encoder.stdout.close()
+        with self._viewers_lock:
+            for viewer in list(self._viewers):
+                self._drop(viewer)
+
+    def _drop(self, viewer: queue.Queue[bytes | None]) -> None:
+        self._viewers.discard(viewer)
+        while not viewer.empty():
+            viewer.get_nowait()
+        viewer.put_nowait(None)

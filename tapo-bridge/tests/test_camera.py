@@ -1,0 +1,134 @@
+"""Run pytapo's real downloader against a stand-in for the camera connection."""
+
+import json
+import subprocess
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from tapo_bridge.camera import CameraBusyError, TapoCamera, find_value
+from tapo_bridge.clips import Clip
+
+
+def reply(mimetype, body):
+    return SimpleNamespace(
+        mimetype=mimetype, plaintext=body, audioPayload=b"", audioPayloadType=None
+    )
+
+
+class FakeSession:
+    def __init__(self, replies):
+        self.replies = replies
+
+    def set_window_size(self, size):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        pass
+
+    async def transceive(self, payload):
+        for item in self.replies:
+            yield item
+
+
+class FakeTapo:
+    playerID = "player"
+
+    def __init__(self, host, user, password, cloudPassword):
+        self.login = (host, user, password, cloudPassword)
+        self.logger = SimpleNamespace(debugLog=lambda message: None)
+        self.recordings = {}
+        self.replies = []
+
+    def getUserID(self):
+        return 1
+
+    def getTimeCorrection(self):
+        return 0
+
+    def getAudioConfig(self):
+        return {}
+
+    def getBasicInfo(self):
+        return {"device_info": {"basic_info": {"battery_percent": 71}}}
+
+    def getRecordings(self, date):
+        return self.recordings.get(date, [])
+
+    def getMediaSession(self, stream_type):
+        return FakeSession(self.replies)
+
+
+def make_video(codec: str) -> bytes:
+    return subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-f", "lavfi"]
+        + ["-i", "testsrc=size=640x360:rate=10:duration=4", "-c:v", codec]
+        + ["-f", "mpegts", "pipe:1"],
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+class TestTapoCamera(unittest.TestCase):
+    def setUp(self):
+        with patch("tapo_bridge.camera.Tapo", FakeTapo):
+            self.camera = TapoCamera("10.0.0.2", "secret")
+        self.tapo = self.camera._tapo
+
+    def test_logs_in_the_way_battery_models_need(self):
+        self.assertEqual(self.tapo.login, ("10.0.0.2", "admin", "secret", "secret"))
+
+    def test_battery_level(self):
+        self.assertEqual(self.camera.battery_percent(), 71)
+        self.assertIsNone(find_value({"a": [{"b": 1}]}, "battery_percent"))
+
+    def test_lists_only_new_and_finished_recordings(self):
+        now = int(time.time())
+        today = datetime.now().strftime("%Y%m%d")
+        spans = [(now - 200, now - 170), (now - 400, now - 370), (now - 40, now - 10)]
+        self.tapo.recordings[today] = [
+            {f"search_video_results_{i}": {"startTime": start, "endTime": end}}
+            for i, (start, end) in enumerate(spans)
+        ]
+        self.assertEqual(self.camera.clips_since(now - 300), [Clip(*spans[0])])
+
+    def test_downloads_both_video_formats(self):
+        finished = {
+            "type": "notification",
+            "params": {"event_type": "stream_status", "status": "finished"},
+        }
+        for codec, expected in (("libx264", "h264"), ("libx265", "hevc")):
+            with self.subTest(codec), tempfile.TemporaryDirectory() as folder:
+                video = make_video(codec)
+                self.tapo.replies = [
+                    reply("video/mp2t", video[i : i + 1880])
+                    for i in range(0, len(video), 1880)
+                ] + [reply("application/json", json.dumps(finished).encode())]
+                path = self.camera.download(Clip(1000, 1004), Path(folder))
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name"]
+                    + ["-of", "csv=p=0", str(path)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(probe.stdout.strip().strip(","), expected)
+
+    def test_busy_camera(self):
+        busy = {"type": "response", "params": {"error_code": -52405}}
+        self.tapo.replies = [reply("application/json", json.dumps(busy).encode())]
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            self.assertRaises(CameraBusyError),
+        ):
+            self.camera.download(Clip(1000, 1004), Path(folder))
+
+
+if __name__ == "__main__":
+    unittest.main()

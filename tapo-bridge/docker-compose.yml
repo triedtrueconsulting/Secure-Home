@@ -1,0 +1,22 @@
+# Runs next to Frigate. Both containers must share a Docker network.
+services:
+  tapo-bridge:
+    container_name: tapo-bridge
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./config.yml:/config.yml:ro
+      - clips:/data
+    networks:
+      - frigate
+    # No "ports:" on purpose. The video has no password, so only
+    # containers on this network should be able to reach it.
+
+volumes:
+  clips:
+
+networks:
+  frigate:
+    name: frigate
+    external: true

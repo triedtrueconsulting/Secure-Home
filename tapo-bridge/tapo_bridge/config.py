@@ -1,0 +1,71 @@
+"""Load and check the bridge settings."""
+
+import re
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+import yaml
+
+
+class ConfigError(ValueError):
+    """The settings file has a mistake the user needs to fix."""
+
+
+@dataclass(frozen=True)
+class Config:
+    cameras: dict[str, str]
+    poll_minutes: int = 10
+    min_battery: int = 20
+    retain_days: int = 14
+    width: int = 2560
+    height: int = 1440
+    fps: int = 10
+
+
+LIMITS = {
+    # Polling a C425 every minute has been reported to cut a 25 day charge to 2 days.
+    "poll_minutes": (5, 60),
+    "min_battery": (0, 100),
+    "retain_days": (1, 365),
+    "width": (320, 3840),
+    "height": (180, 2160),
+    "fps": (1, 30),
+}
+
+
+def load_config(path: Path) -> Config:
+    raw = yaml.safe_load(path.read_text())
+    if not isinstance(raw, dict):
+        raise ConfigError("The settings file is empty or is not a list of settings")
+
+    unknown = raw.keys() - {field.name for field in fields(Config)}
+    if unknown:
+        raise ConfigError(f"Unknown settings: {', '.join(sorted(map(str, unknown)))}")
+
+    cameras = raw.pop("cameras", None)
+    if not isinstance(cameras, dict) or not cameras:
+        raise ConfigError("Add at least one camera under 'cameras'")
+
+    hosts = {}
+    for name, camera in cameras.items():
+        if not re.fullmatch(r"[A-Za-z0-9_]+", str(name)):
+            raise ConfigError(
+                f"Camera name '{name}' can only use letters, numbers and _"
+            )
+        if (
+            not isinstance(camera, dict)
+            or camera.keys() != {"host"}
+            or not isinstance(camera["host"], str)
+        ):
+            raise ConfigError(f"Camera '{name}' needs a 'host' and nothing else")
+        hosts[str(name)] = camera["host"]
+
+    for name, value in raw.items():
+        low, high = LIMITS[name]
+        if type(value) is not int or not low <= value <= high:
+            raise ConfigError(f"'{name}' must be a whole number from {low} to {high}")
+
+    config = Config(cameras=hosts, **raw)
+    if config.width % 2 or config.height % 2:
+        raise ConfigError("'width' and 'height' must be even numbers")
+    return config
