@@ -210,6 +210,9 @@ td:only-child { text-align: left; }
 .notes + .hint { margin-top: 12px; }
 ul, ol { padding-left: 20px; margin: 0; }
 #streams { overflow-wrap: anywhere; }
+#phones table { margin-bottom: 12px; }
+#phone-waiting { margin-top: 16px; }
+#one-time-code { display: block; font: 400 24px/40px var(--mono); }
 #enrolled { list-style: none; padding: 0; }
 #enrolled li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 20px; margin: 0 0 16px; }

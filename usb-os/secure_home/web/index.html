@@ -108,8 +108,23 @@
     <p class="error" id="power-error"></p>
     <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The IBM Plex typefaces are used under the SIL Open Font License, and the Lucide icons under the ISC License.</p>
   </section>
+  <section id="phones">
+    <h2>Phone app</h2>
+    <p>Alerts and video on an Android phone. It works only while the phone is on this computer's Wi-Fi.</p>
+    <table><tbody id="phone-list"></tbody></table>
+    <button id="phone-code">Connect a phone</button>
+    <div id="phone-waiting" hidden>
+      <ol>
+        <li>Connect the phone to <b id="phone-wifi"></b></li>
+        <li>In the Secure Home app, enter this address: <b id="laptop-address"></b></li>
+        <li>Enter this code: <b id="one-time-code"></b></li>
+      </ol>
+      <p class="hint">The code works once, for <span id="code-minutes"></span>. Only give it to someone who may see the cameras.</p>
+    </div>
+    <p class="error"></p>
+  </section>
   <section data-mode="full">
-    <h2>Watch from a phone</h2>
+    <h2>Open Frigate on a phone</h2>
     <ol>
       <li>On the Recordings page, open Frigate's Settings, then Users, and set a password for "admin".</li>
       <li>On a phone on the same Wi-Fi, open <b id="phone-address"></b></li>

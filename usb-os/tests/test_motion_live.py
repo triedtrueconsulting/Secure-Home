@@ -18,7 +18,7 @@ class MotionLiveTest(unittest.TestCase):
         base = Path(folder.name)
         self.night, self.is_silent, self.sent = True, False, []
         fake_alerts = SimpleNamespace(
-            send=lambda *text, quiet: self.sent.append((*text, quiet))
+            send=lambda *text, quiet, camera: self.sent.append((*text, quiet))
         )
         fake_silent = SimpleNamespace(get=lambda: self.is_silent)
         for target, name, value in (

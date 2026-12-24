@@ -1,0 +1,29 @@
+[Unit]
+Description=Alerts and video for the Secure Home phone app
+After=network.target secure-home-setup.service
+
+[Service]
+OOMScoreAdjust=-300
+User=secure-home
+Group=secure-home
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.phones
+Restart=always
+RestartSec=5
+MemoryMax=128M
+UMask=0077
+
+StateDirectory=secure-home-phones
+StateDirectoryMode=0700
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Takes new alerts from here.
+ReadWritePaths=/run/secure-home/alerts
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

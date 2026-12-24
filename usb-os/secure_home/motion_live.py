@@ -74,7 +74,7 @@ class MotionLive:
             except OSError as error:
                 logger.warning("Could not wake the screen: %s", error)
         if alerts:
-            alerts.send(*message(notice, now), quiet=quiet)
+            alerts.send(*message(notice, now), quiet=quiet, camera=camera)
 
     def offer(self) -> dict[str, Any] | None:
         """The camera to show now, or None."""
@@ -98,7 +98,7 @@ def message(notice: dict[str, Any], now: float) -> tuple[str, str]:
     place = place_of(place_settings(), notice["camera"])
     clock = time.strftime("%H:%M", time.localtime(now))
     if notice["recording"]:
-        text = f"{clock}. Recording now. The Secure-Home screen shows it live."
+        text = f"{clock}. Recording now. Watch it live in the app or on the laptop."
     else:
         text = f"{clock}. Not recorded: {notice['reason']}."
     return f"Movement at {place}", f"{text}\nCheck the cameras. Do not go out."
