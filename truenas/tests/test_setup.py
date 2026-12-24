@@ -12,7 +12,7 @@ from unittest.mock import patch
 from ruamel.yaml import YAML
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "app"))
-import setup  # noqa: E402
+import setup
 
 
 class FakeBridge(BaseHTTPRequestHandler):

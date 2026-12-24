@@ -150,7 +150,9 @@ def picture_size(url: str) -> tuple[int, int]:
     command = [FFPROBE, "-v", "error", "-select_streams", "v:0"]
     command += ["-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", url]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=45, check=False
+        )
         found = re.match(r"(\d+)x(\d+)", result.stdout)
     except (OSError, subprocess.TimeoutExpired):
         found = None
