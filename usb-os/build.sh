@@ -157,9 +157,15 @@ EOF
 
   local modules="part_msdos fat ext2 search search_label normal configfile linux all_video gfxterm echo test sleep reboot halt"
   local mkimage=$boot/debs/usr/bin/grub-mkimage
-  # 32-bit UEFI, which many small Atom netbooks have despite a 64-bit processor
+  # 32-bit UEFI, which many small Atom netbooks have despite a 64-bit processor.
+  # Linux can crash when it calls such firmware later on, and nothing here needs that.
+  {
+    echo 'set firmware_options="efi=noruntime"'
+    echo 'export firmware_options'
+    cat "$efi/ubuntu/grub.cfg"
+  } >"$boot/ia32.cfg"
   # shellcheck disable=SC2086
-  "$mkimage" -d "$grub/i386-efi" -O i386-efi -p /EFI/ubuntu -c "$efi/ubuntu/grub.cfg" \
+  "$mkimage" -d "$grub/i386-efi" -O i386-efi -p /EFI/ubuntu -c "$boot/ia32.cfg" \
     -o "$efi/BOOT/BOOTIA32.EFI" $modules
   # Older BIOS
   # shellcheck disable=SC2086
