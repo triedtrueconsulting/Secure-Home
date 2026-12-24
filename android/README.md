@@ -18,7 +18,7 @@ The laptop needs a Secure-Home version that includes `usb-os/secure_home/phones.
 - **Alerts** arrive at once, also with the screen off. Tapping one opens its camera live.
 - **Sounds** are soft wooden notes: two for an alert, a longer phrase for an urgent one. Alerts within 20 seconds of each other chime once. A switch plays urgent alerts even when the phone is on silent.
 - **Live video, recordings and the latest picture** of every camera. Live video runs only while it is on the screen, because it uses the camera's battery. Cameras without live video in the app show a new picture every second.
-- **Lost the laptop.** The laptop says something every minute. If it stops, or the phone leaves the Wi-Fi, the app says so at the top, in its permanent notification, and after three minutes with a sound. Missed alerts arrive when it is back.
+- **Lost the laptop.** The laptop says something every minute, which doesn't keep the phone awake. If it stops, or the phone leaves the Wi-Fi, the app says so at the top, in its permanent notification, and after three minutes with a sound. Missed alerts arrive when it is back.
 
 ## Limits
 

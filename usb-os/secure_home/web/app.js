@@ -118,7 +118,7 @@ async function setSilent(silent) {
 }
 
 async function markSeen() {
-  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen", protection: "/api/protection/seen" };
+  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen", protection: "/api/protection/seen", power: "/api/power/seen" };
   await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
   await refresh();
 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Restart the computer by itself after a freeze
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/secure-home-watchdog
+
+[Install]
+WantedBy=multi-user.target

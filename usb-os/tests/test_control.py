@@ -37,6 +37,7 @@ class ControlTest(unittest.TestCase):
             "WIFI_EVENTS": base / "events.json",
             "WAKE": base / "wake",
             "IDLE": base / "idle",
+            "POWER": base / "power.json",
             "PROTECTION_NOW": base / "protection.json",
             "PROTECTION_SEEN": base / "protection-seen.json",
         }
@@ -140,6 +141,14 @@ class ControlTest(unittest.TestCase):
         self.assertNotIn(PHONE.encode(), page)
         self.post("/api/nearby/forget", {"name": "Sam"})
         self.assertEqual(files.read_json(files.DEVICES, {}), {})
+
+    def test_losing_power_is_shown_until_marked_as_seen(self):
+        lost = {"since": time.time(), "told": True, "low": False}
+        with mock.patch.dict(control.mains_watch._state, lost):
+            self.assertIn("power", control.status()["alerts"])
+            self.assertEqual(self.post("/api/power/seen", {})[0], 200)
+            self.assertNotIn("power", control.status()["alerts"])
+        control.mains_watch._state = {}
 
     def test_night_alert_stays_until_dismissed(self):
         day = {"start": 10, "end": 20, "night": False}

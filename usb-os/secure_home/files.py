@@ -28,6 +28,8 @@ PROTECTION_SEEN = STATE / "protection-seen.json"
 # Writing here turns the screen on and plays the alert sound.
 WAKE = RUN / "wake"
 IDLE = RUN / "kiosk" / "idle"
+# Since when this computer has no power, and what was said about it
+POWER = RUN / "power.json"
 
 DEFAULT_SETTINGS = {
     # full: Frigate runs here. lite: Tapo clips only. screen: shows another computer's Frigate.

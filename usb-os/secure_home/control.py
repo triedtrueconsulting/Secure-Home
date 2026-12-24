@@ -26,6 +26,7 @@ from . import (
     cases,
     files,
     incidents_view,
+    mains,
     overview,
     phones,
     watch,
@@ -67,6 +68,7 @@ MAX_CLIPS = 200
 CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
+mains_watch = mains.PowerWatch()
 
 
 class RequestError(ValueError):
@@ -111,18 +113,6 @@ def local_address() -> str | None:
             return probe.getsockname()[0]
         except OSError:
             return None
-
-
-def battery() -> dict[str, Any] | None:
-    for supply in Path("/sys/class/power_supply").glob("BAT*"):
-        try:
-            return {
-                "percent": int((supply / "capacity").read_text()),
-                "charging": (supply / "status").read_text().strip() != "Discharging",
-            }
-        except (OSError, ValueError):
-            continue
-    return None
 
 
 def idle_seconds() -> int:
@@ -237,6 +227,7 @@ def status() -> dict[str, Any]:
         "bluetooth": bluetooth.get("alert"),
         "incident": incidents_view.alert(),
         "protection": protection_alert(),
+        "power": mains_watch.alert(),
     }
     return {
         "mode": settings["mode"],
@@ -245,7 +236,7 @@ def status() -> dict[str, Any]:
         "address": local_address(),
         "disk_free_gb": round(disk.free / 1e9, 1),
         "disk_used_percent": round(100 * disk.used / disk.total),
-        "battery": battery(),
+        "battery": mains.battery(),
         "idle_seconds": idle_seconds(),
         "time": time.time(),
         "alerts": {kind: visit for kind, visit in alerts.items() if visit},
@@ -407,6 +398,7 @@ CHANGE = {
     "/api/protection/network": save_network,
     "/api/protection/trust": trust,
     "/api/protection/distrust": distrust,
+    "/api/power/seen": mains_watch.dismiss,
     "/api/protection/seen": dismiss_protection,
     "/api/watch/seen": watch.dismiss_camera_alerts,
     "/api/cameras/add": add_camera,
@@ -590,6 +582,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
+    threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 

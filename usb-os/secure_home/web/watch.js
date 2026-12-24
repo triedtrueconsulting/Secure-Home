@@ -44,7 +44,8 @@ export const whyLine = ({ reasons }) =>
 export function newestAlert(alerts) {
   // An incident already contains what the sensors noticed until it ended.
   const { incident, ...rest } = alerts;
-  if (incident && Object.values(rest).every((alert) => alert.start <= incident.end + JOINED_SECONDS)) {
+  // Losing power is never part of one, so it must not be hidden by it.
+  if (incident && !alerts.power && Object.values(rest).every((alert) => alert.start <= incident.end + JOINED_SECONDS)) {
     return { kind: "incident", ...incident };
   }
   const open = Object.entries(alerts).map(([kind, alert]) => ({ ...alert, kind }));
@@ -54,7 +55,7 @@ export function newestAlert(alerts) {
 export function alertTitle(alert) {
   if (alert.kind === "incident") return alert.place ? `${alert.title} at ${alert.place}` : alert.title;
   const place = alert.place ? readable(alert.place) : "this computer";
-  if (alert.kind === "protection") return alert.title;
+  if (["protection", "power"].includes(alert.kind)) return alert.title;
   if (alert.kind !== "camera") return `Unknown device near ${place}`;
   const names = alert.names.map((name) => (Array.isArray(name) ? name[0] : name));
   const seen = names.length ? names.join(" and ") : `unknown ${alert.objects.map(readable).join(" and ") || "movement"}`;
@@ -144,7 +145,7 @@ function alertBar(alert, others, status, seen, activity, actions) {
   buttons.append(mark);
   return make("section", { className: "now alerting" },
     make("div", {}, make("h1", { textContent: alertTitle(alert) }), facts,
-      alert.kind === "protection" ? make("p", { className: "facts", textContent: alert.detail }) : null, problem), buttons);
+      alert.detail ? make("p", { className: "facts", textContent: alert.detail }) : null, problem), buttons);
 }
 
 function quietBar(status, activity) {

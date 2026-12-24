@@ -50,6 +50,7 @@ It opens on **Watch**: the newest open alert, every camera, the last 24 hours an
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
 - **Every camera** is shown side by side with the age of its picture. The camera that saw an open alert is outlined in red and shows that moment. The **Cameras** page adds each camera's battery and what it saw. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
 - **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's Wi-Fi there is no live video.
+- **Losing power** turns the screen on, plays the sound and sends an urgent phone alert, day or night, about 15 seconds after the plug is pulled or the power goes out. There is another at 20% battery, and a normal one when the power is back. It needs a computer with a working battery. An ntfy address doesn't help if your internet router loses power too.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
@@ -168,6 +169,8 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 
 ## Upkeep
 
+- If the computer freezes, it restarts by itself, usually within a few minutes. A program that stops is started again within seconds.
+- If the battery runs empty, the computer stays off when the power returns, unless its BIOS has a setting such as "Restore on AC power loss". Many laptops don't have one.
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
 - For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
 - Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
@@ -201,6 +204,8 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Clips | H.264 and H.265 clips play in the dashboard |
 | Control screen mode | With a stand-in web page in place of Frigate |
 | Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
+| Losing power | With a simulated battery and plug, the phone alert was ready 14 seconds after unplugging |
+| Restart after a freeze | With a simulated Intel chipset, after a full freeze and after a kernel crash |
 | Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
 
 | Not tested | Why |
