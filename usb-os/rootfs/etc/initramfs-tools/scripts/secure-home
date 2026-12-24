@@ -1,0 +1,31 @@
+# Used with boot=secure-home: run the installer from the .iso or USB stick.
+# The system on it is only read. Changes are kept in memory.
+mountroot() {
+	mkdir -p /medium /system /changes
+	modprobe -a loop squashfs overlay isofs vfat 2>/dev/null
+	tries=0
+	while [ $tries -lt 60 ]; do
+		for device in /dev/sd* /dev/sr* /dev/mmcblk* /dev/nvme*n* /dev/vd*; do
+			[ -b "$device" ] || continue
+			mount -r -t iso9660 "$device" /medium 2>/dev/null ||
+				mount -r -t vfat "$device" /medium 2>/dev/null || continue
+			if [ -e /medium/secure-home/system.squashfs ]; then
+				mount -r -t squashfs -o loop /medium/secure-home/system.squashfs /system ||
+					panic "The installer files are damaged. Make the USB stick again."
+				mount -t tmpfs -o size=50% changes /changes
+				mkdir -p /changes/upper /changes/work
+				mount -t overlay -o lowerdir=/system,upperdir=/changes/upper,workdir=/changes/work \
+					overlay "$rootmnt" || panic "Could not start the installer."
+				mkdir -p "$rootmnt/run" "$rootmnt/mnt/medium" "$rootmnt/mnt/system"
+				mount --move /medium "$rootmnt/mnt/medium"
+				mount --move /system "$rootmnt/mnt/system"
+				: >"$rootmnt/etc/fstab"
+				return 0
+			fi
+			umount /medium
+		done
+		tries=$((tries + 1))
+		sleep 1
+	done
+	panic "The installer's USB stick was not found. Try another USB port."
+}

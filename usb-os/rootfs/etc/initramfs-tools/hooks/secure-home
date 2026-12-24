@@ -1,0 +1,9 @@
+#!/bin/sh
+# Only what finding the system on a drive or stick needs. Everything else loads
+# from there. This keeps the start-up file small.
+[ "$1" = prereqs ] && exit 0
+. /usr/share/initramfs-tools/hook-functions
+manual_add_modules ext4 squashfs overlay loop isofs vfat nls_cp437 nls_iso8859-1 nls_utf8
+manual_add_modules sd_mod sr_mod usb_storage uas nvme vmd ahci ata_piix ata_generic pata_acpi
+manual_add_modules mmc_block sdhci_pci sdhci_acpi rtsx_pci_sdmmc rtsx_usb_sdmmc virtio_blk virtio_scsi virtio_pci
+manual_add_modules xhci_pci ehci_pci ohci_pci uhci_hcd usbhid hid_generic atkbd i8042

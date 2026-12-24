@@ -1,0 +1,5 @@
+[Unit]
+Description=Secure-Home installer
+Requires=basic.target secure-home-installer.service
+After=basic.target
+AllowIsolate=yes

@@ -1,0 +1,193 @@
+#!/bin/bash
+# Installs Secure-Home on the computer's own drive. Runs only from the installer .iso.
+# It erases nothing before the person has confirmed the drive by name.
+set -uo pipefail
+export NEWT_COLORS='root=,black window=,black border=white,black textbox=white,black
+button=black,white actbutton=black,green compactbutton=white,black title=white,black
+listbox=white,black actlistbox=black,white actsellistbox=black,green
+emptyscale=,white fullscale=,green'
+
+title="Install Secure-Home"
+medium=/mnt/medium
+system=/mnt/system
+target=/mnt/target
+log=/run/secure-home-install.log
+min_bytes=$((14 * 1000 ** 3))
+box() { whiptail --title "$title" "$@" 3>&1 1>&2 2>&3; }
+
+stop() {
+  box --msgbox "$1
+
+Press Enter to turn the computer off." 14 70
+  systemctl poweroff
+  sleep infinity
+}
+
+# The whole drive that a partition is on
+drive_of() {
+  local parent
+  parent=$(lsblk -ndo PKNAME "$1" | head -n 1)
+  echo "/dev/${parent:-$(basename "$1")}"
+}
+
+# Built-in drives only: no USB, no memory cards, nothing this installer runs from.
+find_drives() {
+  local source path size type transport removable readonly
+  source=$(drive_of "$(findmnt -no SOURCE "$medium")")
+  while read -r path size type removable readonly transport; do
+    [ "$type" = disk ] && [ "$path" != "$source" ] && [ "$size" -ge "$min_bytes" ] || continue
+    [ "$readonly" = 0 ] && [ "$removable" = 0 ] && [ "$transport" != usb ] || continue
+    case $path in
+      *boot[0-9] | *rpmb | /dev/zram* | /dev/loop*) continue ;;
+      /dev/mmcblk*) [ "$(cat "/sys/block/${path#/dev/}/device/type")" = MMC ] || continue ;;
+    esac
+    echo "$path"
+  done < <(lsblk -dnbro PATH,SIZE,TYPE,RM,RO,TRAN)
+}
+
+describe() {
+  local size name
+  size=$(lsblk -dnbo SIZE "$1")
+  name=$(lsblk -dno MODEL "$1" | xargs)
+  [ -n "$name" ] || name=$(cat "/sys/block/${1#/dev/}/device/name" 2>/dev/null)
+  echo "${name:-Built-in drive}, $((size / 1000 ** 3)) GB (${1#/dev/})"
+}
+
+has_windows() {
+  lsblk -nro FSTYPE "$1" | grep -qiE '^(ntfs|bitlocker)$'
+}
+
+part() { # partition name: sda1, but mmcblk0p1
+  case $1 in *[0-9]) echo "$1p$2" ;; *) echo "$1$2" ;; esac
+}
+
+say() { printf 'XXX\n%s\n%s\nXXX\n' "$1" "$2"; }
+
+install_to() {
+  local drive=$1 zone=$2 esp root total used copier
+  esp=$(part "$drive" 1)
+  root=$(part "$drive" 2)
+
+  say 1 "Preparing the drive..."
+  lsblk -nrpo NAME,TYPE "$drive" | awk '$2 == "part" {print $1}' | xargs -r wipefs -qaf >>"$log" 2>&1
+  wipefs -qaf "$drive" >>"$log" 2>&1
+  if [ -d /sys/firmware/efi ]; then
+    sfdisk -q --wipe always --wipe-partitions always "$drive" >>"$log" 2>&1 <<'EOF' || return 1
+label: gpt
+start=1MiB, size=256MiB, type=uefi, name="SH-BOOT"
+type=linux, name="SECUREHOME"
+EOF
+  else
+    sfdisk -q --wipe always --wipe-partitions always "$drive" >>"$log" 2>&1 <<'EOF' || return 1
+label: dos
+start=1MiB, size=256MiB, type=ef
+type=83, bootable
+EOF
+  fi
+  udevadm settle
+  mkfs.vfat -F 32 -n SH-BOOT "$esp" >>"$log" 2>&1 || return 1
+  mkfs.ext4 -qF -m 1 -L SECUREHOME "$root" >>"$log" 2>&1 || return 1
+  mkdir -p "$target"
+  mount -o noatime "$root" "$target" || return 1
+
+  total=$(($(df -B1 --output=used "$system" | tail -n 1) * 28 / 10))
+  cp -a "$system/." "$target/" 2>>"$log" &
+  copier=$!
+  while kill -0 "$copier" 2>/dev/null; do
+    used=$(df -B1 --output=used "$target" | tail -n 1)
+    used=$((3 + used * 85 / total))
+    say $((used < 88 ? used : 88)) "Copying Secure-Home. This takes 5 to 15 minutes."
+    sleep 2
+  done
+  wait "$copier" || return 1
+
+  say 89 "Making the drive start by itself..."
+  # The start-up files are on the .iso once, not twice.
+  local version
+  version=$(cat "$medium/secure-home/kernel-version")
+  cp "$medium/secure-home/vmlinuz" "$target/boot/vmlinuz-$version" || return 1
+  cp "$medium/secure-home/initrd.img" "$target/boot/initrd.img-$version" || return 1
+  mkdir -p "$target/boot/efi"
+  mount "$esp" "$target/boot/efi" || return 1
+  cp -r "$target/usr/lib/secure-home/boot/EFI" "$target/boot/efi/" || return 1
+  if [ ! -d /sys/firmware/efi ]; then
+    dd if="$target/usr/lib/secure-home/boot/boot.img" of="$drive" bs=440 count=1 conv=notrunc 2>>"$log" || return 1
+    dd if="$target/usr/lib/secure-home/boot/core.img" of="$drive" bs=512 seek=1 conv=notrunc 2>>"$log" || return 1
+  elif [ "$(cat /sys/firmware/efi/fw_platform_size)" = 64 ]; then
+    # Drives also start without this entry on most computers, so a failure is not fatal.
+    for old in $(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? Secure-Home\b.*/\1/p'); do
+      efibootmgr -q -b "$old" -B >>"$log" 2>&1
+    done
+    efibootmgr -q -c -d "$drive" -p 1 -L Secure-Home -l '\EFI\BOOT\BOOTX64.EFI' >>"$log" 2>&1
+  fi
+
+  ln -sf "/usr/share/zoneinfo/$zone" "$target/etc/localtime"
+  echo "$zone" >"$target/etc/timezone"
+  touch "$target/etc/secure-home/automatic" "$target/var/lib/secure-home/grown"
+  say 93 "Writing the last files..."
+  umount "$target/boot/efi" && umount "$target" || return 1
+  sync
+  say 97 "Checking the drive..."
+  e2fsck -fp "$root" >>"$log" 2>&1 || return 1
+  say 100 "Done"
+}
+
+main() {
+  dmesg --console-off 2>/dev/null
+  clear
+  mapfile -t drives < <(find_drives)
+  if [ "${#drives[@]}" = 0 ]; then
+    stop "No built-in drive of 16 GB or more was found, so nothing was changed.
+
+If the computer has one, look in its BIOS for a setting that hides it."
+  fi
+
+  while true; do
+    zone=$(box --nocancel --default-item America/Chicago --menu "Which time zone are you in?" 16 60 8 \
+      America/New_York "Eastern" \
+      America/Chicago "Central" \
+      America/Denver "Mountain" \
+      America/Phoenix "Arizona" \
+      America/Los_Angeles "Pacific" \
+      America/Anchorage "Alaska" \
+      Pacific/Honolulu "Hawaii" \
+      other "Somewhere else")
+    [ "$zone" = other ] || break
+    mapfile -t zones < <(awk '!/^#/ {print $3; print "-"}' /usr/share/zoneinfo/zone1970.tab | paste - - | sort | tr '\t' '\n')
+    zone=$(box --menu "Which place shares your time?" 22 60 14 "${zones[@]}") && break
+  done
+
+  drive=${drives[0]}
+  if [ "${#drives[@]}" -gt 1 ]; then
+    choices=()
+    for found in "${drives[@]}"; do choices+=("$found" "$(describe "$found")"); done
+    drive=$(box --nocancel --menu "This computer has more than one drive. Which one should Secure-Home use?" 15 74 5 "${choices[@]}")
+  fi
+  windows=""
+  has_windows "$drive" && windows=", including Windows"
+  if ! box --defaultno --yes-button "Erase and install" --no-button "Cancel" --yesno \
+    "This drive will be erased:
+
+  $(describe "$drive")
+
+Everything on it will be gone for good$windows. Copy anything you want to keep first.
+
+After this, the rest is automatic. Keep the charger plugged in." 17 70; then
+    stop "Cancelled. Nothing was changed."
+  fi
+
+  set -o pipefail
+  if install_to "$drive" "$zone" | whiptail --title "$title" --gauge "Starting..." 8 70 0; then
+    box --msgbox "Secure-Home is installed.
+
+Take the USB stick out, then press Enter. The computer restarts and opens the dashboard by itself." 12 70
+    systemctl reboot
+  else
+    stop "The installation did not finish. The drive may be faulty or full.
+
+$(tail -n 3 "$log" | cut -c 1-66)"
+  fi
+  sleep infinity
+}
+
+main

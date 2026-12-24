@@ -12,6 +12,27 @@ cd /usr/lib/secure-home || exit 1
 dmesg --console-off 2>/dev/null
 clear
 
+# After the installer there is nothing to ask. "Run setup again" on the System page
+# still opens the questions below.
+if [ -e /etc/secure-home/automatic ]; then
+  echo "Getting Secure-Home ready..."
+  # The Wi-Fi card can take a moment to appear.
+  for _ in {1..15}; do
+    python3 -m secure_home.camera_net options | grep -q '"wifi": "' && break
+    sleep 1
+  done
+  CAMERA_WIFI=FarmCameras$'\n'$(python3 -m secure_home.camera_net password) \
+    python3 -m secure_home.camera_net save wifi 2>/dev/null || python3 -m secure_home.camera_net save none
+  python3 -c '
+from secure_home import files
+files.save_settings(files.load_settings() | {"mode": "lite"})
+'
+  touch /etc/secure-home/ready
+  rm /etc/secure-home/automatic
+  sync
+  exit
+fi
+
 box --msgbox "Welcome to Secure-Home.
 
 This takes about two minutes. It runs from the USB stick and does not change anything on the computer's own drive.
