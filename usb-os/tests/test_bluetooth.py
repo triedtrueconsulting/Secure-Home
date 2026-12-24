@@ -19,6 +19,8 @@ from secure_home import (
     alerts,
     bluetooth,
     bluetooth_hci,
+    bluetooth_phones,
+    bluetooth_range,
     bluetooth_remote,
     bluetooth_store,
     bluetooth_view,
@@ -64,6 +66,7 @@ class Files(unittest.TestCase):
             (bluetooth_store, "SETTINGS", self.folder / "settings.json"),
             (bluetooth_store, "DATABASE", self.folder / "bluetooth.db"),
             (bluetooth_store, "STATE", self.folder / "state.json"),
+            (bluetooth_phones, "KEYS", self.folder / "keys.json"),
             (alerts, "send", lambda title, text: self.sent.append((title, text))),
             (alerts, "wake", lambda: self.wakes.append(1)),
         ):
@@ -302,6 +305,137 @@ class ViewTest(Tracking):
         ):
             with self.assertRaises(ValueError):
                 bluetooth_view.act(action, data)
+
+
+def private_address(key: bytes, number: int) -> str:
+    """The changing address a phone with this key could use."""
+    prand = bytes([0x40, 0, number])
+    block = bytes(13) + prand
+    tail = bluetooth_phones.encrypt_block(bluetooth_phones.expand_key(key), block)[-3:]
+    return (prand + tail).hex(":").upper()
+
+
+class PhoneTest(Tracking):
+    KEY = bytes.fromhex("ec0234a357c8ad05341010a60a397d9b")
+
+    def test_aes_and_address_examples_from_the_standards(self):
+        keys = bluetooth_phones.expand_key(bytes(range(16)))
+        block = bytes.fromhex("00112233445566778899aabbccddeeff")
+        self.assertEqual(
+            bluetooth_phones.encrypt_block(keys, block).hex(),
+            "69c4e0d86a7b0430d8cdb78070b4c55a",
+        )
+        # The sample data for the address hash in the Bluetooth Core Specification.
+        keys = bluetooth_phones.expand_key(self.KEY)
+        self.assertTrue(bluetooth_phones.matches(keys, "70:81:94:0D:FB:AA"))
+        self.assertFalse(bluetooth_phones.matches(keys, "70:81:94:0D:FB:AB"))
+
+    def test_enrolled_phone_is_known_through_address_changes(self):
+        self.start()
+        self.hear(windows=100)
+        bluetooth_phones.add("Sam", self.KEY)
+        for number in range(1, 20):
+            address = private_address(self.KEY, number)
+            self.hear(Report(address, False, -70), windows=20)
+        self.assertEqual(
+            [(e["kind"], e["name"]) for e in self.events()], [("known", "Sam")]
+        )
+        self.assertEqual(self.sent, [])
+        self.assertLessEqual(len(self.tracker.phones.checked), 1)
+
+    def test_strangers_phone_beside_an_enrolled_one_still_alerts(self):
+        self.start(private_per_worker=1)
+        self.hear(windows=100)
+        bluetooth_phones.add("Sam", self.KEY)
+        known = Report(private_address(self.KEY, 1), False, -70)
+        self.hear(known, private(9), windows=5)
+        self.assertEqual(len(self.events("private")), 1)
+
+    def test_removing_a_worker_deletes_the_key_and_their_log(self):
+        self.start()
+        bluetooth_phones.add("Sam", self.KEY)
+        self.assertEqual(bluetooth_phones.KEYS.stat().st_mode & 0o777, 0o600)
+        phone = Report(private_address(self.KEY, 1), False, -70)
+        self.hear(phone, windows=3)
+        (device,) = bluetooth_view.view()["devices"]
+        self.assertNotIn(self.KEY.hex(), json.dumps(bluetooth_view.view()))
+        bluetooth_view.act("remove", {"id": device["id"]})
+        self.assertNotIn(self.KEY.hex(), bluetooth_phones.KEYS.read_text())
+        self.assertEqual(self.events("known"), [])
+        self.hear(phone, windows=3)
+        self.assertEqual(self.events("known"), [])
+        self.assertEqual(self.tracker.devices, {})
+
+    def test_removing_a_tag_deletes_its_log_too(self):
+        self.start()
+        self.enroll(TAG)
+        self.hear(fixed(TAG), windows=3)
+        (device,) = bluetooth_view.view()["devices"]
+        bluetooth_view.act("remove", {"id": device["id"]})
+        self.assertEqual(
+            (self.events("known"), bluetooth_view.view()["devices"]), ([], [])
+        )
+
+
+class WalkTest(Tracking):
+    def walk(self, feet, rssi, windows=20):
+        bluetooth_view.act("walk", {"id": 1, "zone": HOME, "feet": feet})
+        row = bluetooth_store.get_meta(self.database, "walk", None)
+        self.wall = row["start"] - 30
+        reports = [fixed(TAG, rssi)] if rssi else []
+        self.hear(*reports, windows=windows)
+
+    def begin(self):
+        self.start(day_alerts=True)
+        self.enroll(TAG)
+        self.hear(fixed(TAG))
+        state = self.tracker.state(self.now) | {"updated": time.time()}
+        bluetooth_store.write_state(state)
+
+    def test_three_distances_give_a_range_in_feet(self):
+        self.begin()
+        for feet, rssi in ((10, -60), (30, -72), (90, -84)):
+            self.walk(feet, rssi)
+            self.assertTrue(bluetooth_view.view()["walk_result"]["worked"])
+        self.assertTrue(bluetooth_view.view()["zones"][0]["measured"])
+        self.hear(windows=80)
+        self.hear(fixed("C0:00:00:00:00:77", -72), windows=3)
+        (event,) = (
+            e for e in bluetooth_view.view()["events"] if e["kind"] == "unknown"
+        )
+        self.assertEqual(event["distance"], "medium")
+        low, high = (int(word) for word in event["feet"].split() if word.isdecimal())
+        self.assertTrue(low < 30 < high, event["feet"])
+        self.assertIn(event["feet"], self.sent[-1][1])
+        bluetooth_view.act("walk_clear", {"zone": HOME})
+        self.assertTrue(all(e["feet"] is None for e in bluetooth_view.view()["events"]))
+
+    def test_out_of_range_is_not_recorded(self):
+        self.begin()
+        self.walk(200, None)
+        self.assertFalse(bluetooth_view.view()["walk_result"]["worked"])
+        self.assertEqual(self.database.execute("SELECT * FROM ranges").fetchall(), [])
+
+    def test_bad_requests(self):
+        self.begin()
+        good = {"id": 1, "zone": HOME, "feet": 10}
+        for wrong in (
+            {"feet": 1},
+            {"feet": True},
+            {"zone": "x"},
+            {"id": 9},
+            {"id": "phone:x"},
+        ):
+            with self.assertRaises(ValueError):
+                bluetooth_view.act("walk", good | wrong)
+
+    def test_fits_that_make_no_sense_are_refused(self):
+        self.assertIsNone(bluetooth_range.fit([(10, -60), (30, -70)]))
+        self.assertIsNone(bluetooth_range.fit([(10, -60), (11, -70), (12, -80)]))
+        self.assertIsNone(bluetooth_range.fit([(10, -80), (30, -70), (90, -60)]))
+        fitted = bluetooth_range.fit([(10, -60), (30, -72), (90, -84)])
+        self.assertTrue(bluetooth_range.feet_text(-120, fitted).startswith("over"))
+        self.assertTrue(bluetooth_range.feet_text(-30, fitted).startswith("up to"))
 
 
 class CameraTest(Files):

@@ -15,26 +15,49 @@ Listens for Bluetooth devices near the netbook, and near any small sensors you a
 ## What it can't do
 
 - **It can't point to a device.** One sensor gives no direction. With several, the alert names the sensor that heard the device best.
-- **Distance is a rough guess.** Near is likely within 15 ft, medium roughly 10 to 50 ft, and far roughly 30 ft or more. These are estimates. A pocket, a wall or a different phone changes them.
+- **Distance is a rough guess.** Near is likely within 15 ft, medium roughly 10 to 50 ft, and far roughly 30 ft or more. A pocket, a wall or a different phone changes them. A walk test, described below, turns these into a range in feet for your site.
 - **Range is short.** Expect tens of feet around each sensor, not the whole farm. Cameras and gate alerts still do the main job.
 - **It misses devices that aren't broadcasting.** That includes phones with Bluetooth off, and older "classic" Bluetooth devices, which only answer when asked. This sensor never asks.
-- **It can't tell phones apart.** Phones keep changing their Bluetooth address. The sensor counts them and reports when there are more than usual. If yours are usually nearby, one extra phone may be missed, and it can't say which signal is the new one.
+- **It can't tell strangers' phones apart.** Phones keep changing their Bluetooth address. The sensor counts them and reports when there are more than usual. If some are usually nearby, one extra phone may be missed, and it can't say which signal is the new one. Enrolling your own and your workers' phones helps, because those are then left out of the count.
 
 ## Recognize your workers
 
-A worker's phone changes its address, so it can't be enrolled. Give each worker a small Bluetooth tag with a fixed address, such as a beacon key fob, instead. Trackers like AirTags change their address and won't work.
+Enroll only people who know and agree. There are two ways.
+
+**Their phone.** Pairing once gives the netbook a key that recognizes that phone even when its address changes. It should work for most iPhones. Some Android phones don't list the netbook, or broadcast too rarely to be useful.
+
+1. In the Nearby tab, under **Add a worker's phone**, enter the name and confirm they agree.
+2. On the phone, open Bluetooth settings and tap **Secure-Home**. On some Samsung phones, first turn on "Show unsupported Bluetooth LE devices" in Developer options.
+3. Check that the codes match on both screens.
+4. When it says the phone is enrolled, they can remove Secure-Home from the phone's Bluetooth list. The key keeps working.
+
+The sensor stops listening while you pair, for up to 3 minutes. This needs the netbook's own Bluetooth, or a USB adapter, to be version 4.0 or newer.
+
+**A tag.** Use a small Bluetooth tag with a fixed address, such as a beacon key fob. Trackers like AirTags change their address and won't work.
 
 1. Hold the tag beside the netbook.
 2. In the Nearby tab, find the device marked **Near** at the top of the list. Check it against the address on the tag if one is printed there.
-3. Press **Name this device**, enter the name, and confirm the person knows and agrees.
+3. Press **Name this device**, enter the name, and confirm the person agrees.
 
-While a worker's tag is in range, up to two extra phones or watches there are treated as theirs. A stranger's phone could hide behind that allowance. Set `private_per_worker` to 0 to turn it off.
+While a tag is in range, up to two extra phones or watches there are treated as that worker's. With an enrolled phone it is one. A stranger's phone could hide behind that allowance. Set `private_per_worker` to 0 to turn it off.
+
+**To remove someone,** press **Remove** beside their name. That deletes their key or tag, and their entries in the log, except ones saved with an incident.
+
+## Walk test for distance
+
+1. Measure spots at about 10, 30 and 60 ft from a sensor. More spots, farther out, are better.
+2. In the Nearby tab, under **Distance walk test**, choose an enrolled phone or tag to carry, the sensor, and the distance.
+3. Press **Start**. Walk to the spot within 30 seconds and stand still for 45 seconds.
+4. Repeat for each spot, and for each sensor you want to measure.
+
+After three spots, distances show as a range, such as "about 15 to 65 ft". The range is wide on purpose, because phones and pockets differ. Measure again if you move the sensor.
 
 ## Privacy
 
 - It only listens to what devices broadcast. It never connects, pairs or asks for more.
 - The log never holds the address of an unknown device, so it can't show whether the same device came before.
-- Changing addresses are never linked to each other.
+- Changing addresses are never linked to each other, except for phones whose owners agreed and paired.
+- Workers' phone keys are in `/var/lib/secure-home-bluetooth/keys.json`, which only the sensor and the administrator can read. The disk isn't encrypted, so someone who steals the netbook could get them. A key lets its holder recognize that phone nearby. It doesn't give access to the phone.
 - Entries are deleted after 7 days, unless you save one with a reported incident.
 - Place sensors well inside your land. If one hears a public road or a neighbor, give it a stricter `min_rssi`, such as -75.
 

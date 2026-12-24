@@ -9,6 +9,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from .bluetooth_range import Fit, fit
+
 DATABASE = Path("/var/lib/secure-home-bluetooth/bluetooth.db")
 STATE = Path("/run/secure-home-bluetooth/state.json")
 SETTINGS = Path("/etc/secure-home/settings.json")
@@ -63,6 +65,12 @@ CREATE TABLE IF NOT EXISTS learning (
     squares REAL NOT NULL,
     PRIMARY KEY (zone, address)
 );
+CREATE TABLE IF NOT EXISTS ranges (
+    zone TEXT NOT NULL,
+    feet REAL NOT NULL,
+    rssi REAL NOT NULL,
+    PRIMARY KEY (zone, feet)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -101,6 +109,15 @@ def set_meta(database, key: str, value) -> None:
     database.execute(
         "INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, json.dumps(value))
     )
+
+
+def fits(database) -> dict[str, Fit]:
+    """How signal strength maps to distance, for each sensor that was walked."""
+    points: dict[str, list] = {}
+    for row in database.execute("SELECT * FROM ranges"):
+        points.setdefault(row["zone"], []).append((row["feet"], row["rssi"]))
+    fitted = {zone: fit(measured) for zone, measured in points.items()}
+    return {zone: result for zone, result in fitted.items() if result}
 
 
 def purge(database, now: float, keep_days: float) -> None:

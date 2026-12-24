@@ -9,8 +9,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Install what pairing needs
+        run: sudo apt-get update && sudo apt-get install -y python3-dbus-next dbus
       - name: Test the sensor service
-        run: python3 -m unittest discover -s tests -p "test_bluetooth*.py" -v
+        run: /usr/bin/python3 -m unittest discover -s tests -p "test_bluetooth*.py" -v
         working-directory: usb-os
   firmware:
     runs-on: ubuntu-24.04

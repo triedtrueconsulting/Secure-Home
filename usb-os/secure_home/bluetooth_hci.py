@@ -15,6 +15,7 @@ BTPROTO_HCI = 1
 SOL_HCI = 0
 HCI_FILTER = 2
 HCIDEVUP = 0x400448C9
+HCIDEVDOWN = 0x400448CA
 HCIGETDEVINFO = 0x800448D3
 ERFKILL = 132
 
@@ -104,6 +105,15 @@ def open_adapter(index: int = 0) -> socket.socket:
     return sock
 
 
+def close_adapter(sock: socket.socket, index: int = 0) -> None:
+    """Turn the adapter off, which saves power and lets pairing set it up."""
+    try:
+        fcntl.ioctl(sock.fileno(), HCIDEVDOWN, index)
+    except OSError:
+        pass  # it was unplugged
+    sock.close()
+
+
 class Listener:
     def __init__(self, sock, duty: float = 0.5):
         self.sock = sock
@@ -128,14 +138,6 @@ class Listener:
             if packet:
                 self._collect(heard, [packet])
         return list(heard.values())
-
-    @staticmethod
-    def stop_scan(sock) -> None:
-        """Leave the radio idle. Safe to call whatever state it is in."""
-        try:
-            sock.send(struct.pack("<BHBBB", COMMAND, SET_SCAN_ENABLE, 2, 0, 0))
-        except OSError:
-            pass
 
     @staticmethod
     def _collect(heard: dict[str, Report], packets: list[bytes]) -> None:

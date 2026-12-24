@@ -9,11 +9,14 @@ passed through are not recorded.
 """
 
 import secrets
+import statistics
 from dataclasses import dataclass, field
 
 from . import alerts, silent
 from .bluetooth_hci import Report
-from .bluetooth_store import get_meta, set_meta
+from .bluetooth_phones import PREFIX, Recognizer
+from .bluetooth_range import distance, feet_text
+from .bluetooth_store import fits, get_meta, set_meta
 
 CONFIRM_FIXED = 2  # windows before an unknown fixed device is reported
 CONFIRM_PRIVATE = 3  # windows in a row with extra private devices
@@ -23,17 +26,7 @@ SAVE_SECONDS = 300
 DAY = 86400
 MAX_DEVICES = 500
 STEADY_DB = 8
-NEAR_DBM = -65
-MEDIUM_DBM = -78
-
-
-def distance(rssi: int | None) -> str | None:
-    """A rough band. Pockets, walls, bodies and phone models all shift it."""
-    if rssi is None:
-        return None
-    if rssi >= NEAR_DBM:
-        return "near"
-    return "medium" if rssi >= MEDIUM_DBM else "far"
+WALK_MINIMUM = 4  # windows that must hear the device in a walk test
 
 
 @dataclass
@@ -90,6 +83,8 @@ class Tracker:
         self.last_window = now
         self.last_save = now
         self.version = None
+        self.phones = Recognizer()
+        self.walk_signals: list[int] = []
         # A power cut leaves entries open, with no way to know when they ended.
         database.execute("UPDATE events SET ended = started WHERE ended IS NULL")
         self._load_learning()
@@ -114,7 +109,7 @@ class Tracker:
     def _load_devices(self, now: float) -> None:
         # data_version changes only when another connection has written.
         version = self.database.execute("PRAGMA data_version").fetchone()[0]
-        if version == self.version:
+        if not self.phones.refresh() and version == self.version:
             return
         self.version = version
         if get_meta(self.database, "learn_round", 0) != self.learn_round:
@@ -124,6 +119,10 @@ class Tracker:
     def _read_devices(self, now: float) -> None:
         rows = self.database.execute("SELECT * FROM devices")
         self.devices = {row["address"]: dict(row) for row in rows}
+        for phone, name in self.phones.names.items():
+            self.devices[phone] = {"kind": "worker", "name": name}
+        self.fits = fits(self.database)
+        self.walk = get_meta(self.database, "walk", None)
         for address, device in self.devices.items():
             if device["kind"] == "equipment" and address not in self.equipment:
                 self.equipment[address] = Equipment(last=now, average=device["rssi"])
@@ -142,7 +141,9 @@ class Tracker:
         elapsed = min(now - self.last_window, 60)
         self.last_window = now
         self._load_devices(now)
+        heard = self.phones.label(heard)
         self._watch_zones(heard, now, wall)
+        self._watch_walk(heard, wall)
         self._watch_equipment(heard, now, wall)
 
         # Each device counts once, in the zone that heard it best.
@@ -233,12 +234,12 @@ class Tracker:
     def _watch_private(self, name, signals, elapsed, now, wall) -> None:
         zone = self.zones[name]
         zone.count = len(signals)
-        workers = sum(
-            presence.zone == name and self._kind(address) == "worker"
-            for address, presence in self.present.items()
-        )
         allowed = self.usual_private(name)
-        allowed += workers * self.settings["private_per_worker"]
+        for address, presence in self.present.items():
+            if presence.zone == name and self._kind(address) == "worker":
+                spare = self.settings["private_per_worker"]
+                # An enrolled phone is already told apart from the others.
+                allowed += max(0, spare - address.startswith(PREFIX))
         self._count_private(name, zone.count, elapsed)
         more = zone.count - allowed
         if self.learning or more <= 0:
@@ -323,6 +324,28 @@ class Tracker:
                 item.shifted = now
             elif now - item.shifted >= MOVED_SECONDS and not item.moved:
                 item.moved = self._open("moved", wall, rssi, zone, name)
+
+    def _watch_walk(self, heard, wall: float) -> None:
+        """Measure one enrolled device at a known distance from one sensor."""
+        walk = self.walk
+        if not walk or wall < walk["start"]:
+            return
+        if wall < walk["end"]:
+            for report in heard.get(walk["zone"], []):
+                if report.address == walk["address"]:
+                    self.walk_signals.append(report.rssi)
+            return
+        signals, self.walk_signals, self.walk = self.walk_signals, [], None
+        worked = len(signals) >= WALK_MINIMUM
+        if worked:
+            self.database.execute(
+                "INSERT OR REPLACE INTO ranges VALUES (?, ?, ?)",
+                (walk["zone"], walk["feet"], statistics.median(signals)),
+            )
+            self.fits = fits(self.database)
+        result = {"zone": walk["zone"], "feet": walk["feet"], "worked": worked}
+        set_meta(self.database, "walk_result", result)
+        set_meta(self.database, "walk", None)
 
     # Learning what stays put
 
@@ -413,7 +436,8 @@ class Tracker:
             title, text = f"Sensor offline: {zone}", "It may have lost power or Wi-Fi."
         else:
             title = f"Unknown Bluetooth device: {zone}"
-            band = distance(peak)
+            fitted = self.fits.get(zone)
+            band = feet_text(peak, fitted) or distance(peak)
             text = f"Rough distance: {band}. " if band else ""
             text += "Check the cameras. Do not confront anyone."
         alerts.wake()
@@ -454,7 +478,8 @@ class Tracker:
                     "address": address,
                     "name": device["name"] if device else None,
                     "rssi": presence.rssi,
-                    "distance": distance(presence.rssi),
+                    "distance": distance(presence.rssi, self.fits.get(presence.zone)),
+                    "feet": feet_text(presence.rssi, self.fits.get(presence.zone)),
                     "zone": presence.zone,
                     "seconds": round(now - presence.since),
                 }

@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 from . import bluetooth_store as store
-from .bluetooth_hci import AdapterError, Listener, open_adapter
+from .bluetooth_hci import AdapterError, Listener, close_adapter, open_adapter
 from .bluetooth_remote import RemoteSensors
 from .bluetooth_tracker import Tracker
 
@@ -104,8 +104,7 @@ class Radio:
 
     def close(self) -> None:
         if self.sock:
-            Listener.stop_scan(self.sock)
-            self.sock.close()
+            close_adapter(self.sock, self.settings["adapter"])
         self.sock = self.listener = None
 
 
