@@ -94,6 +94,8 @@ def frigate_state(mode: str) -> str:
         pass
     if mode == "screen":
         return "not reachable"
+    if shutil.which("docker") is None:
+        return "downloading"
     images = subprocess.run(
         ["docker", "image", "ls", "-q", "ghcr.io/blakeblackshear/frigate"],
         capture_output=True,

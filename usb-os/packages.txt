@@ -15,6 +15,8 @@ zstd
 cloud-guest-utils
 fdisk
 e2fsprogs
+dosfstools
+efibootmgr
 intel-microcode
 wireless-regdb
 bluez
@@ -56,11 +58,8 @@ gstreamer1.0-plugins-bad
 libgl1-mesa-dri
 va-driver-all
 fonts-dejavu-core
-fonts-inter
 alsa-utils
 # Cameras
-docker.io
-docker-compose-v2
 ffmpeg
 python3
 python3-venv

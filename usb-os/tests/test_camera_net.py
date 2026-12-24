@@ -52,6 +52,13 @@ class CameraNetTest(unittest.TestCase):
                 camera_net.reserve("10.42.0.60")
             self.assertEqual(reserved.read_text(), "aa:bb:cc:dd:ee:01,10.42.0.60\n")
 
+    def test_other_computers_stay_out_of_reach_with_internet_on(self):
+        with mock.patch.object(camera_net, "load", return_value={"interface": "wl0"}):
+            rules = camera_net.firewall(True)
+        private = rules.index("192.168.0.0/16")
+        self.assertIn("reject", rules[private : rules.index("\n", private)])
+        self.assertLess(private, rules.index("iifname @cameras accept"))
+
     def test_suggested_password_is_accepted(self):
         with (
             mock.patch.object(camera_net, "find_wifi_card", return_value=("wlan0", "")),

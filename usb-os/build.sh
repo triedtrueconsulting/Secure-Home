@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Secure-Home USB image. Run as root on Ubuntu or Debian:
+# Build the Secure-Home installer (.iso) and USB image (.img). Run as root on Ubuntu or Debian:
 #   sudo ./build.sh [output-folder]
 # It only writes to the output folder. It never touches a disk or USB stick.
 set -euo pipefail
@@ -15,12 +15,13 @@ bridge=${TAPO_BRIDGE_DIR:-$here/../tapo-bridge}
 out=$(realpath -m "${1:-$here/build}")
 root=$out/root
 image=$out/secure-home.img
+iso=$out/secure-home.iso
 
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 [ -d "$bridge/tapo_bridge" ] || { echo "tapo-bridge not found at $bridge" >&2; exit 1; }
-for tool in debootstrap mke2fs mkfs.vfat mcopy sfdisk xz; do
+for tool in debootstrap mke2fs mkfs.vfat mcopy sfdisk mksquashfs xorriso xz; do
   command -v "$tool" >/dev/null || {
-    echo "Missing $tool. Install: debootstrap e2fsprogs dosfstools mtools fdisk xz-utils" >&2
+    echo "Missing $tool. Install: debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils" >&2
     exit 1
   }
 done
@@ -88,6 +89,12 @@ add_secure_home() {
     -r /var/tmp/requirements.txt
   rm "$root/var/tmp/requirements.txt" "$root/var/tmp/pip-ca.pem"
 
+  # Leaves out the same files if the packages were unpacked with an older list.
+  sed -n 's/^path-exclude=//p' "$root/etc/dpkg/dpkg.cfg.d/secure-home" |
+    grep -E '^/usr/(lib/(firmware|modules)|share/(icons|sounds)|libexec)/' |
+    while read -r pattern; do find "$root/usr" -path "$root$pattern" ! -type d -delete; done
+  in_root sh -c 'for version in /usr/lib/modules/*; do depmod "$(basename "$version")"; done'
+
   in_root sh -ec '
     id kiosk >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups video,audio,input,render kiosk
     id secure-home >/dev/null 2>&1 || useradd --system --home-dir /srv/secure-home --shell /usr/sbin/nologin secure-home
@@ -97,11 +104,12 @@ add_secure_home() {
     install -d -m 755 -o secure-home -g secure-home /srv/secure-home /srv/secure-home/clips
     install -d -m 755 /var/lib/secure-home /etc/secure-home
     rm -f /etc/nginx/sites-enabled/default
-    systemctl disable nginx.service docker.service docker.socket NetworkManager-wait-online.service
+    systemctl disable nginx.service NetworkManager-wait-online.service
     # The Bluetooth sensor talks to the adapter itself.
     systemctl disable bluetooth.service
     systemctl enable NetworkManager systemd-resolved chrony avahi-daemon nftables
-    cd /etc/systemd/system && systemctl enable secure-home-*.service
+    cd /etc/systemd/system
+    systemctl enable $(ls secure-home-*.service | grep -v installer)
     update-initramfs -u -k all
   '
   cat >"$root/etc/fstab" <<EOF
@@ -155,7 +163,7 @@ EOF
   cp "$boot/debs/usr/lib/shim/mmx64.efi" "$efi/BOOT/mmx64.efi"
   cp "$grub/x86_64-efi-signed/grubx64.efi.signed" "$efi/BOOT/grubx64.efi"
 
-  local modules="part_msdos fat ext2 search search_label normal configfile linux all_video gfxterm echo test sleep reboot halt"
+  local modules="part_msdos part_gpt fat iso9660 ext2 search search_label normal configfile linux all_video gfxterm echo test sleep reboot halt"
   local mkimage=$boot/debs/usr/bin/grub-mkimage
   # 32-bit UEFI, which many small Atom netbooks have despite a 64-bit processor.
   # Linux can crash when it calls such firmware later on, and nothing here needs that.
@@ -175,6 +183,70 @@ EOF
   # Same change grub-install makes for hard disks: some BIOSes report the wrong drive.
   printf '\x90\x90' | dd of="$boot/boot.img" bs=1 seek=$((0x66)) conv=notrunc status=none
   [ "$(stat -c %s "$boot/core.img")" -lt $((2047 * 512)) ]
+  # The installer puts these on the computer's drive.
+  mkdir -p "$root/usr/lib/secure-home/boot"
+  cp -r "$boot/boot.img" "$boot/core.img" "$boot/esp/EFI" "$root/usr/lib/secure-home/boot/"
+
+  # The same for the installer .iso, which is found by a file on it.
+  local cd=$boot/iso
+  mkdir -p "$cd/boot/grub" "$cd/secure-home"
+  cp -r "$boot/esp/EFI" "$cd/"
+  cat >"$cd/EFI/ubuntu/grub.cfg" <<'EOF'
+search --no-floppy --file /secure-home/system.squashfs --set=root
+set prefix=($root)/boot/grub
+configfile $prefix/grub.cfg
+EOF
+  {
+    echo 'set firmware_options="efi=noruntime"'
+    echo 'export firmware_options'
+    cat "$cd/EFI/ubuntu/grub.cfg"
+  } >"$boot/ia32-iso.cfg"
+  # shellcheck disable=SC2086
+  "$mkimage" -d "$grub/i386-efi" -O i386-efi -p /EFI/ubuntu -c "$boot/ia32-iso.cfg" \
+    -o "$cd/EFI/BOOT/BOOTIA32.EFI" $modules
+  # shellcheck disable=SC2086
+  "$mkimage" -d "$grub/i386-pc" -O i386-pc-eltorito -p /boot/grub -c "$cd/EFI/ubuntu/grub.cfg" \
+    -o "$cd/boot/grub/bios.img" $modules biosdisk
+  cat >"$cd/boot/grub/grub.cfg" <<'EOF'
+set timeout=5
+set default=0
+insmod all_video
+set options="boot=secure-home systemd.unit=secure-home-installer.target $firmware_options"
+
+menuentry "Install Secure-Home on this computer" {
+  echo "Starting the installer. This can take a minute."
+  linux /secure-home/vmlinuz $options quiet loglevel=3 vt.global_cursor_default=0
+  initrd /secure-home/initrd.img
+}
+menuentry "Install Secure-Home, simple graphics (if the screen stays black)" {
+  echo "Starting the installer. This can take a minute."
+  linux /secure-home/vmlinuz $options nomodeset
+  initrd /secure-home/initrd.img
+}
+EOF
+}
+
+make_iso() {
+  unmount_all
+  local cd=$out/boot/iso version
+  version=$(basename "$(readlink "$root/boot/vmlinuz")" | sed 's/^vmlinuz-//')
+  echo "$version" >"$cd/secure-home/kernel-version"
+  cp "$root/boot/vmlinuz-$version" "$cd/secure-home/vmlinuz"
+  cp "$root/boot/initrd.img-$version" "$cd/secure-home/initrd.img"
+  rm -f "$cd/secure-home/system.squashfs" "$iso" "$out/iso-efi.part"
+  # The kernel is on the .iso already. The installer copies it from there.
+  mksquashfs "$root" "$cd/secure-home/system.squashfs" -quiet -no-progress -comp xz -Xbcj x86 -b 1M \
+    -wildcards -e "boot/vmlinuz-*" "boot/initrd.img-*"
+  truncate -s 12M "$out/iso-efi.part"
+  mkfs.vfat -n SH-INSTALL "$out/iso-efi.part" >/dev/null
+  mcopy -s -i "$out/iso-efi.part" "$cd/EFI" ::
+  xorriso -as mkisofs -quiet -V SECURE_HOME -J -joliet-long -r -o "$iso" \
+    --grub2-mbr "$out/boot/debs/usr/lib/grub/i386-pc/boot_hybrid.img" -partition_offset 16 \
+    --mbr-force-bootable -append_partition 2 0xef "$out/iso-efi.part" -appended_part_as_gpt \
+    -c boot/boot.cat -b boot/grub/bios.img -no-emul-boot -boot-load-size 4 -boot-info-table \
+    --grub2-boot-info -eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot "$cd"
+  rm "$out/iso-efi.part"
+  (cd "$out" && sha256sum secure-home.iso >secure-home.iso.sha256)
 }
 
 make_image() {
@@ -220,4 +292,5 @@ fi
 [ "${2:-}" != packages-only ] || exit 0
 add_secure_home
 make_boot_files
-make_image
+make_iso
+[ -n "${ISO_ONLY:-}" ] || make_image

@@ -1,6 +1,12 @@
 #!/bin/sh
 # Start Frigate in Docker, downloading it the first time.
 set -eu
+# Only Full mode needs Docker, so it is not part of the download.
+if ! command -v docker >/dev/null; then
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends docker.io docker-compose-v2
+  systemctl disable docker.service docker.socket
+fi
 systemctl start docker.service
 cd /opt/secure-home
 PYTHONPATH=/usr/lib/secure-home python3 -c 'from secure_home.cameras import ensure_frigate_config as f; f()'

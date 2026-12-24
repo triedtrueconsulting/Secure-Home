@@ -1,0 +1,16 @@
+# Started only by secure-home-installer.target, which only the .iso asks for.
+[Unit]
+Description=Install Secure-Home on this computer's drive
+ConditionKernelCommandLine=boot=secure-home
+After=basic.target systemd-udev-settle.service systemd-vconsole-setup.service
+Wants=systemd-udev-settle.service
+
+[Service]
+ExecStart=/usr/local/sbin/secure-home-install
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Environment=TERM=linux
