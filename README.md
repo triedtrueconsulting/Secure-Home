@@ -10,7 +10,9 @@ git merge <version>
 
 Build the image with `make local`. This produces `frigate:latest` for the machine you build on.
 
-Frigate's code is under the [MIT License](LICENSE), but its name and logo are not. Before sharing a modified version with anyone else, remove the logo and rename the app, as described in [TRADEMARK.md](TRADEMARK.md).
+Frigate's code is under the [MIT License](LICENSE), but its name and logo are not, as described in [TRADEMARK.md](TRADEMARK.md). The app here uses Secure-Home's own logo and name. It is not made or endorsed by Frigate, Inc. The names in `docs/`, in the settings file and in the code are unchanged, so that Frigate's documentation still applies and its releases still merge. The `docs/` folder still holds Frigate's logo, so leave it out of anything you share.
+
+The name is swapped while translations load, in `web/src/utils/productName.ts`. The translation files stay as Frigate wrote them.
 
 The original Frigate README follows.
 
