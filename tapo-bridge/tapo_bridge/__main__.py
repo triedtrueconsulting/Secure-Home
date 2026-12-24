@@ -5,6 +5,7 @@ import os
 import signal
 import sys
 import threading
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
@@ -15,10 +16,12 @@ from .collector import Collector
 from .config import Config, ConfigError, load_config
 from .discovery import ask_twice
 from .live import LiveView
+from .motion import MotionBoard, motion_handler
 from .player import Player
 from .server import BridgeServer
 from .settings import Caretaker
 from .shared import SharedCamera
+from .traffic import WifiTraffic
 from .watcher import Watcher
 
 logger = logging.getLogger(__name__)
@@ -26,15 +29,84 @@ logger = logging.getLogger(__name__)
 PORT = 8710
 
 
-def make_watcher(name: str, host: str, config: Config) -> Watcher | None:
-    if not config.watch_seconds:
-        return None
+@dataclass(frozen=True)
+class CameraParts:
+    caretaker: Caretaker
+    live_view: LiveView
+    collector: Collector
 
-    def on_motion() -> None:
+
+def set_up_camera(
+    name: str,
+    config: Config,
+    password: str,
+    store: ClipStore,
+    board: MotionBoard,
+    traffic: WifiTraffic,
+    stopping: threading.Event,
+) -> CameraParts:
+    host = config.cameras[name]
+    caretaker = Caretaker(name, config.settings[name])
+    # One login per camera: the collector and live video take turns on it.
+    camera = SharedCamera(partial(TapoCamera, host, password), caretaker)
+    live_view = LiveView(
+        camera,
+        config.min_battery,
+        store,
+        config.record_seconds,
+        config.max_bytes_per_camera,
+        camera.check_after_recording,
+    )
+
+    def battery_seen(level: int) -> None:
+        camera.battery = level
+
+    watcher = None
+    if config.watch_seconds:
+        alert = None
         if config.frigate_url:
-            send_motion_alert(config.frigate_url, name)
+            alert = partial(send_motion_alert, config.frigate_url, name)
+        watcher = Watcher(
+            name,
+            partial(ask_twice, host),
+            motion_handler(name, live_view.record, board, alert),
+            partial(traffic.packets, host),
+            battery_seen,
+        )
+    collector = Collector(
+        name=name,
+        connect=camera.fresh,
+        store=store,
+        poll_minutes=config.poll_minutes,
+        max_poll_minutes=config.max_poll_minutes,
+        min_battery=config.min_battery,
+        retain_days=config.retain_days,
+        stopping=stopping,
+        watcher=watcher,
+        watch_seconds=config.watch_seconds,
+        last_viewed=camera.last_viewed,
+        max_bytes=config.max_bytes_per_camera,
+        has_card=camera.has_card,
+    )
+    return CameraParts(caretaker, live_view, collector)
 
-    return Watcher(name, partial(ask_twice, host), on_motion)
+
+def make_server(
+    address: tuple[str, int],
+    players: dict[str, Player],
+    stores: dict[str, ClipStore],
+    parts: dict[str, CameraParts],
+    board: MotionBoard,
+) -> BridgeServer:
+    return BridgeServer(
+        address,
+        players,
+        {name: one.collector for name, one in parts.items()},
+        stores,
+        {name: one.caretaker for name, one in parts.items()},
+        {name: one.live_view for name, one in parts.items()},
+        board,
+    )
 
 
 def main() -> None:
@@ -53,10 +125,14 @@ def main() -> None:
 
     stopping = threading.Event()
     turns = threading.Semaphore(config.clips_at_once)
-    stores, players, collectors = {}, {}, {}
-    caretakers, live_views = {}, {}
-    for name, host in config.cameras.items():
+    board = MotionBoard()
+    traffic = WifiTraffic()
+    stores, players, parts = {}, {}, {}
+    for name in config.cameras:
         stores[name] = ClipStore(Path(sys.argv[2]) / name)
+        parts[name] = set_up_camera(
+            name, config, password, stores[name], board, traffic, stopping
+        )
         players[name] = Player(
             name,
             stores[name],
@@ -65,32 +141,13 @@ def main() -> None:
             config.fps,
             stopping,
             turns,
-        )
-        caretakers[name] = Caretaker(name, config.settings[name])
-        # One login per camera: the collector and live view take turns on it.
-        camera = SharedCamera(partial(TapoCamera, host, password), caretakers[name])
-        live_views[name] = LiveView(camera, config.min_battery)
-        collectors[name] = Collector(
-            name,
-            camera.fresh,
-            stores[name],
-            config.poll_minutes,
-            config.max_poll_minutes,
-            config.min_battery,
-            config.retain_days,
-            stopping,
-            make_watcher(name, host, config),
-            config.watch_seconds,
-            camera.viewed_within,
-            config.max_bytes_per_camera,
+            parts[name].live_view,
         )
 
-    server = BridgeServer(
-        ("", PORT), players, collectors, stores, caretakers, live_views
-    )
+    server = make_server(("", PORT), players, stores, parts, board)
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signal_number, lambda *_: stopping.set())
-    for thread in (*players.values(), *collectors.values()):
+    for thread in (*players.values(), *(one.collector for one in parts.values())):
         thread.start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     logger.info("Serving %s on port %s", ", ".join(players), PORT)

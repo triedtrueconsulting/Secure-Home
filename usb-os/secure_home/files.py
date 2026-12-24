@@ -34,6 +34,8 @@ DEFAULT_SETTINGS = {
     "mode": "lite",
     "server": "",
     "night": {"from": "20:00", "to": "06:00"},
+    # Show a Tapo camera live by itself when it notices movement at night
+    "motion_live": True,
     "wifi": {
         "enabled": True,
         # Where the adapter is, so an alert says which area to check
@@ -45,7 +47,7 @@ DEFAULT_SETTINGS = {
         "min_signal": -75,
         "keep_days": 14,
         # Only for a camera network made by a separate router or access point:
-        # its name, and the addresses of the farm's own transmitters.
+        # its name, and the addresses of your own transmitters.
         "network": "",
         "access_points": [],
     },

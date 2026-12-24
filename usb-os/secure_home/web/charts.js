@@ -27,7 +27,8 @@ function isNight(hour, night) {
 /** A panel whose line of text changes to the numbers under the pointer. */
 export function panel(title, summary, ...children) {
   const line = make("p", { className: "readout", textContent: summary });
-  const box = make("section", { className: "panel" }, make("h2", { textContent: title }), line, ...children);
+  const box = make("section", { className: "panel" },
+    make("div", { className: "title" }, make("h2", { textContent: title }), line), ...children);
   box.addEventListener("pointerover", (event) => {
     line.textContent = event.target.closest("[data-say]")?.dataset.say ?? summary;
   });
@@ -41,7 +42,7 @@ export function say(node, text) {
 }
 
 /** One lane for each sensor on a shared clock, so that things noticed together line up. */
-export function dayChart({ history, night }, now) {
+export function dayChart({ history, night }, now, alertStart) {
   const end = new Date(now * 1000);
   end.setMinutes(0, 0, 0);
   const first = end.getTime() / 1000 - 23 * HOUR;
@@ -54,6 +55,7 @@ export function dayChart({ history, night }, now) {
     }
     return { name, counts, total: counts.reduce((sum, count) => sum + count, 0) };
   });
+  const alertHour = alertStart ? Math.floor((alertStart - first) / HOUR) : -1;
   const highest = Math.max(1, ...lanes.flatMap(({ counts }) => counts));
   const together = hours.map((_, index) => lanes.reduce((sum, { counts }) => sum + counts[index], 0));
   const total = together.reduce((sum, count) => sum + count, 0);
@@ -65,7 +67,7 @@ export function dayChart({ history, night }, now) {
     make("span", { className: "lane-name" }, make("b", { textContent: laneTotal }), name),
     make("div", { className: "lane", role: "img", ariaLabel: `${name}: ${plural(laneTotal, "unknown sighting")} in 24 hours` },
       ...counts.map((count, index) => {
-        const bar = make("i");
+        const bar = make("i", { className: index === alertHour ? "alerting" : "" });
         bar.style.height = `${(100 * count) / highest}%`;
         const slot = make("span", { className: isNight(hours[index], night) ? "night" : "" }, count ? bar : null);
         return say(slot, `${name}, ${between(hours[index])}: ${count || "none"}`);
@@ -152,16 +154,19 @@ export function nearbyChart({ nearby, bluetooth }) {
 const WIFI = { listening: [true, "Listening"], off: [null, "Turned off"], starting: [null, "Starting"] };
 const BLUETOOTH = { watching: [true, "Listening"], stopped: [false, "Not running"] };
 
-/** Whether everything that guards the farm is working. good is null when it is neither. */
+/** Whether a camera is working. good is null when that is not known. */
+function checkCamera(camera, status, overview) {
+  const { battery = null, failures = 0, warnings = [] } = overview.cameras[camera.name] ?? {};
+  const low = battery !== null && battery <= LOW_BATTERY;
+  const seen = camera.current ? "Sending" : camera.time ? `Picture ${ago(camera.time, status.time)}` : "No picture yet";
+  const text = warnings[0] ?? (failures >= FAILED_CHECKS ? "Not answering" : low ? "Charge it soon" : seen);
+  const good = warnings.length || low || failures >= FAILED_CHECKS ? false : camera.current || camera.time ? true : null;
+  return { name: capital(readable(camera.name)), good, text, level: battery, unit: "battery" };
+}
+
+/** Whether every camera and sensor is working. good is null when it is neither. */
 function checks(status, overview, cameras) {
-  const rows = cameras.map((camera) => {
-    const { battery = null, failures = 0, warnings = [] } = overview.cameras[camera.name] ?? {};
-    const low = battery !== null && battery <= LOW_BATTERY;
-    const seen = camera.current ? "Sending" : camera.time ? `Picture ${ago(camera.time, status.time)}` : "No picture yet";
-    const text = warnings[0] ?? (failures >= FAILED_CHECKS ? "Not answering" : low ? "Charge it soon" : seen);
-    const good = warnings.length || low || failures >= FAILED_CHECKS ? false : camera.current || camera.time ? true : null;
-    return { name: capital(readable(camera.name)), good, text, level: battery, unit: "battery" };
-  });
+  const rows = cameras.map((camera) => checkCamera(camera, status, overview));
   if (status.mode !== "lite") {
     rows.push({ name: "Frigate", good: status.frigate === "running" ? true : null, text: capital(status.frigate) });
   }
@@ -198,10 +203,8 @@ function mark(good) {
   return svg;
 }
 
-export function systemsCheck(status, overview, cameras) {
-  const rows = checks(status, overview, cameras);
-  const bad = rows.filter(({ good }) => good === false).length;
-  const list = make("ul", { className: "checks" }, ...rows.map(({ name, good, text, level = null, unit }) => {
+function checkList(rows) {
+  return make("ul", { className: "checks" }, ...rows.map(({ name, good, text, level = null, unit }) => {
     const meter = make("span", { className: "meter" });
     if (level !== null) {
       const fill = make("i");
@@ -210,6 +213,16 @@ export function systemsCheck(status, overview, cameras) {
     }
     return make("li", {}, mark(good), make("b", { textContent: name }), make("span", { textContent: text }), meter);
   }));
+}
+
+export const cameraCheck = (camera, status, overview) => {
+  const { good, text, level, unit } = checkCamera(camera, status, overview);
+  return checkList([{ name: MARKS[good][1], good, text, level, unit }]);
+};
+
+export function systemsCheck(status, overview, cameras) {
+  const rows = checks(status, overview, cameras);
+  const bad = rows.filter(({ good }) => good === false).length;
   const summary = bad ? `${plural(bad, "thing needs", "things need")} attention.` : "Nothing needs attention.";
-  return panel("Systems check", summary, list);
+  return panel("Systems check", summary, checkList(rows));
 }

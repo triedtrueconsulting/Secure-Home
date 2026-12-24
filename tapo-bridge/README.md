@@ -2,37 +2,53 @@
 
 Gets video from Tapo battery and solar cameras (such as the C425) into Frigate, so Frigate can look for people, faces, vehicles and plates in it.
 
-These cameras have no RTSP feed. They sleep, wake on motion, and save a clip to their microSD card. The bridge collects those clips over your own network and plays them to Frigate as if they came from an ordinary camera.
+These cameras have no RTSP feed. They sleep, and wake up on motion. When one wakes up, the bridge opens its live video over your own network, records it, and shows it to Frigate at the same time, as if it came from an ordinary camera. A microSD card in the camera is optional.
 
 **Status: not yet tried on a real camera.** It has been tested with sample video only. Start with one camera.
 
 ## What to expect
 
-- **It is not live.** The clip reaches Frigate minutes after the event. See [Motion alerts](#motion-alerts) for a faster warning.
+- **The first seconds are missing without a card.** Expect about 3 to 6 seconds: noticing takes up to about 3, then the camera has to wake up and sign in. This is an estimate until it has been tried on a real camera.
+- **Frigate is a few seconds behind.** If several cameras notice something at once, Frigate sees the first one as it happens and the others afterwards, one at a time. All are recorded at the same time.
 - **Frigate shows the time of playback.** The real time is printed in the bottom right of the picture, and listed in `playback.jsonl`. There, `clock_error` is how many seconds were added to the camera's own time.
-- **Only motion the camera noticed is available.** If the camera did not record it, Frigate cannot see it.
+- **Only motion the camera noticed is available.** If the camera did not wake up, Frigate cannot see it.
 - **Plates are readable only up close.** The lens is very wide. Expect about 15 feet or less, and test at night. This is an estimate from the lens angle, not a measurement.
 - **Logging in to the camera uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge logs in as rarely as it can, as described below.
 
-## How it decides when to check
+## How it notices motion
 
-A sleeping camera answers one kind of network message without waking up. The bridge sends it every 10 seconds to see whether the camera is asleep. A camera that wakes by itself has noticed motion.
+A sleeping camera answers one kind of network message without waking up. The bridge uses it to see whether the camera is asleep. A camera that wakes by itself has noticed motion.
 
-- **After motion:** the bridge waits for the camera to go back to sleep, then collects the clip about 75 seconds later. It leaves at least 10 minutes between checks.
-- **When quiet:** it checks once an hour in case it missed something.
-- **If watching doesn't work on your camera:** it falls back to a check every 10 minutes, slowing to every 30 when quiet. Frigate can then see an event up to about 35 minutes late.
+- **When this computer makes the cameras' Wi-Fi network,** the bridge listens for the camera's own traffic every second, which costs the camera nothing. It sends the question only when the camera has sent something, and otherwise every 30 seconds. This needs no setting, but it does not work from inside Docker.
+- **On any other network,** it sends the question every 3 seconds. Set `watch_seconds` higher if the battery drops too fast.
+- **If the camera doesn't answer the question,** a burst of traffic after a quiet minute counts as motion. That only works on this computer's own Wi-Fi. Without that and without a card, the bridge has no way to notice motion.
 
-This was [worked out by the owner of a C460](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1503). Whether a C425 does the same, and how much battery the question itself uses, is not known yet. Watch the battery level for the first week. `watch_seconds: 0` turns it off.
+The question was [worked out by the owner of a C460](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1503). Whether a C425 answers it, and how much battery that uses, is not known yet. Watch the battery level for the first week. `watch_seconds: 0` turns noticing off, and with it recording from live video.
+
+## Recording
+
+- **Length:** 30 seconds. Change it with `record_seconds`, up to 120. If the camera is still awake 20 seconds later, or wakes up again, another recording starts.
+- **Animals:** after three recordings within an hour, further ones last 15 seconds. The camera still records every time it wakes up, so a person who comes after a herd is not missed. Only at 50% battery or less, it also leaves up to a minute between those short recordings.
+- **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. If animals woke the camera without a break for ten hours, that could use roughly a quarter of a charge in a night (an estimate). The solar panel comes on top of that.
+- **Sound** is not recorded.
+
+### With a microSD card
+
+The bridge finds the card by itself, within about an hour of the next recording or 12 hours at most. Restart it to look right away. It then compares the camera's clips with what it recorded, and copies only what is missing: the first seconds, and any gap from lost Wi-Fi. Nothing is saved twice.
+
+It does this about 75 seconds after the camera goes back to sleep, and at most every 10 minutes. When it is quiet, it checks once an hour. If noticing motion doesn't work on your camera, it checks every 10 to 30 minutes instead, and events reach Frigate up to about 35 minutes late.
 
 ## Motion alerts
 
-Set `frigate_url: http://frigate:5000` in `config.yml` and the bridge creates an alert in Frigate within about 10 seconds of the camera waking up. To get it on your phone, turn on [Frigate's notifications](https://docs.frigate.video/configuration/notifications).
+Set `frigate_url: http://frigate:5000` in `config.yml` and the bridge creates an alert in Frigate within about 5 seconds of the camera waking up. To get it on your phone, turn on [Frigate's notifications](https://docs.frigate.video/configuration/notifications).
 
-At that point nobody has looked at the picture. The alert means "something moved", which can be cattle or wind, and it has no useful image. Frigate checks for people and vehicles once the clip arrives. Opening the camera in the Tapo app also wakes it and causes an alert.
+At that point nobody has looked at the picture. The alert means "something moved", which can be cattle or wind, and it has no useful image. Frigate checks for people and vehicles once the video arrives. Opening the camera in the Tapo app also wakes it and causes an alert.
+
+Another program can learn of motion right away from `http://localhost:8710/motion?after=0&wait=50`, which answers as soon as there is something newer than `after`.
 
 ## Camera settings and health
 
-Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked about once an hour, the values can be that old.
+Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked about once an hour, or every 12 hours without a card, the values can be that old.
 
 - **Settings:** add `settings` to a camera in `config.yml` to choose motion, person and vehicle detection, motion sensitivity, night vision, privacy mode and clip length. See `config.example.yml`. Restart the bridge after a change. It writes only what differs, at the next check.
 - **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state and clock error. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.
@@ -41,7 +57,7 @@ Picture resolution can't be changed here, because the camera library has no comm
 
 ## Live view
 
-Live view wakes the camera, so it only runs while you watch. To protect the battery, a view ends after 2 minutes, each camera allows 10 minutes an hour, and it is off below `min_battery`. Clips are not collected while you watch.
+Live view wakes the camera, so it only runs while you watch. To protect the battery, a view ends after 2 minutes, each camera allows 10 minutes an hour, and it is off below `min_battery`. If a recording is running, you join it. Watching is not saved.
 
 1. The bridge has no password, so make it reachable only from the computer it runs on. Add this under `tapo-bridge:` in `docker-compose.yml`, then run `docker compose up -d`:
 
@@ -64,9 +80,9 @@ After that, the bridge doesn't need the app. Keep the app's alerts on until you 
 
 ## Set up
 
-You need Frigate running in Docker, and the camera on the same network with a microSD card in it. Clips saved only to a Tapo hub or the cloud are not supported.
+You need Frigate running in Docker, and the camera on the same network.
 
-1. In the Tapo app, turn on recording to the microSD card. Then turn on **Me > Third-Party Services > Third-Party Compatibility**, which lets other software log in to the camera. TP-Link [warns](https://www.tp-link.com/en/support/faq/4416) that this can lower its security protections, so use a strong, unique password for the Tapo account.
+1. In the Tapo app, turn on motion detection, and recording to the microSD card if there is one. Then turn on **Me > Third-Party Services > Third-Party Compatibility**, which lets other software log in to the camera. TP-Link [warns](https://www.tp-link.com/en/support/faq/4416) that this can lower its security protections, so use a strong, unique password for the Tapo account.
 2. In your router, reserve an IP address for the camera.
 3. In this folder, copy `config.example.yml` to `config.yml` and `.env.example` to `.env`. Fill in the camera address, your Tapo account password and your time zone. Git ignores both copies.
 4. Create the shared network, connect Frigate to it, and start the bridge. Replace `frigate` at the end of the second line if your container has another name.
@@ -111,7 +127,7 @@ You need Frigate running in Docker, and the camera on the same network with a mi
            days: 0 # otherwise it stores hours of gray picture
    ```
 
-6. Walk past the camera, wait for the next check, and look for the clip in Frigate. A plain gray picture between clips is normal.
+6. Walk past the camera, and look for yourself in Frigate a few seconds later. A plain gray picture between clips is normal.
 
 ## Without internet
 
@@ -140,9 +156,9 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 
 ## Notes
 
-- Clips are copied, not moved. The originals stay on the camera's card.
+- Clips are copied, not moved. The originals stay on the camera's card, if it has one.
 - Played clips are deleted after `retain_days`, or sooner when the copies reach `max_gb`. Export anything you need as evidence from Frigate or the camera before then.
-- If Frigate is off, clips wait and play when it returns. Waiting clips are never deleted. If they fill `max_gb`, newer ones stay on the camera's card until there is room.
+- If Frigate is off, clips wait and play when it returns. Waiting clips are never deleted. If they fill `max_gb`, recording stops until there is room, and newer clips stay on the camera's card.
 - Clips from different cameras play one after another, so three cameras that notice the same event don't overload a small computer. The last one reaches Frigate a few minutes later. Motion alerts are not delayed. On a stronger computer, raise `clips_at_once`.
 - Each camera uses about a tenth of a CPU core between clips at full resolution, and more while a clip plays. If you don't need plates, setting `width: 1280` and `height: 720` lowers the work for the bridge and Frigate. Use the same size in Frigate's `detect` settings.
 - The video has no password. Do not publish port 8710 to your network.

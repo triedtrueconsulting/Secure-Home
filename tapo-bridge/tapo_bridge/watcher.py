@@ -11,6 +11,14 @@ logger = logging.getLogger(__name__)
 # deciding that this camera model or network does not support watching.
 MAX_MISSES = 3
 ANSWER_VALID_SECONDS = 300
+# The camera can stay awake this long after we used it.
+FALL_ASLEEP_SECONDS = 20
+# Where the camera's traffic can be heard, a quiet camera is asked only this often.
+QUIET_ASK_SECONDS = 30
+# For a camera that cannot be asked: this many packets between two looks, after
+# this long without, count as waking up. Both are guesses until tried on a camera.
+BURST_PACKETS = 15
+BURST_QUIET_SECONDS = 60
 
 
 class Watcher:
@@ -19,18 +27,29 @@ class Watcher:
         name: str,
         ask: Callable[[], Status | None],
         on_motion: Callable[[], None],
+        packets: Callable[[], int | None] = lambda: None,
+        on_battery: Callable[[int], None] = lambda level: None,
     ) -> None:
         self.camera_name = name
         self._ask = ask
         self._on_motion = on_motion
+        self._count_packets = packets
+        self._on_battery = on_battery
         self._misses = 0
         self._last_answer: float | None = None
         self._seen_asleep = False
+        self._asleep_at: float | None = None
+        self._told_at: float | None = None
         self.in_motion = False
         self.noticed = False
         # When the camera went back to sleep after motion that is not collected yet
         self.motion_ended: float | None = None
         self.battery: int | None = None
+
+        self._packets: int | None = None
+        self._asked_at: float | None = None
+        self._sleeping = False
+        self._burst_at: float | None = None
 
     def works(self, now: float) -> bool:
         """Whether the camera can be relied on to show when it wakes up."""
@@ -41,23 +60,72 @@ class Watcher:
             and now - self._last_answer < ANSWER_VALID_SECONDS
         )
 
-    def look(self, now: float, woken_by_us: bool) -> None:
+    def hears_traffic(self) -> bool:
+        return self._packets is not None
+
+    def look(self, now: float, last_used: float | None = None) -> None:
+        """See whether the camera woke up. last_used is when we last kept it awake."""
+        new_packets = self._new_packets()
+        if (
+            new_packets == 0
+            and self._sleeping
+            and now - self._asked_at < QUIET_ASK_SECONDS
+        ):
+            return
         status = self._ask()
+        self._asked_at = now
+        # Our question and its answer are traffic too.
+        self._new_packets()
         if status is None:
+            self._look_at_traffic(now, last_used, new_packets)
             return
         self._last_answer = now
+        self._sleeping = status.sleeping
         if status.battery is not None:
             self.battery = status.battery
+            self._on_battery(status.battery)
 
         if status.sleeping:
             self._seen_asleep = True
+            self._asleep_at = now
             if self.in_motion:
                 self.in_motion = False
                 self.motion_ended = now
-        elif self.works(now) and not woken_by_us and not self.in_motion:
-            logger.info("%s: camera woke up", self.camera_name)
-            self.in_motion = True
-            self.noticed = True
+        elif self.works(now) and not self._awake_for_us(now, last_used):
+            if not self.in_motion:
+                logger.info("%s: camera woke up", self.camera_name)
+            elif last_used is None or last_used <= self._told_at:
+                return  # still the same motion, already dealt with
+            self._tell(now)
+
+    def _tell(self, now: float) -> None:
+        self._told_at = now
+        self.in_motion = self.noticed = True
+        self._on_motion()
+
+    def _awake_for_us(self, now: float, last_used: float | None) -> bool:
+        if last_used is None or now - last_used >= FALL_ASLEEP_SECONDS:
+            return False
+        # If it slept since then, something else woke it.
+        return self._asleep_at is None or self._asleep_at <= last_used
+
+    def _new_packets(self) -> int | None:
+        before, self._packets = self._packets, self._count_packets()
+        if before is None or self._packets is None:
+            return None
+        # The count starts over when the camera joins the network again.
+        return self._packets - before if self._packets >= before else self._packets
+
+    def _look_at_traffic(
+        self, now: float, last_used: float | None, new_packets: int | None
+    ) -> None:
+        """Fall back on traffic alone, for a camera that never says if it sleeps."""
+        if self._last_answer is not None or (new_packets or 0) < BURST_PACKETS:
+            return
+        quiet = self._burst_at is None or now - self._burst_at > BURST_QUIET_SECONDS
+        self._burst_at = now
+        if quiet and not self._awake_for_us(now, last_used):
+            logger.info("%s: camera started sending", self.camera_name)
             self._on_motion()
 
     def checked(self, started: float, found_clips: bool, settle: float) -> None:

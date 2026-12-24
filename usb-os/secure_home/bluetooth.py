@@ -71,7 +71,7 @@ def link_cameras(database, url: str, now: float) -> None:
 
 
 class Radio:
-    """The netbook's own Bluetooth. Farm sensors keep working if it fails."""
+    """The netbook's own Bluetooth. The small sensors keep working if it fails."""
 
     def __init__(self, settings: dict):
         self.settings = settings

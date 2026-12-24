@@ -1,11 +1,13 @@
 xset s off
 # The dashboard stops its video after 10 minutes without use; then the screen turns off.
 xset +dpms dpms 660 660 660
-xsetroot -solid '#14171a' -cursor_name left_ptr
+xsetroot -solid '#141415' -cursor_name left_ptr
 amixer -q sset Master 80% unmute 2>/dev/null
 touch "$XDG_RUNTIME_DIR/woken"
-while sleep 5; do
-  xprintidle >/run/secure-home/kiosk/idle
+turn=0
+while sleep 1; do
+  # The alert below should be quick. How long nobody used the screen can wait.
+  [ $((turn++ % 5)) = 0 ] && xprintidle >/run/secure-home/kiosk/idle
   if [ /run/secure-home/wake -nt "$XDG_RUNTIME_DIR/woken" ]; then
     touch "$XDG_RUNTIME_DIR/woken"
     xset dpms force on

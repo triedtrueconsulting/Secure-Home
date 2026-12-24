@@ -43,16 +43,17 @@ Full mode downloads Docker and Frigate on its first start, so it needs internet 
 
 ## The screen
 
-It opens on **Watch**: the newest open alert, the last 24 hours and the past 7 nights by hour, what is in range now, and a check of every camera and sensor.
+It opens on **Watch**: the newest open alert, every camera, the last 24 hours and the past 7 nights by hour, what is in range now, and a check of every camera and sensor.
 
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
-- **Cameras** shows every camera side by side, each with the age of its picture. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
+- **Every camera** is shown side by side with the age of its picture. The camera that saw an open alert is outlined in red and shows that moment. The **Cameras** page adds each camera's battery and what it saw. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
+- **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert is text only: away from the property there is no live video without a VPN to this computer.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
 - **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
 
-Orange means unknown, or needs attention. The page answers only to this computer, so phones open Frigate instead.
+Red means unknown, or needs attention. The page answers only to this computer, so phones open Frigate instead.
 
 ## Cameras
 
@@ -62,7 +63,7 @@ In Control screen mode the cameras can still join this computer. The System page
 
 To add a Tapo camera:
 
-1. Put a microSD card in it. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
+1. A microSD card is optional. If you have one, put it in. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
 2. On the System page, choose **Use this address** next to the camera, give it a name, and enter your Tapo account password.
 
 Clips arrive about every 10 minutes, to spare the camera's battery. Keep alerts on in the Tapo app for immediate warnings. Limits are explained in `tapo-bridge/README.md`.
@@ -118,11 +119,11 @@ For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
 
 - **Score.** Fixed rules add points for what happened, where and when. The page lists the rules, and the points behind each score. 35 or more means check the cameras, and 60 or more is high. It rates the situation, never a person's looks or identity.
-- **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where cattle or equipment are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
+- **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where valuables are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
 - **Alerts.** At night, an incident that reaches 35 turns the screen on and sends a phone alert. At 60 it sends an urgent one at any hour. Silent mode stops both.
 - **Late signals.** Tapo clips can arrive many minutes late. They are put back at the time they were recorded, and the score is worked out again.
-- **Known people** lower the score a little, but not at night where cattle are kept.
-- **Movement alone stays low**, because it is mostly cattle and weather.
+- **Known people** lower the score a little, but not at night at a place you marked.
+- **Movement alone stays low**, because it is mostly animals and weather.
 - **Deleted on a schedule.** Incidents go after 7 days, or sooner if the Wi-Fi or Bluetooth log is kept for less. **Keep this incident** copies its clips and pictures, and they stay until you choose to stop keeping them.
 - **For the police.** A kept incident can be copied to a USB stick as one zip file, with a report, a spreadsheet, the clips and pictures, and a checksum for each. It gives the first time and the reason wherever a time was corrected. It leaves out the score, and names of workers unless you include them.
 
@@ -153,7 +154,7 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 ## Upkeep
 
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
-- For repairs, press Ctrl+Alt+F2 and sign in as `farm` with the maintenance password. Ctrl+Alt+F1 goes back.
+- For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
 - Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
 - The stick holds camera and Wi-Fi passwords and is not encrypted.
 - USB sticks wear out from constant recording. A small USB SSD lasts longer.

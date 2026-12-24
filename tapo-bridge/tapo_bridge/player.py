@@ -13,6 +13,8 @@ import time
 from collections.abc import Iterator
 
 from .clips import Clip, ClipStore
+from .live import LiveView
+from .stream import LiveStream
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ class Player(threading.Thread):
         fps: int,
         stopping: threading.Event,
         turns: threading.Semaphore,
+        live: LiveView | None = None,
     ) -> None:
         super().__init__(name=f"play-{name}", daemon=True)
         self.camera_name = name
@@ -50,6 +53,7 @@ class Player(threading.Thread):
         self._stopping = stopping
         # Shared by all cameras, to limit how many play a clip at the same time.
         self._turns = turns
+        self._live = live
         self._viewers: set[queue.Queue[bytes | None]] = set()
         self._viewers_lock = threading.Lock()
         self._frame_size = width * height * 3 // 2
@@ -93,6 +97,8 @@ class Player(threading.Thread):
     def _play_next(self, encoder: subprocess.Popen) -> None:
         for _ in range(GAP_SECONDS * IDLE_FPS):
             self._send(encoder, self._idle_frame, IDLE_FPS)
+            if self._play_recording(encoder):
+                return
         # With nobody watching, keep the clips until Frigate is back.
         if not self._viewers:
             return
@@ -104,8 +110,38 @@ class Player(threading.Thread):
             finally:
                 self._turns.release()
 
-    def _play(self, encoder: subprocess.Popen, clip: Clip) -> float | None:
-        decoder = self._start_decoder(clip)
+    def _play_recording(self, encoder: subprocess.Popen) -> bool:
+        """Show what is being recorded now, if anything, while it comes in."""
+        if not self._live or not self._viewers or not self._turns.acquire(False):
+            return False
+        try:
+            stream = self._live.take_recording()
+            if stream is None:
+                return False
+            try:
+                stream.played_at = self._play(encoder, stream)
+            finally:
+                stream.taken.set()
+            return True
+        finally:
+            self._turns.release()
+
+    def _play(self, encoder: subprocess.Popen, clip: Clip | LiveStream) -> float | None:
+        if isinstance(clip, LiveStream):
+            chunks = clip.read(from_start=True)
+            first = next(chunks, None)
+            if first is None:
+                return None  # the camera sent nothing
+            name = "live video"
+            decoder = self._start_decoder("pipe:0", int(clip.started_at))
+            threading.Thread(
+                target=self._feed, args=(decoder, first, chunks), daemon=True
+            ).start()
+        else:
+            name = clip.filename
+            decoder = self._start_decoder(
+                str(self._store.pending / clip.filename), clip.start
+            )
         played_at = None
         try:
             while len(frame := decoder.stdout.read(self._frame_size)) == (
@@ -121,10 +157,17 @@ class Player(threading.Thread):
             decoder.wait()
             decoder.stdout.close()
         if played_at is None:
-            logger.error("%s: could not read %s", self.camera_name, clip.filename)
+            logger.error("%s: could not read %s", self.camera_name, name)
         else:
-            logger.info("%s: played %s", self.camera_name, clip.filename)
+            logger.info("%s: played %s", self.camera_name, name)
         return played_at
+
+    @staticmethod
+    def _feed(decoder: subprocess.Popen, first: bytes, chunks: Iterator[bytes]) -> None:
+        with contextlib.suppress(OSError, ValueError), decoder.stdin:
+            decoder.stdin.write(first)
+            for chunk in chunks:
+                decoder.stdin.write(chunk)
 
     def _send(self, encoder: subprocess.Popen, frame: bytes, fps: int) -> None:
         """Hand a frame to the encoder at the moment it is due."""
@@ -137,7 +180,7 @@ class Player(threading.Thread):
             self._next_frame_at = time.monotonic()
         encoder.stdin.write(frame)
 
-    def _start_decoder(self, clip: Clip) -> subprocess.Popen:
+    def _start_decoder(self, source: str, recorded_at: int) -> subprocess.Popen:
         size = f"{self._width}:{self._height}"
         filters = ",".join(
             [
@@ -146,18 +189,21 @@ class Player(threading.Thread):
                 f"scale={size}:force_original_aspect_ratio=decrease",
                 f"pad={size}:(ow-iw)/2:(oh-ih)/2",
                 # The real time of recording, since Frigate shows the time of playback.
-                rf"drawtext=text='RECORDED %{{pts\:localtime\:{clip.start}}}'"
+                rf"drawtext=text='RECORDED %{{pts\:localtime\:{recorded_at}}}'"
                 ":font=DejaVu Sans:fontsize=h/36:x=w-tw-10:y=h-th-10"
                 ":fontcolor=white:box=1:boxcolor=black:boxborderw=6",
                 "format=yuv420p",
             ]
         )
         return subprocess.Popen(
-            ["ffmpeg", "-nostdin", "-loglevel", "error"]
+            ["ffmpeg", "-loglevel", "error"]
             # One thread keeps up easily, and needs a third less memory.
             + ["-threads", "1"]
-            + ["-i", str(self._store.pending / clip.filename)]
+            # Enough to recognize the video. The default would hold up a live one.
+            + ["-probesize", "500000", "-analyzeduration", "1000000"]
+            + ["-i", source]
             + ["-map", "0:v:0", "-vf", filters, "-f", "rawvideo", "pipe:1"],
+            stdin=subprocess.PIPE if source == "pipe:0" else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
         )
 

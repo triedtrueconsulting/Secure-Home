@@ -35,6 +35,10 @@ class Clip:
         return cls(int(start), int(end), None if error is None else int(error))
 
 
+# Shorter gaps are left alone. The times compared are off by a second or two.
+MIN_PIECE_SECONDS = 3
+
+
 class ClipStore:
     def __init__(self, folder: Path) -> None:
         self.incoming = folder / "incoming"
@@ -66,6 +70,23 @@ class ClipStore:
 
     def pending_clips(self) -> list[Clip]:
         return sorted(Clip.from_file(path) for path in self.pending.glob("*.mp4"))
+
+    def missing(self, clip: Clip) -> list[Clip]:
+        """The parts of a clip on the card that were not recorded from live video."""
+        pieces, start = [], clip.start
+        folders = (self.pending, self.played)
+        saved = sorted(
+            Clip.from_file(path) for one in folders for path in one.glob("*.mp4")
+        )
+        for one in saved:
+            if one.end <= start or one.start >= clip.end:
+                continue
+            if one.start - start >= MIN_PIECE_SECONDS:
+                pieces.append(Clip(start, one.start, clip.clock_error))
+            start = one.end
+        if clip.end - start >= MIN_PIECE_SECONDS or start == clip.start:
+            pieces.append(Clip(start, clip.end, clip.clock_error))
+        return pieces
 
     def finish(self, clip: Clip, played_at: float | None) -> None:
         """Move a clip out of the queue. played_at is None if it could not be played."""

@@ -66,6 +66,6 @@ def ask_twice(host: str) -> Status | None:
     """Like ask, but double-check "awake", which can be wrong for an instant."""
     status = ask(host)
     if status and not status.sleeping:
-        time.sleep(0.5)
+        time.sleep(0.25)
         return ask(host)
     return status

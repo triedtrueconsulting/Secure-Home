@@ -12,7 +12,7 @@ from typing import Any
 # Things this far apart in time still belong to the same moment.
 MOMENT_SECONDS = 15 * 60
 # Only the first part of a long stay says when it began. A parked truck or a phone
-# left in a barn would otherwise join everything that happens that day.
+# left in a shed would otherwise join everything that happens that day.
 REACH_SECONDS = 30 * 60
 GROUP = 3
 
@@ -53,12 +53,12 @@ RULES = [
     ("It pulls another trailer", POINTS["other_trailer"]),
     ("An unknown phone or device nearby", POINTS["device"]),
     ("Movement on camera, with nobody recognized in it", POINTS["motion"]),
-    ("Farm equipment that went quiet or moved", POINTS["equipment"]),
+    ("Tracked equipment that went quiet or moved", POINTS["equipment"]),
     ("Forged or flooding Wi-Fi signals", POINTS["attack"]),
     ("The camera Wi-Fi was blocked or copied", POINTS["wifi_trouble"]),
     ("A camera went quiet while something else happened", POINTS["camera_quiet"]),
     ("At night", POINTS["night"]),
-    ("Where cattle or equipment are kept", POINTS["guarded"]),
+    ("A place you marked as valuable", POINTS["guarded"]),
     ("Two kinds of signal within 15 minutes", POINTS["two_kinds"]),
     ("Three kinds of signal within 15 minutes", POINTS["three_kinds"]),
     ("Someone or something you know was there too", POINTS["known"]),
@@ -206,7 +206,7 @@ def _score_moment(
         add("camera_quiet", "A camera went quiet at the same time", quiet)
 
     kinds = [group for group in (people, vehicles, devices, motion, radio) if group]
-    # Movement by itself is mostly cattle, wind and rain. It gets no extra points
+    # Movement by itself is mostly animals, wind and rain. It gets no extra points
     # until another sensor agrees, or every pen would raise an alarm every night.
     if opening and kinds != [motion]:
         if night:
@@ -214,7 +214,7 @@ def _score_moment(
         kept = [s for s in opening if s.place in guarded]
         if kept:
             places = " and ".join(sorted({s.place for s in kept}))
-            add("guarded", f"Cattle or equipment are kept at {places}", kept)
+            add("guarded", f"You marked {places} as valuable", kept)
         if len(kinds) >= 3:
             add("three_kinds", "Three kinds of signal together", sum(kinds, []))
         elif len(kinds) == 2:
@@ -233,7 +233,7 @@ def _score_moment(
             keys = [s.key for s in familiar]
             if night and kept:
                 # A worker's tag or truck must not be able to hide a visit to the pen.
-                note = f"{who}. No points off at night where cattle are kept"
+                note = f"{who}. No points off at night at a place you marked"
                 reasons.append(Reason(0, note, keys))
             else:
                 reasons.append(Reason(POINTS["known"], who, keys))

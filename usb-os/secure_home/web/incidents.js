@@ -37,9 +37,9 @@ function drawn(tag, attributes, ...children) {
   return element;
 }
 
-/** The farm sketch: a dot for each place, and the order in which things happened there. */
+/** The property sketch: a dot for each place, and the order in which things happened there. */
 function sketch(places, visited = []) {
-  const map = drawn("svg", { viewBox: "0 0 100 60", class: "sketch", role: "img", "aria-label": "Sketch of the farm" });
+  const map = drawn("svg", { viewBox: "0 0 100 60", class: "sketch", role: "img", "aria-label": "Sketch of the property" });
   const spots = new Map(places.filter((p) => p.x !== null).map((p) => [p.name, [p.x, p.y * 0.6]]));
   const route = visited.filter((name) => spots.has(name));
   if (route.length > 1) map.append(drawn("polyline", { points: route.map((name) => spots.get(name).join()).join(" ") }));
@@ -284,10 +284,10 @@ export function mount(root) {
         make("p", { className: "hint", textContent: "Leave out any camera that faces a public road or a neighbor. Give two cameras the same place name if they watch the same spot." })) : "",
       make("h2", { textContent: "Places" }),
       make("table", {},
-        make("thead", {}, make("tr", {}, ...["Place", "Cattle or equipment kept here", ""].map((text) => make("th", { scope: "col", textContent: text })))),
+        make("thead", {}, make("tr", {}, ...["Place", "Valuables kept here", ""].map((text) => make("th", { scope: "col", textContent: text })))),
         make("tbody", {}, ...places.map((place) => make("tr", {},
           make("td", { textContent: place.name }),
-          make("td", {}, make("input", { type: "checkbox", checked: place.guarded, ariaLabel: `Cattle or equipment are kept at ${place.name}`, onchange: (event) => { place.guarded = event.target.checked; } })),
+          make("td", {}, make("input", { type: "checkbox", checked: place.guarded, ariaLabel: `Valuables are kept at ${place.name}`, onchange: (event) => { place.guarded = event.target.checked; } })),
           make("td", {}, button("Place on map", () => { placing = place; drawMap(); map.scrollIntoView({ block: "center" }); }, { className: "quiet" })))))),
       places.length ? "" : make("p", { className: "hint", textContent: "Places appear here once a camera or sensor has noticed something." }),
       map, hint,
