@@ -1,50 +1,57 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Secure-Home</title>
+<title>Secure Home</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="logo.svg">
 <link rel="stylesheet" href="style.css">
 <body>
 <header>
-  <img class="logo" src="logo-wide.svg" alt="Secure Home">
+  <div class="brand"><img src="logo.svg" alt=""> <span>Secure Home</span></div>
   <nav aria-label="Pages">
-    <button data-tab="watch">Watch</button>
-    <button data-tab="views">Cameras</button>
-    <button data-tab="recordings">Recordings</button>
-    <button data-tab="vehicles" hidden>Vehicles</button>
-    <button data-tab="incidents">Incidents</button>
-    <button data-tab="cases">Cases</button>
-    <button data-tab="nearby">Nearby</button>
-    <button data-tab="system">System</button>
+    <button data-tab="watch"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>Watch</button>
+    <button data-tab="views"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97" /><path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z" /><path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15" /><path d="M2 21v-4" /><path d="M7 9h.01" /></svg>Cameras</button>
+    <button data-tab="recordings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M7 3v18" /><path d="M3 7.5h4" /><path d="M3 12h18" /><path d="M3 16.5h4" /><path d="M17 3v18" /><path d="M17 7.5h4" /><path d="M17 16.5h4" /></svg>Recordings</button>
+    <button data-tab="vehicles" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" /></svg>Vehicles</button>
+    <button data-tab="incidents"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18v-6a5 5 0 1 1 10 0v6" /><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" /><path d="M21 12h1" /><path d="M18.5 4.5 18 5" /><path d="M2 12h1" /><path d="M12 2v1" /><path d="m4.929 4.929.707.707" /><path d="M12 12v6" /></svg>Incidents</button>
+    <button data-tab="cases"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1" /><path d="m21 21-1.9-1.9" /><circle cx="17" cy="17" r="3" /></svg>Cases</button>
+    <button data-tab="nearby"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></svg>Nearby</button>
+    <button data-tab="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 17H5" /><path d="M19 7h-9" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></svg>System</button>
   </nav>
-  <button id="alert" hidden>Open the alert</button>
-  <button id="go-silent" class="quiet" hidden>Go silent</button>
-  <span id="battery"></span>
-  <time id="clock"></time>
+  <div class="foot">
+    <button id="watch-live" hidden>Watch live</button>
+    <button id="alert" hidden>Open the alert</button>
+    <p><time id="clock"></time> <span id="battery"></span></p>
+    <button id="go-silent" class="quiet" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" /><path d="m2 2 20 20" /><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" /></svg>Go silent</button>
+  </div>
 </header>
 
+<div id="page">
 <div id="silent-band" role="status" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 9.5-4.9M18 9c0 5 2 7 2 7H8M4 16s2-2 2-7M10 20h4M3 3l18 18"/></svg>
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" /><path d="m2 2 20 20" /><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" /></svg>
   <div><strong>Silent mode is on. You won't be alerted</strong> Phone alerts, sounds and pop-ups are off. Everything is still recorded.</div>
   <button id="end-silent">Turn alerts back on</button>
 </div>
 
-<main id="watch"></main>
+<main id="watch">
+  <div id="now"></div>
+  <div id="wall"></div>
+  <div id="history"></div>
+</main>
 <main id="vehicles"></main>
 <main id="incidents"></main>
 <main id="cases"></main>
 
-<main id="views"></main>
+<main id="views"><div id="by-camera"></div></main>
 
 <main id="recordings">
-  <div id="frigate-wait" hidden><img src="logo-stacked.svg" alt=""><p></p></div>
+  <div id="frigate-wait" hidden><img src="logo.svg" alt=""><p></p></div>
   <iframe id="frigate" title="Frigate" allow="autoplay; fullscreen" hidden></iframe>
   <div id="library" hidden>
     <video id="player" controls hidden></video>
     <p id="now-playing"></p>
     <h2>Recorded clips</h2>
-    <p id="no-clips">No clips yet. Add your Tapo cameras on the System page. New clips are collected about every 10 minutes.</p>
+    <p id="no-clips">No clips yet. Add your Tapo cameras on the System page.</p>
     <table><tbody id="clips"></tbody></table>
   </div>
 </main>
@@ -99,7 +106,7 @@
     </p>
     <p id="confirm" hidden><span></span> <button id="confirm-yes">Yes</button> <button class="quiet" id="confirm-no">No</button></p>
     <p class="error" id="power-error"></p>
-    <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The Barlow typeface, and Marcellus in the logo, are used under the SIL Open Font License.</p>
+    <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The IBM Plex typefaces are used under the SIL Open Font License, and the Lucide icons under the ISC License.</p>
   </section>
   <section data-mode="full">
     <h2>Watch from a phone</h2>
@@ -129,19 +136,24 @@
       <p>Other Frigate computers: add each camera there with its address below.</p>
       <ul id="streams"></ul>
     </div>
+    <form id="motion-live" hidden>
+      <label class="check"><input type="checkbox"> Open a camera for 30 seconds when it notices movement at night</label>
+      <p class="error"></p>
+    </form>
     <form id="add-camera">
-      <label>Name <input name="name" placeholder="barn" pattern="[a-z][a-z0-9_]*" required autocomplete="off"></label>
+      <label>Name <input name="name" placeholder="driveway" pattern="[a-z][a-z0-9_]*" required autocomplete="off"></label>
       <label>Address <input name="host" placeholder="192.168.1.50" required autocomplete="off"></label>
       <label>Tapo account password <input name="password" type="password" autocomplete="off"></label>
-      <p class="hint">The address is in the Tapo app, under the camera's Device Info. Leave the password empty to use the one already saved. The camera needs a microSD card.</p>
+      <p class="hint">The address is in the Tapo app, under the camera's Device Info. Leave the password empty to use the one already saved. A microSD card in the camera is recommended.</p>
       <button>Add camera</button>
       <p class="error"></p>
     </form>
   </section>
 </main>
+</div>
 
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
-<div id="starting"><img src="logo-stacked.svg" alt="Secure Home"><p>Starting</p></div>
+<div id="starting"><img src="logo.svg" alt=""><h1>Secure Home</h1><p>Starting</p></div>
 <script src="app.js" type="module"></script>
 </body>
 </html>

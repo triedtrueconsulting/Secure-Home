@@ -120,6 +120,7 @@ def _from_clips(since: float) -> tuple[list[dict], list[dict]]:
                     "what": "Movement",
                     "place": clip["camera"],
                     "picture": f"{address}.jpg",
+                    "large": f"{address}.large.jpg",
                     "clip": f"{address}.mp4",
                 }
             )
@@ -157,6 +158,9 @@ def _from_frigate(since: float) -> tuple[list[dict], list[dict]]:
                 "picture": f"{address}/snapshot.jpg?height=360"
                 if event.get("has_snapshot")
                 else f"{address}/thumbnail.jpg",
+                "large": f"{address}/snapshot.jpg?height=720"
+                if event.get("has_snapshot")
+                else None,
                 "clip": f"{address}/clip.mp4" if event.get("has_clip") else None,
             }
         )

@@ -8,12 +8,13 @@ function LoginPage() {
   return (
     <ThemeProvider defaultTheme="system" storageKey="frigate-ui-theme">
       <LanguageProvider>
-        <div className="size-full overflow-hidden">
-          <div className="p-8">
-            <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
-              <div className="flex flex-col items-center space-y-2">
-                <Logo className="mb-6 h-8 w-8" />
-              </div>
+        <div className="h-dvh w-full overflow-auto">
+          <div className="flex min-h-full flex-col items-center justify-center gap-8 p-8">
+            <div className="flex items-center gap-4">
+              <Logo className="size-12" />
+              <h1 className="text-3xl font-medium text-primary">Secure Home</h1>
+            </div>
+            <div className="w-full max-w-[400px]">
               <UserAuthForm />
             </div>
           </div>

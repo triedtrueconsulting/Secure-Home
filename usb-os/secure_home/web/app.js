@@ -1,6 +1,6 @@
 import { drawProtection } from "./protection.js";
-import { alertTitle, clockTime, distanceMark, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
-import { closeLive, drawViews, enlarge, showAges } from "./views.js";
+import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
+import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
 
 const REFRESH_SECONDS = 5;
 // The Watch page asks for pictures and activity, which takes more work than the status.
@@ -26,6 +26,7 @@ let bluetoothShown = false;
 let incidents = null;
 let cases = null;
 let powerAction = null;
+let motionShown = null;
 
 async function get(path) {
   const response = await fetch(path);
@@ -99,10 +100,11 @@ function showHeader() {
   $("#starting").hidden = true;
   $("#clock").textContent = clockTime(status.time);
   $("#battery").textContent = battery
-    ? `${battery.percent}%${battery.charging ? "" : ", on battery"}`
+    ? `${battery.percent}%${battery.charging ? ", plugged in" : ", on battery"}`
     : "";
   document.body.classList.toggle("silent", silent);
   $("#silent-band").hidden = !silent;
+  if (!status.motion_live) $("#watch-live").hidden = true;
   $("#go-silent").hidden = silent || !status.bluetooth;
   const alert = silent ? null : newestAlert(status.alerts);
   $("#alert").hidden = !alert || tab === "watch";
@@ -151,15 +153,29 @@ async function loadWatch() {
   watched = { at: status.time, alerts, data: { ...seen, overview } };
 }
 
+/** The camera windows move between the Watch and Cameras pages. */
+function showWall(before) {
+  const wall = $("#wall");
+  if (wall.nextElementSibling !== before) before.before(wall);
+  const { cameras, activity } = watched.data;
+  if (changed("wall", cameras)) {
+    drawViews(wall, cameras, status.mode === "screen"
+      ? "The other computer's cameras are on the Recordings page."
+      : status.mode === "full" && status.frigate !== "running"
+        ? "Frigate is not ready yet."
+        : "No cameras yet. Add them on the System page.");
+  }
+  const { seen } = currentAlert(status, activity);
+  showAlert(seen && cameras.some(({ name }) => name === seen.place) ? seen : null);
+}
+
 async function showWatch() {
   await loadWatch();
+  showWall($("#history"));
   const minute = Math.floor(status.time / 60);
   const { mode, frigate, silent } = status;
-  const root = $("#watch");
-  const playing = root.querySelector("video");
-  if (playing && !silent && Object.keys(status.alerts).length) return;
   if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, status.battery, status.disk_used_percent, minute)) return;
-  drawWatch(root, status, watched.data, { seen: markSeen, openCamera: (name) => { enlarge(name); open("views"); }, openIncident });
+  drawWatch($("#now"), $("#history"), status, watched.data, { seen: markSeen, playClip, openIncident });
 }
 
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
@@ -174,8 +190,8 @@ async function showVehicles() {
 
 async function showViews() {
   await loadWatch();
-  if (changed("views", watched.data.cameras)) drawViews($("#views"), watched.data.cameras);
-  showAges();
+  showWall($("#by-camera"));
+  if (changed("views", watched.data, Math.floor(status.time / 60))) drawByCamera($("#by-camera"), status, watched.data);
 }
 
 function showRecordings() {
@@ -250,7 +266,7 @@ async function showNearby() {
     return item;
   }));
   if (!nearby.enrolled.length) {
-    $("#enrolled").textContent = "Nobody yet. Connect the phone to the farm Wi-Fi near this computer, then choose Enroll above.";
+    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose Enroll above.";
   }
   fillTable("#visits", nearby.visits.map((visit) => [
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
@@ -298,6 +314,8 @@ async function showSystem() {
     Storage: `${status.disk_free_gb} GB free, ${status.disk_used_percent}% used`,
   });
   $("#phone-address").textContent = `https://${status.address ?? "secure-home.local"}:8971`;
+  $("#motion-live").hidden = status.motion_live_enabled === undefined;
+  $("#motion-live input").checked = Boolean(status.motion_live_enabled);
   const network = await get("/api/camera-network");
   $("#camera-network").hidden = network.kind === "none";
   if (network.kind !== "none") showNetwork(network);
@@ -354,6 +372,7 @@ function sleepOrWake() {
     $("#asleep time").textContent = clockTime(status.time);
     pauseVideos();
     closeLive();
+    closeClip();
   }
   $("#asleep").hidden = !asleep;
 }
@@ -381,6 +400,7 @@ async function open(name) {
   if (name !== tab) {
     pauseVideos();
     closeLive();
+    closeClip();
   }
   tab = name;
   for (const main of document.querySelectorAll("main")) main.classList.toggle("open", main.id === name);
@@ -390,13 +410,55 @@ async function open(name) {
   if (status) await refresh();
 }
 
+/** Open the camera that movement has just woken. Someone who is typing keeps their page. */
+async function showMotion() {
+  const { motion_live: motion } = status;
+  if (!motion || motion.id === motionShown) return;
+  const busy = document.activeElement?.matches("input, textarea, select") || document.querySelector("video:not([hidden])[src]");
+  $("#watch-live").hidden = !busy;
+  if (busy) return;
+  await watchLive(false);
+}
+
+async function watchLive(chosen) {
+  const { motion_live: motion } = status;
+  $("#watch-live").hidden = true;
+  if (!motion || motion.id === motionShown) return;
+  motionShown = motion.id;
+  document.activeElement?.blur();
+  if (!["watch", "views"].includes(tab)) await open("watch");
+  watchMotion(motion, chosen);
+}
+
 async function keepRefreshing() {
   try {
     await refresh();
+    await showMotion();
   } catch (problem) {
     console.error(problem); // the control center is restarting
   }
   setTimeout(keepRefreshing, REFRESH_SECONDS * 1000);
+}
+
+/** Hear about movement at once. The server holds each request until there is some. */
+async function waitForMotion() {
+  let newest = 0;
+  while (true) {
+    try {
+      const response = await fetch(`/api/motion-live?after=${newest}`);
+      if (response.status === 404) return; // this server only offers it in the status
+      if (!response.ok) throw new Error(`Waiting for movement: ${response.status}`);
+      const { motion_live: motion } = await response.json();
+      if (motion) {
+        newest = motion.id;
+        await refresh();
+        await showMotion();
+      }
+    } catch (problem) {
+      console.error(problem); // the control center is restarting
+      await new Promise((resolve) => { setTimeout(resolve, REFRESH_SECONDS * 1000); });
+    }
+  }
 }
 
 for (const item of document.querySelectorAll("nav button")) {
@@ -443,6 +505,16 @@ for (const item of document.querySelectorAll("[data-power]")) {
     $("#confirm").hidden = false;
   });
 }
+$("#watch-live").addEventListener("click", () => watchLive(true).catch(console.error));
+$("#motion-live input").addEventListener("change", async (event) => {
+  const error = $("#motion-live .error");
+  error.textContent = "";
+  try {
+    await post("/api/motion-live", { enabled: event.target.checked });
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
 $("#alert").addEventListener("click", () => open("watch"));
 $("#go-silent").addEventListener("click", () => setSilent(true).catch(console.error));
 $("#end-silent").addEventListener("click", () => setSilent(false).catch(console.error));
@@ -466,3 +538,4 @@ for (const kind of ["keydown", "mousemove", "mousedown", "touchstart"]) {
 
 open("watch");
 keepRefreshing();
+waitForMotion();

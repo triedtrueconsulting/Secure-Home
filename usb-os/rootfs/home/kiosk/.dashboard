@@ -1,7 +1,7 @@
 xset s off
 # The dashboard stops its video after 10 minutes without use; then the screen turns off.
 xset +dpms dpms 660 660 660
-xsetroot -solid '#14171a' -cursor_name left_ptr
+xsetroot -solid '#141415' -cursor_name left_ptr
 amixer -q sset Master 80% unmute 2>/dev/null
 touch "$XDG_RUNTIME_DIR/woken"
 turn=0

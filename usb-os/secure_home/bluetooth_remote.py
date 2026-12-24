@@ -1,4 +1,4 @@
-"""Receives what small ESP32 sensors around the farm heard.
+"""Receives what small ESP32 sensors around the property heard.
 
 Each sensor sends one signed UDP packet per window, even when it heard nothing,
 so a sensor that stops can be told apart from a quiet spot. Packet layout:

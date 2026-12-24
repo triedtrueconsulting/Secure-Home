@@ -44,9 +44,6 @@ PAGES = {
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
-    "/logo-wide.svg": ("logo-wide.svg", "image/svg+xml"),
-    "/logo-stacked.svg": ("logo-stacked.svg", "image/svg+xml"),
-    "/scene.jpg": ("scene.jpg", "image/jpeg"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
     "/incidents.js": ("incidents.js", "text/javascript"),
@@ -187,7 +184,7 @@ def save_network(body: dict[str, Any]) -> None:
 
 
 def trust(body: dict[str, Any]) -> None:
-    """Mark a transmitter with the farm's network name as the farm's own."""
+    """Mark a transmitter with the camera network's name as your own."""
     address = body.get("address")
     now = files.read_json(files.PROTECTION_NOW, {})
     if address not in {one["address"] for one in now.get("unconfirmed", [])}:
@@ -277,7 +274,7 @@ def enroll(body: dict[str, Any]) -> None:
     else:
         raise RequestError("That device is no longer nearby")
     if not device["own_wifi"]:
-        raise RequestError("The phone has to be connected to the farm Wi-Fi first")
+        raise RequestError("The phone has to be connected to your Wi-Fi first")
     enrolled = files.read_json(files.DEVICES, {})
     enrolled[device["address"]] = name
     files.write_json(files.DEVICES, enrolled)
