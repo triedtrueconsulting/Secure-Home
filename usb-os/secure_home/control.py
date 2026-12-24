@@ -36,6 +36,9 @@ PAGES = {
     "/app.js": ("app.js", "text/javascript"),
     "/watch.js": ("watch.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/logo-wide.svg": ("logo-wide.svg", "image/svg+xml"),
+    "/logo-stacked.svg": ("logo-stacked.svg", "image/svg+xml"),
+    "/scene.jpg": ("scene.jpg", "image/jpeg"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
 }
 CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg)")

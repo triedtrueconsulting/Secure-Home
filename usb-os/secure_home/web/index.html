@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <body>
 <header>
-  <strong><img src="logo.svg" alt="">Secure-Home</strong>
+  <img class="logo" src="logo-wide.svg" alt="Secure Home">
   <nav aria-label="Pages">
     <button data-tab="watch">Watch</button>
     <button data-tab="cameras">Cameras</button>
@@ -31,7 +31,7 @@
 <main id="vehicles"></main>
 
 <main id="cameras">
-  <div id="frigate-wait" hidden><img src="logo.svg" alt=""><p></p></div>
+  <div id="frigate-wait" hidden><img src="logo-stacked.svg" alt=""><p></p></div>
   <iframe id="frigate" title="Frigate" allow="autoplay; fullscreen" hidden></iframe>
   <div id="library" hidden>
     <video id="player" controls hidden></video>
@@ -91,7 +91,7 @@
     </p>
     <p id="confirm" hidden><span></span> <button id="confirm-yes">Yes</button> <button class="quiet" id="confirm-no">No</button></p>
     <p class="error" id="power-error"></p>
-    <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The Barlow typeface is used under the SIL Open Font License.</p>
+    <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The Barlow typeface, and Marcellus in the logo, are used under the SIL Open Font License.</p>
   </section>
   <section data-mode="full">
     <h2>Watch from a phone</h2>
@@ -132,7 +132,7 @@
 </main>
 
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
-<div id="starting"><img src="logo.svg" alt=""><strong>Secure-Home</strong><p>Starting</p></div>
+<div id="starting"><img src="logo-stacked.svg" alt="Secure Home"><p>Starting</p></div>
 <script src="app.js" type="module"></script>
 </body>
 </html>
