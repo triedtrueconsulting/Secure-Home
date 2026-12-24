@@ -21,7 +21,7 @@ This erases the computer's own drive, Windows included. Copy anything you want t
 3. Choose your time zone, then **Erase and install**. The screen names the drive. USB sticks and memory cards are never offered.
 4. When it says so, take the stick out. The computer restarts and the dashboard opens by itself.
 
-There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `FarmCameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
+There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `SecureHome-Cameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
 
 ## Run it from a stick instead
 

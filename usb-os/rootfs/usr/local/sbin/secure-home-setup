@@ -21,7 +21,7 @@ if [ -e /etc/secure-home/automatic ]; then
     python3 -m secure_home.camera_net options | grep -q '"wifi": "' && break
     sleep 1
   done
-  CAMERA_WIFI=FarmCameras$'\n'$(python3 -m secure_home.camera_net password) \
+  CAMERA_WIFI=SecureHome-Cameras$'\n'$(python3 -m secure_home.camera_net password) \
     python3 -m secure_home.camera_net save wifi 2>/dev/null || python3 -m secure_home.camera_net save none
   python3 -c '
 from secure_home import files
@@ -73,7 +73,7 @@ while true; do
   cameras=$(box --nocancel --menu "$note" 15 74 3 "${choices[@]}")
   CAMERA_WIFI=$'\n'
   if [ "$cameras" = wifi ]; then
-    name=$(box --inputbox "Name for the camera Wi-Fi" 9 66 FarmCameras) || continue
+    name=$(box --inputbox "Name for the camera Wi-Fi" 9 66 SecureHome-Cameras) || continue
     password=$(box --inputbox "Password for the camera Wi-Fi, at least 12 characters.
 
 Keep the suggested one or type your own. You will enter it in the Tapo app. It is also shown on the System page." 13 66 \
