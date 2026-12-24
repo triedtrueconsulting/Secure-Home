@@ -417,17 +417,17 @@ async function showMotion() {
   const busy = document.activeElement?.matches("input, textarea, select") || document.querySelector("video:not([hidden])[src]");
   $("#watch-live").hidden = !busy;
   if (busy) return;
-  await watchLive();
+  await watchLive(false);
 }
 
-async function watchLive() {
+async function watchLive(chosen) {
   const { motion_live: motion } = status;
   $("#watch-live").hidden = true;
   if (!motion || motion.id === motionShown) return;
   motionShown = motion.id;
   document.activeElement?.blur();
   if (!["watch", "views"].includes(tab)) await open("watch");
-  watchMotion(motion);
+  watchMotion(motion, chosen);
 }
 
 async function keepRefreshing() {
@@ -438,6 +438,27 @@ async function keepRefreshing() {
     console.error(problem); // the control center is restarting
   }
   setTimeout(keepRefreshing, REFRESH_SECONDS * 1000);
+}
+
+/** Hear about movement at once. The server holds each request until there is some. */
+async function waitForMotion() {
+  let newest = 0;
+  while (true) {
+    try {
+      const response = await fetch(`/api/motion-live?after=${newest}`);
+      if (response.status === 404) return; // this server only offers it in the status
+      if (!response.ok) throw new Error(`Waiting for movement: ${response.status}`);
+      const { motion_live: motion } = await response.json();
+      if (motion) {
+        newest = motion.id;
+        await refresh();
+        await showMotion();
+      }
+    } catch (problem) {
+      console.error(problem); // the control center is restarting
+      await new Promise((resolve) => { setTimeout(resolve, REFRESH_SECONDS * 1000); });
+    }
+  }
 }
 
 for (const item of document.querySelectorAll("nav button")) {
@@ -484,7 +505,7 @@ for (const item of document.querySelectorAll("[data-power]")) {
     $("#confirm").hidden = false;
   });
 }
-$("#watch-live").addEventListener("click", () => watchLive().catch(console.error));
+$("#watch-live").addEventListener("click", () => watchLive(true).catch(console.error));
 $("#motion-live input").addEventListener("change", async (event) => {
   const error = $("#motion-live .error");
   error.textContent = "";
@@ -517,3 +538,4 @@ for (const kind of ["keydown", "mousemove", "mousedown", "touchstart"]) {
 
 open("watch");
 keepRefreshing();
+waitForMotion();

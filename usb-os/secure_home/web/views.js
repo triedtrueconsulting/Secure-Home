@@ -118,10 +118,13 @@ export function showAlert(seen) {
   showAges();
 }
 
-/** Show a camera that movement has woken, unless someone is already watching something. */
-export function watchMotion({ id, camera: name }) {
+/**
+ * Show a camera that movement has woken. By itself it never interrupts what someone is
+ * watching. When someone chose it, it is an ordinary live view, so it also works late.
+ */
+export function watchMotion({ id, camera: name }, chosen) {
   const shown = windows.find(({ camera }) => camera.name === name);
-  if (shown?.button && !live && !clip) goLive(shown, id);
+  if (shown?.button && (chosen || (!live && !clip))) goLive(shown, chosen ? null : id);
 }
 
 export function closeClip() {
