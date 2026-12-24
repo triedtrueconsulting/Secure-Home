@@ -6,20 +6,31 @@ Listens only. It never transmits, joins a network or interferes with one.
 - Any other device starts a "visit" in the log: when, how strong, and how many
   signals. Its address is not logged, so strangers cannot be identified or
   recognized on a later day.
+- Attacks on the camera network, copies of it and jamming raise an alert at any
+  hour. See wifi_protect and camera_watch.
 """
 
 import ctypes
 import json
 import logging
 import socket
+import struct
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import files
-from .wifi_frames import KERNEL_FILTER, Sighting, parse
+from . import camera_net, camera_watch, files
+from .wifi_frames import (
+    KERNEL_FILTER,
+    Announcement,
+    Disconnect,
+    Sighting,
+    distance,
+    parse,
+)
+from .wifi_protect import EventLog, Events, Protect
 
 try:
     # Added by the Bluetooth sensor: the silent switch and alerts to a phone
@@ -32,23 +43,29 @@ logger = logging.getLogger(__name__)
 # 2.4 GHz channels that do not overlap. Searching phones visit all of them.
 CHANNELS = (1, 6, 11)
 CHANNEL_SECONDS = 3
+# The camera network's channel gets a turn between all others, and longer ones.
+OTHER_CHANNEL_SECONDS = 2
 # Forget a device this long after its last signal.
 NEARBY_SECONDS = 300
 # One stray signal is not enough to raise an alert.
 MIN_SIGNALS = 3
 # A visit ends after this long without an unknown device.
 VISIT_GAP_SECONDS = 300
-# Rough on purpose: walls, pockets and phone models change the strength a lot.
-NEAR_DBM = -55
-MEDIUM_DBM = -70
 SO_ATTACH_FILTER = 26
+SO_TIMESTAMPNS = 35
 ETH_P_ALL = 3
 
 
-def distance(signal: int) -> str:
-    if signal >= NEAR_DBM:
-        return "near"
-    return "medium" if signal >= MEDIUM_DBM else "far"
+def turns(home: int | None) -> list[tuple[int, int]]:
+    """Channels to listen on, and for how many seconds."""
+    if home is None:
+        return [(channel, CHANNEL_SECONDS) for channel in CHANNELS]
+    others = [channel for channel in CHANNELS if channel != home]
+    return [
+        turn
+        for other in others
+        for turn in ((home, CHANNEL_SECONDS), (other, OTHER_CHANNEL_SECONDS))
+    ]
 
 
 class Watch:
@@ -61,6 +78,7 @@ class Watch:
         self.nearby: dict[str, dict[str, Any]] = {}
         self.visit: dict[str, Any] | None = None
         self._visit_devices: set[str] = set()
+        self.last_unknown: float | None = None
         self._next_id = 1
 
     def see(self, sighting: Sighting, now: float) -> bool:
@@ -81,10 +99,14 @@ class Watch:
         device["last"] = now
         device["own_wifi"] |= on_own_wifi
 
+        if self.visit and sighting.device in self.enrolled:
+            # Somebody who arrives just after their phone was heard as unknown
+            self.visit["enrolled_nearby"] = self.enrolled_nearby()
         known = sighting.device in self.enrolled or device["own_wifi"]
         if known or device["signals"] < MIN_SIGNALS:
             return False
         self._visit_devices.add(sighting.device)
+        self.last_unknown = now
         if self.visit:
             self.visit["end"] = now
             self.visit["strongest"] = max(self.visit["strongest"], sighting.signal)
@@ -159,6 +181,15 @@ def own_networks() -> set[str]:
     return found
 
 
+def access_point(info: str) -> tuple[str, int | None] | None:
+    """Address and channel from "iw dev ... info", if that card makes a network."""
+    words = info.split()
+    if "AP" not in words:
+        return None
+    channel = int(words[words.index("channel") + 1]) if "channel" in words else None
+    return words[words.index("addr") + 1].lower(), channel
+
+
 def find_adapter(wanted: str) -> str | None:
     """Pick the listening adapter: never the one that carries the network."""
     candidates = []
@@ -189,10 +220,21 @@ def start_listening(name: str) -> socket.socket:
 
     listener = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)
     attach_filter(listener)
+    listener.setsockopt(socket.SOL_SOCKET, SO_TIMESTAMPNS, 1)
     # Binding starts delivery, so nothing arrives before the filter is on.
     listener.bind((name, ETH_P_ALL))
     listener.settimeout(1)
     return listener
+
+
+def receive(listener: socket.socket) -> tuple[bytes, float]:
+    """The next frame and when the kernel got it, which stays right on a busy computer."""
+    packet, extra, _flags, _sender = listener.recvmsg(512, 64)
+    for level, kind, data in extra:
+        if level == socket.SOL_SOCKET and kind == SO_TIMESTAMPNS:
+            seconds, nanoseconds = struct.unpack("qq", data[:16])
+            return packet, seconds + nanoseconds / 1e9
+    return packet, time.time()
 
 
 def attach_filter(listener: socket.socket) -> None:
@@ -248,35 +290,139 @@ def publish(state: str, watch: Watch | None = None) -> None:
     files.write_json(files.WIFI_NOW, now)
 
 
-def listen(name: str, settings: dict[str, Any]) -> None:
+class Guard:
+    """Joins the protection of the camera network to files, alerts and the camera check."""
+
+    def __init__(self, settings: dict[str, Any], now: float) -> None:
+        self._settings = settings
+        wifi = settings["wifi"]
+        self.log = EventLog(files.WIFI_EVENTS, wifi["keep_days"])
+        self.log.close_left_open()
+        self.events = Events(self._report)
+        self.protect = Protect(self.events, wifi["min_signal"], now)
+        self.cameras = camera_watch.CameraWatch(self.events, now)
+        self._next_check = 0.0
+
+    def check(self, now: float, watch: Watch | None = None) -> None:
+        """Once a minute, with or without a listening adapter."""
+        if now < self._next_check:
+            return
+        self._next_check = now + 60
+        wifi = self._settings["wifi"]
+        network = camera_net.load() or {}
+        own = own_networks()
+        channel = None
+        joined = None
+        if network.get("kind") == "wifi":
+            card = network["interface"]
+            if (Path("/sys/class/net") / card).exists():
+                made = access_point(run_iw("dev", card, "info"))
+                if made:
+                    own.add(made[0])
+                    channel = made[1]
+                    joined = camera_watch.joined(run_iw("dev", card, "station", "dump"))
+        if watch:
+            watch.own_networks = own
+        self.protect.set_own(
+            own | set(wifi["access_points"]),
+            {network.get("name", ""), wifi["network"]},
+            channel,
+        )
+        hardware = camera_watch.find_cameras()
+        self.protect.cameras = {address: name for name, address in hardware.items()}
+        self.protect.tidy(now)
+        self.cameras.check(
+            hardware,
+            joined,
+            now,
+            network_down=network.get("kind") == "wifi" and joined is None,
+            # By day, somebody unknown nearby is too common to mean much.
+            unknown_nearby=watch.last_unknown
+            if watch and files.is_night(self._settings, now)
+            else None,
+        )
+        self.log.delete_old(now)
+
+    def publish(self, listening: bool) -> None:
+        files.write_json(
+            files.PROTECTION_NOW,
+            {
+                "updated": time.time(),
+                "state": self.protect.state if listening else "no adapter",
+                "channel": self.protect.home,
+                "unconfirmed": self.protect.unconfirmed(),
+                "cameras": self.cameras.shown(),
+            },
+        )
+
+    def _report(self, event: dict[str, Any], new: bool) -> None:
+        shown = {key: value for key, value in event.items() if key != "alert"}
+        shown["place"] = self._settings["wifi"]["place"]
+        shown["night"] = files.is_night(self._settings, event["start"])
+        if new:
+            quiet = bool(silent and silent.get())
+            event["outcome"] = "log"
+            if event["alert"]:
+                event["outcome"] = "silent" if quiet else "alert"
+            logger.info("%s", event["title"])
+        shown["outcome"] = event["outcome"]
+        self.log.save(shown)
+        if new and event["outcome"] == "alert":
+            files.WAKE.write_text(str(event["start"]))
+            if alerts:
+                alerts.send(event["title"], event["detail"], urgent=True)
+
+
+def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
     watch = Watch(settings["wifi"]["min_signal"], own_networks())
     log = VisitLog(files.WIFI_LOG, settings["wifi"]["keep_days"])
     listener = start_listening(name)
     logger.info("Listening on %s", name)
-    channel = 0
+    protect = guard.protect
+    turn, channel, turn_started = 0, None, 0.0
     next_channel = next_minute = 0.0
     while True:
         now = time.time()
         if now >= next_channel:
-            run_iw("dev", name, "set", "channel", str(CHANNELS[channel]))
-            channel = (channel + 1) % len(CHANNELS)
-            next_channel = now + CHANNEL_SECONDS
+            if channel and protect.turn_ended(channel, now - turn_started, now):
+                logger.info("Nothing from the camera network, restarting the adapter")
+                listener.close()
+                listener = start_listening(name)
+            order = turns(protect.home)
+            channel, seconds = order[turn % len(order)]
+            turn += 1
+            run_iw("dev", name, "set", "channel", str(channel))
+            turn_started = time.time()
+            next_channel = now + seconds
             watch.enrolled = files.read_json(files.DEVICES, {})
             if ended := watch.tidy(now):
                 log.save(ended)
             publish("listening", watch)
+            guard.check(now, watch)
+            guard.publish(listening=True)
         if now >= next_minute:
-            watch.own_networks = own_networks()
             log.delete_old(now)
             if watch.visit:
                 log.save(watch.visit)
             next_minute = now + 60
         try:
-            packet = listener.recv(512)
+            packet, now = receive(listener)
         except TimeoutError:
             continue
-        sighting = parse(packet)
-        if sighting and watch.see(sighting, now):
+        frame = parse(packet)
+        if isinstance(frame, Announcement):
+            protect.announcement(frame, now)
+            continue
+        if isinstance(frame, Disconnect):
+            protect.disconnect(frame, now)
+            continue
+        if frame is None:
+            continue
+        guard.cameras.heard(frame.device, frame.signal, now)
+        new_visit = watch.see(frame, now)
+        if frame.device in watch.nearby and frame.device in watch.enrolled:
+            protect.person(watch.enrolled[frame.device], now)
+        if new_visit:
             watch.visit["place"] = settings["wifi"]["place"]
             watch.visit["night"] = files.is_night(settings, now)
             if watch.visit["night"]:
@@ -294,20 +440,28 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     settings = files.load_settings()
     log = VisitLog(files.WIFI_LOG, settings["wifi"]["keep_days"])
+    guard = Guard(settings, time.time())
     if not settings["wifi"]["enabled"]:
         log.delete_old(time.time())
+        guard.log.delete_old(time.time())
         publish("off")
+        files.PROTECTION_NOW.unlink(missing_ok=True)
         return
     while True:
         try:
             if name := find_adapter(settings["wifi"]["adapter"]):
-                listen(name, settings)
+                listen(name, settings, guard)
             publish("no adapter")
         except (OSError, subprocess.CalledProcessError) as error:
             # Also happens when someone unplugs the adapter
             logger.warning("Wi-Fi watch stopped: %s", error)
             publish("no adapter")
         log.delete_old(time.time())
+        try:
+            guard.check(time.time())
+        except OSError as error:
+            logger.warning("Could not check the cameras: %s", error)
+        guard.publish(listening=False)
         time.sleep(15)
 
 

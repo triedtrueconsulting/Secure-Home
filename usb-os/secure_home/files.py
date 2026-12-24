@@ -21,6 +21,10 @@ DEVICES = STATE / "devices.json"
 WIFI_LOG = STATE / "wifi-log.json"
 WIFI_NOW = RUN / "wifi.json"
 WIFI_SEEN = STATE / "wifi-seen.json"
+# Attacks, copied networks, hotspots, quiet cameras and arrivals
+WIFI_EVENTS = STATE / "wifi-events.json"
+PROTECTION_NOW = RUN / "protection.json"
+PROTECTION_SEEN = STATE / "protection-seen.json"
 # Writing here turns the screen on and plays the alert sound.
 WAKE = RUN / "wake"
 IDLE = RUN / "kiosk" / "idle"
@@ -40,6 +44,10 @@ DEFAULT_SETTINGS = {
         # Ignore anything weaker than this, in dBm. Closer to 0 means nearer.
         "min_signal": -75,
         "keep_days": 14,
+        # Only for a camera network made by a separate router or access point:
+        # its name, and the addresses of the farm's own transmitters.
+        "network": "",
+        "access_points": [],
     },
 }
 

@@ -20,6 +20,7 @@ class WatchTest(unittest.TestCase):
             "CLIPS": base / "clips",
             "WIFI_LOG": base / "log.json",
             "WIFI_NOW": base / "wifi.json",
+            "WIFI_EVENTS": base / "events.json",
         }
         for name, path in places.items():
             self.patch(mock.patch.object(files, name, path))

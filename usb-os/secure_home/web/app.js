@@ -1,3 +1,4 @@
+import { drawProtection } from "./protection.js";
 import { alertTitle, clockTime, distanceMark, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
 
 const REFRESH_SECONDS = 5;
@@ -113,7 +114,7 @@ async function setSilent(silent) {
 }
 
 async function markSeen() {
-  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen" };
+  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen", protection: "/api/protection/seen" };
   await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
   await refresh();
 }
@@ -251,6 +252,15 @@ async function showNearby() {
     min_signal.value = nearby.settings.min_signal;
     keep_days.value = nearby.settings.keep_days;
     camera.value = nearby.settings.camera;
+  }
+  const protection = await get("/api/protection");
+  const editing = $("#protection").contains(document.activeElement) && document.activeElement.matches("input");
+  if (!editing && changed("protection", protection)) {
+    drawProtection($("#protection"), protection, async (action, body) => {
+      await post(`/api/protection/${action}`, body);
+      document.activeElement.blur();
+      await refresh();
+    });
   }
   if (status.bluetooth && !bluetoothShown) {
     bluetoothShown = true;
