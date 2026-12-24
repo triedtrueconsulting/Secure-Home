@@ -22,17 +22,116 @@ class FaceRecognizer(ABC):
     def __init__(self, config: FrigateConfig) -> None:
         self.config = config
         self.landmark_detector: cv2.face.Facemark | None = None
+        self.mean_embs: dict[str, np.ndarray] = {}
+        self.embedding_cache: dict[str, tuple[int, np.ndarray]] = {}
+        self.model_builder_queue: queue.Queue | None = None
+        self.rebuild_required = False
         self.init_landmark_detector()
 
     @abstractmethod
+    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
+        """Align a cropped face and return its embedding."""
+
+    def clear(self) -> None:
+        """Clear the built model so the next build reads the current library."""
+        self.mean_embs = {}
+
+        # a build that is still running has already read the old library
+        if self.model_builder_queue is not None:
+            self.rebuild_required = True
+
+    def is_ready(self) -> bool:
+        """Return if there are trained faces, starting a build when there are none."""
+        if not self.landmark_detector or not self.mean_embs:
+            self.build()
+
+        return bool(self.mean_embs)
+
+    def load_library_embeddings(self) -> dict[str, list[np.ndarray]]:
+        """Embed every image in the face library, reusing unchanged images."""
+        embeddings: dict[str, list[np.ndarray]] = {}
+        cache: dict[str, tuple[int, np.ndarray]] = {}
+
+        for name in os.listdir(FACE_DIR):
+            face_folder = os.path.join(FACE_DIR, name)
+
+            if name == "train" or not os.path.isdir(face_folder):
+                continue
+
+            embeddings[name] = []
+
+            for image in os.listdir(face_folder):
+                path = os.path.join(face_folder, image)
+
+                try:
+                    modified = os.stat(path).st_mtime_ns
+                except FileNotFoundError:
+                    # removed from the library while it was being read
+                    continue
+
+                cached = self.embedding_cache.get(path)
+
+                if cached is None or cached[0] != modified:
+                    img = cv2.imread(path)
+
+                    if img is None:
+                        continue  # type: ignore[unreachable]
+
+                    cached = (modified, self.embed_face(img))
+
+                cache[path] = cached
+                embeddings[name].append(cached[1])
+
+        # replacing the cache drops images that are no longer in the library
+        self.embedding_cache = cache
+        return embeddings
+
+    def run_build_task(self) -> None:
+        """Read the face library in a background thread."""
+        builder_queue: queue.Queue = queue.Queue()
+        self.model_builder_queue = builder_queue
+        self.rebuild_required = False
+
+        def build_model() -> None:
+            face_embeddings_map: dict[str, list[np.ndarray]] = {}
+
+            try:
+                face_embeddings_map = self.load_library_embeddings()
+            except Exception:
+                logger.exception("Failed to build face recognition model")
+
+            # always report back, otherwise no later build could ever start
+            builder_queue.put(face_embeddings_map)
+
+        threading.Thread(target=build_model, daemon=True).start()
+
     def build(self) -> None:
         """Build face recognition model."""
-        pass
+        if not self.landmark_detector:
+            self.init_landmark_detector()
+            return
 
-    @abstractmethod
-    def clear(self) -> None:
-        """Clear current built model."""
-        pass
+        if self.model_builder_queue is None:
+            self.run_build_task()
+            return
+
+        try:
+            face_embeddings_map = self.model_builder_queue.get(timeout=0.1)
+        except queue.Empty:
+            return
+
+        self.model_builder_queue = None
+
+        if self.rebuild_required:
+            self.run_build_task()
+            return
+
+        self.mean_embs = {
+            name: build_class_mean(embs)
+            for name, embs in face_embeddings_map.items()
+            if embs
+        }
+        logger.debug("Finished building face recognition model")
 
     @abstractmethod
     def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
@@ -219,84 +318,15 @@ def similarity_to_confidence(
 class FaceNetRecognizer(FaceRecognizer):
     def __init__(self, config: FrigateConfig):
         super().__init__(config)
-        self.mean_embs: dict[str, np.ndarray] = {}
         self.face_embedder: FaceNetEmbedding = FaceNetEmbedding()
-        self.model_builder_queue: queue.Queue | None = None
 
-    def clear(self) -> None:
-        self.mean_embs = {}
-
-    def run_build_task(self) -> None:
-        self.model_builder_queue = queue.Queue()
-
-        def build_model() -> None:
-            face_embeddings_map: dict[str, list[np.ndarray]] = {}
-            idx = 0
-
-            dir = FACE_DIR
-            for name in os.listdir(dir):
-                if name == "train":
-                    continue
-
-                face_folder = os.path.join(dir, name)
-
-                if not os.path.isdir(face_folder):
-                    continue
-
-                face_embeddings_map[name] = []
-                for image in os.listdir(face_folder):
-                    img = cv2.imread(os.path.join(face_folder, image))
-
-                    if img is None:
-                        continue  # type: ignore[unreachable]
-
-                    img = self.align_face(img, img.shape[1], img.shape[0])
-                    emb = self.face_embedder([img])[0].squeeze()
-                    face_embeddings_map[name].append(emb)
-
-                idx += 1
-
-            assert self.model_builder_queue is not None
-            self.model_builder_queue.put(face_embeddings_map)
-
-        thread = threading.Thread(target=build_model, daemon=True)
-        thread.start()
-
-    def build(self) -> None:
-        if not self.landmark_detector:
-            self.init_landmark_detector()
-            return None
-
-        if self.model_builder_queue is not None:
-            try:
-                face_embeddings_map: dict[str, list[np.ndarray]] = (
-                    self.model_builder_queue.get(timeout=0.1)
-                )
-                self.model_builder_queue = None
-            except queue.Empty:
-                return
-        else:
-            self.run_build_task()
-            return
-
-        if not face_embeddings_map:
-            return
-
-        for name, embs in face_embeddings_map.items():
-            if embs:
-                self.mean_embs[name] = build_class_mean(embs)
-
-        logger.debug("Finished building ArcFace model")
+    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
+        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
+        return np.asarray(self.face_embedder([img])[0].squeeze())
 
     def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        if not self.landmark_detector:
+        if not self.is_ready():
             return None
-
-        if not self.mean_embs:
-            self.build()
-
-            if not self.mean_embs:
-                return None
 
         # face recognition is best run on grayscale images
 
@@ -304,8 +334,7 @@ class FaceNetRecognizer(FaceRecognizer):
         blur_reduction = self.get_blur_confidence_reduction(face_image)
 
         # align face and run recognition
-        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
-        embedding = self.face_embedder([img])[0].squeeze()
+        embedding = self.embed_face(face_image)
 
         score: float = 0
         label = ""
@@ -330,84 +359,15 @@ class FaceNetRecognizer(FaceRecognizer):
 class ArcFaceRecognizer(FaceRecognizer):
     def __init__(self, config: FrigateConfig):
         super().__init__(config)
-        self.mean_embs: dict[str, np.ndarray] = {}
         self.face_embedder: ArcfaceEmbedding = ArcfaceEmbedding(config.face_recognition)
-        self.model_builder_queue: queue.Queue | None = None
 
-    def clear(self) -> None:
-        self.mean_embs = {}
-
-    def run_build_task(self) -> None:
-        self.model_builder_queue = queue.Queue()
-
-        def build_model() -> None:
-            face_embeddings_map: dict[str, list[np.ndarray]] = {}
-            idx = 0
-
-            dir = FACE_DIR
-            for name in os.listdir(dir):
-                if name == "train":
-                    continue
-
-                face_folder = os.path.join(dir, name)
-
-                if not os.path.isdir(face_folder):
-                    continue
-
-                face_embeddings_map[name] = []
-                for image in os.listdir(face_folder):
-                    img = cv2.imread(os.path.join(face_folder, image))
-
-                    if img is None:
-                        continue  # type: ignore[unreachable]
-
-                    img = self.align_face(img, img.shape[1], img.shape[0])
-                    emb = self.face_embedder([img])[0].squeeze()  # type: ignore[arg-type]
-                    face_embeddings_map[name].append(emb)
-
-                idx += 1
-
-            assert self.model_builder_queue is not None
-            self.model_builder_queue.put(face_embeddings_map)
-
-        thread = threading.Thread(target=build_model, daemon=True)
-        thread.start()
-
-    def build(self) -> None:
-        if not self.landmark_detector:
-            self.init_landmark_detector()
-            return None
-
-        if self.model_builder_queue is not None:
-            try:
-                face_embeddings_map: dict[str, list[np.ndarray]] = (
-                    self.model_builder_queue.get(timeout=0.1)
-                )
-                self.model_builder_queue = None
-            except queue.Empty:
-                return
-        else:
-            self.run_build_task()
-            return
-
-        if not face_embeddings_map:
-            return
-
-        for name, embs in face_embeddings_map.items():
-            if embs:
-                self.mean_embs[name] = build_class_mean(embs)
-
-        logger.debug("Finished building ArcFace model")
+    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
+        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
+        return np.asarray(self.face_embedder([img])[0].squeeze())  # type: ignore[arg-type]
 
     def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        if not self.landmark_detector:
+        if not self.is_ready():
             return None
-
-        if not self.mean_embs:
-            self.build()
-
-            if not self.mean_embs:
-                return None
 
         # face recognition is best run on grayscale images
 
@@ -415,8 +375,7 @@ class ArcFaceRecognizer(FaceRecognizer):
         blur_reduction = self.get_blur_confidence_reduction(face_image)
 
         # align face and run recognition
-        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
-        embedding = self.face_embedder([img])[0].squeeze()  # type: ignore[arg-type]
+        embedding = self.embed_face(face_image)
 
         score: float = 0
         label = ""
