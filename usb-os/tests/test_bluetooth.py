@@ -1,6 +1,8 @@
 import hashlib
 import hmac
+import http.server
 import json
+import queue
 import socket
 import struct
 import sys
@@ -412,6 +414,34 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.send(self.packet(6, key="22" * 32)), {})
         self.assertEqual(self.send(self.packet(7, sensor=b"other")), {})
         self.assertEqual(self.send(*(good[:n] for n in range(len(good)))), {})
+
+
+class PhoneAlertTest(unittest.TestCase):
+    def test_priority_is_set_only_when_urgent(self):
+        requests = queue.Queue()
+
+        class Ntfy(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                requests.put((self.headers["Priority"], body.decode()))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Ntfy)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        section = {"ntfy_url": f"http://127.0.0.1:{server.server_port}/farm"}
+        with mock.patch.object(alerts, "_section", return_value=section):
+            alerts.send("Gate", "Check the cameras.")
+            self.assertEqual(
+                requests.get(timeout=5), (None, "Gate\nCheck the cameras.")
+            )
+            alerts.send("Gate", "Check the cameras.", urgent=True)
+            self.assertEqual(requests.get(timeout=5)[0], "urgent")
 
 
 class SettingsTest(Files):

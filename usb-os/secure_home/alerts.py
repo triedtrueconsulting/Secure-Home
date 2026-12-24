@@ -43,17 +43,21 @@ def wake() -> None:
         log.warning("Could not wake the screen: %s", error)
 
 
-def send(title: str, text: str) -> None:
-    """Send a phone alert, if an ntfy address is set. Never waits or raises."""
+def send(title: str, text: str, urgent: bool = False) -> None:
+    """Send a phone alert, if an ntfy address is set. Never waits or raises.
+
+    An urgent one uses ntfy's highest priority, the loudest on the phone.
+    """
     url = _section("alerts").get("ntfy_url")
     if url:
         body = f"{title}\n{text}".encode()
-        threading.Thread(target=_post, args=(url, body), daemon=True).start()
+        headers = {"Priority": "urgent"} if urgent else {}
+        threading.Thread(target=_post, args=(url, body, headers), daemon=True).start()
 
 
-def _post(url: str, body: bytes) -> None:
+def _post(url: str, body: bytes, headers: dict) -> None:
     try:
-        request = urllib.request.Request(url, data=body, method="POST")
+        request = urllib.request.Request(url, data=body, headers=headers)
         urllib.request.urlopen(request, timeout=5).close()
     except (OSError, ValueError) as error:
         log.warning("Phone alert not sent: %s", error)
