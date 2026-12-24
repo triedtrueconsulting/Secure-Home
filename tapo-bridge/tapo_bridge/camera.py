@@ -1,13 +1,16 @@
 """Talk to one Tapo battery camera over the local network, using pytapo."""
 
 import asyncio
+import json
 import logging
 import time
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from pytapo import Tapo
+from pytapo.media_stream._utils import StreamType
 from pytapo.media_stream.downloader import Downloader
 
 from .clips import Clip
@@ -126,6 +129,65 @@ class TapoCamera:
         async for status in downloader.download():
             action = status["currentAction"]
         return action
+
+    def request(self, requests: dict[str, dict]) -> dict[str, dict]:
+        """Ask several things in one message. Answers the camera refused are left out."""
+        replies = self._tapo.executeFunction(
+            "multipleRequest",
+            {
+                "requests": [
+                    {"method": method, "params": params}
+                    for method, params in requests.items()
+                ]
+            },
+        )
+        return {
+            reply["method"]: reply.get("result") or {}
+            for reply in replies
+            if reply.get("error_code") == 0 and reply.get("method") in requests
+        }
+
+    def live(self, write: Callable[[bytes], object], seconds: float) -> None:
+        """Pass live MPEG-TS video to write until the time is up."""
+        # This may ask the camera something, which cannot be done inside asyncio.run.
+        session = self._tapo.getMediaSession(StreamType.Stream)
+        asyncio.run(self._live(session, write, seconds))
+
+    async def _live(
+        self, session, write: Callable[[bytes], object], seconds: float
+    ) -> None:
+        preview = {"audio": ["default"], "channels": [0], "resolutions": ["HD"]}
+        payload = {
+            "type": "request",
+            "seq": 1,
+            "params": {"preview": preview, "method": "get"},
+        }
+        received = False
+        session.set_window_size(50)
+        try:
+            async with asyncio.timeout(seconds), session:
+                async for reply in session.transceive(json.dumps(payload)):
+                    if reply.mimetype == "video/mp2t":
+                        received = True
+                        try:
+                            write(reply.plaintext)
+                        except OSError:
+                            return  # the viewer left
+                    elif reply.mimetype == "application/json":
+                        self._check_live_reply(json.loads(reply.plaintext))
+        except TimeoutError:
+            if not received:
+                raise
+        if not received:
+            raise DownloadError("The camera sent no live video")
+
+    @staticmethod
+    def _check_live_reply(reply: dict) -> None:
+        code = (reply.get("params") or {}).get("error_code")
+        if code in Downloader.BUSY_ERROR_CODES:
+            raise CameraBusyError("The camera is in use by another viewer")
+        if code:
+            raise DownloadError(f"The camera refused live view (error {code})")
 
     def close(self) -> None:
         self._tapo.close()

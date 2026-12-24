@@ -1,10 +1,13 @@
 """Load and check the bridge settings."""
 
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 import yaml
+
+from .settings import check_settings
 
 
 class ConfigError(ValueError):
@@ -23,6 +26,8 @@ class Config:
     width: int = 2560
     height: int = 1440
     fps: int = 10
+    # Wanted camera settings, by camera name.
+    settings: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 LIMITS = {
@@ -43,7 +48,7 @@ def load_config(path: Path) -> Config:
     if not isinstance(raw, dict):
         raise ConfigError("The settings file is empty or is not a list of settings")
 
-    unknown = raw.keys() - {field.name for field in fields(Config)}
+    unknown = raw.keys() - ({item.name for item in fields(Config)} - {"settings"})
     if unknown:
         raise ConfigError(f"Unknown settings: {', '.join(sorted(map(str, unknown)))}")
 
@@ -51,7 +56,7 @@ def load_config(path: Path) -> Config:
     if not isinstance(cameras, dict) or not cameras:
         raise ConfigError("Add at least one camera under 'cameras'")
 
-    hosts = {}
+    hosts, settings = {}, {}
     for name, camera in cameras.items():
         if not re.fullmatch(r"[A-Za-z0-9_]+", str(name)):
             raise ConfigError(
@@ -59,11 +64,17 @@ def load_config(path: Path) -> Config:
             )
         if (
             not isinstance(camera, dict)
-            or camera.keys() != {"host"}
+            or not {"host"} <= camera.keys() <= {"host", "settings"}
             or not isinstance(camera["host"], str)
         ):
-            raise ConfigError(f"Camera '{name}' needs a 'host' and nothing else")
+            raise ConfigError(
+                f"Camera '{name}' needs a 'host', and can have 'settings'"
+            )
         hosts[str(name)] = camera["host"]
+        try:
+            settings[str(name)] = check_settings(camera.get("settings", {}))
+        except ValueError as error:
+            raise ConfigError(f"Camera '{name}': {error}") from error
 
     frigate_url = raw.pop("frigate_url", None)
     if frigate_url is not None and not re.fullmatch(
@@ -76,7 +87,7 @@ def load_config(path: Path) -> Config:
         if type(value) is not int or not low <= value <= high:
             raise ConfigError(f"'{name}' must be a whole number from {low} to {high}")
 
-    config = Config(cameras=hosts, frigate_url=frigate_url, **raw)
+    config = Config(cameras=hosts, settings=settings, frigate_url=frigate_url, **raw)
     if config.max_poll_minutes < config.poll_minutes:
         raise ConfigError("'max_poll_minutes' cannot be below 'poll_minutes'")
     if config.width % 2 or config.height % 2:

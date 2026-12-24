@@ -30,7 +30,32 @@ Set `frigate_url: http://frigate:5000` in `config.yml` and the bridge creates an
 
 At that point nobody has looked at the picture. The alert means "something moved", which can be cattle or wind, and it has no useful image. Frigate checks for people and vehicles once the clip arrives. Opening the camera in the Tapo app also wakes it and causes an alert.
 
+## Camera settings and health
+
+Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked about once an hour, the values can be that old.
+
+- **Settings:** add `settings` to a camera in `config.yml` to choose motion, person and vehicle detection, motion sensitivity, night vision, privacy mode and clip length. See `config.example.yml`. Restart the bridge after a change. It writes only what differs, at the next check.
+- **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state and clock error. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.
+
+Picture resolution can't be changed here, because the camera library has no command for it.
+
+## Live view
+
+Live view wakes the camera, so it only runs while you watch. To protect the battery, a view ends after 2 minutes, each camera allows 10 minutes an hour, and it is off below `min_battery`. Clips are not collected while you watch.
+
+1. The bridge has no password, so make it reachable only from the computer it runs on. Add this under `tapo-bridge:` in `docker-compose.yml`, then run `docker compose up -d`:
+
+   ```yaml
+       ports:
+         - "127.0.0.1:8710:8710"
+   ```
+
+2. On that computer, open `http://localhost:8710/live/barn.ts` in VLC.
+
+**Do not add the live address to Frigate or go2rtc.** Frigate's dashboard opens every stream it knows about when the page loads, which would wake the cameras each time.
+
 ## What still needs the Tapo app
+
 
 - Adding the camera to your account and Wi-Fi, and turning on the two settings in step 1 below.
 - Firmware updates. Turn on automatic updates if your camera offers it, and check the bridge after each one.
@@ -107,6 +132,7 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 
 - **Login fails:** check the password, then the Third-Party Compatibility setting from step 1. The bridge waits longer after each failure because repeated bad logins lock the camera.
 - **Checks fail now and then:** connect only one program to each camera. Don't run this bridge and the Home Assistant Tapo integration on the same one.
+- **Live view gives an error:** 503 means the camera is busy, or a battery limit was reached. 502 means the camera did not answer.
 - **The camera answers but won't wake up:** the log says so. One owner found that a sleeping camera ignores logins that come from its own router's address. If this computer also provides the cameras' Wi-Fi, give it a second address on that network and hand out the other one as the router.
 - **The camera's clock is wrong:** see [Without internet](#without-internet).
 - **Clips are missing or late:** check that `TZ` in `.env` matches the camera's time zone.
@@ -118,8 +144,8 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 - Played clips are deleted after `retain_days`. Export anything you need as evidence from Frigate or the camera before then.
 - If Frigate is off, clips wait and play when it returns.
 - Each camera uses about a tenth of a CPU core between clips at full resolution, and more while a clip plays. If you don't need plates, setting `width: 1280` and `height: 720` lowers the work for the bridge and Frigate. Use the same size in Frigate's `detect` settings.
-- The video stream has no password. Do not publish port 8710.
-- Camera access uses [pytapo](https://github.com/JurajNyiri/pytapo), which is unofficial. A Tapo firmware update can break it.
+- The video has no password. Do not publish port 8710 to your network.
+- Camera access uses [pytapo](https://github.com/JurajNyiri/pytapo), which is unofficial. A Tapo firmware update can break it. Which settings to read, and how firmwares differ, was learned from [Tapo Control](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control) by the same author. None of its code is included.
 
 ## Tests
 

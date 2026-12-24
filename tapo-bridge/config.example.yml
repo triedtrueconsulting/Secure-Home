@@ -2,6 +2,17 @@
 cameras:
   barn: # letters, numbers and _ only; use the same name in Frigate
     host: 192.168.1.50 # reserve this address for the camera in your router
+    # Optional. The bridge keeps these as written here, and changes the camera
+    # back if someone changes them in the Tapo app. Remove a line to leave that
+    # setting alone.
+    # settings:
+    #   motion_detection: on
+    #   motion_sensitivity: normal   # low, normal or high
+    #   person_detection: on
+    #   vehicle_detection: on
+    #   night_vision: infrared       # infrared, color (uses the spotlight) or smart
+    #   privacy_mode: off            # on makes the camera blind
+    #   clip_seconds: 60             # 20 to 120; longer clips use more battery
 
 # Optional settings, shown with their defaults.
 # poll_minutes: 10       # time between checks while there are new clips (5 to 60)

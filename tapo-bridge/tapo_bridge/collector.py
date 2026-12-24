@@ -43,6 +43,7 @@ class Collector(threading.Thread):
         stopping: threading.Event,
         watcher: Watcher | None = None,
         watch_seconds: int = 0,
+        viewed_within: Callable[[float], bool] = lambda seconds: False,
     ) -> None:
         super().__init__(name=f"collect-{name}", daemon=True)
         self.camera_name = name
@@ -62,6 +63,7 @@ class Collector(threading.Thread):
         self._unfinished = False
         self._watcher = watcher
         self._watch_seconds = watch_seconds
+        self._viewed_within = viewed_within
         self._last_check: float | None = None
 
     def run(self) -> None:
@@ -74,15 +76,19 @@ class Collector(threading.Thread):
                 self.poll()
                 self._last_check = time.monotonic()
             elif self._watcher:
-                self._watcher.look(
-                    now, woken_by_us=now - self._last_check < FALL_ASLEEP_SECONDS
-                )
+                self._watcher.look(now, woken_by_us=self._woken_by_us(now))
                 self.battery = self._watcher.battery or self.battery
             now = time.monotonic()
             wait = max(self.next_check(now) - now, 0)
             if self._watcher:
                 wait = min(wait, self._watch_seconds)
             self._stopping.wait(wait)
+
+    def _woken_by_us(self, now: float) -> bool:
+        """Whether a check or a live view, not motion, explains an awake camera."""
+        return now - self._last_check < FALL_ASLEEP_SECONDS or self._viewed_within(
+            FALL_ASLEEP_SECONDS
+        )
 
     def next_check(self, now: float) -> float:
         if self._last_check is None:
