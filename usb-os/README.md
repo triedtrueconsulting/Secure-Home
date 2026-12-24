@@ -35,6 +35,17 @@ Setup checks the processor and suggests one. Many netbooks, and most Intel Atom,
 
 Full mode downloads Frigate on its first start, so it needs internet once. It uses the official Frigate 0.18.4, the version this repository is based on. To use your own build, put `FRIGATE_IMAGE=...` in `/etc/secure-home/frigate.env`.
 
+## The screen
+
+It opens on **Watch**: the newest open alert, the latest picture from each camera, and the last 24 hours.
+
+- **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
+- **Mark as seen** closes every open alert.
+- **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
+- **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
+
+Orange means unknown, or needs attention. The page answers only to this computer, so phones open Frigate instead.
+
 ## Cameras
 
 The built-in Wi-Fi card can make a private 2.4 GHz network for the cameras. Setup checks that the card supports this and says so if it doesn't. The range is about that of a phone hotspot. For more, plug an outdoor access point into the network port, turn off its own DHCP, and choose "outdoor access point" in setup.

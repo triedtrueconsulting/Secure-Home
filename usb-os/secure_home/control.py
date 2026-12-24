@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import camera_net, cameras, files
+from . import camera_net, cameras, files, watch
 
 try:
     # Added by the Bluetooth sensor
@@ -34,9 +34,12 @@ PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/watch.js": ("watch.js", "text/javascript"),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
 }
-CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+\.mp4)")
+CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+)\.(mp4|jpg)")
+FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 CHUNK = 256 * 1024
 
@@ -122,11 +125,16 @@ def status() -> dict[str, Any]:
     disk = shutil.disk_usage(files.DATA)
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
     bluetooth = bluetooth_view.view() if bluetooth_view else {}
-    alerts = {"wifi": wifi_alert(wifi), "bluetooth": bluetooth.get("alert")}
+    frigate = frigate_state(settings["mode"])
+    alerts = {
+        "camera": watch.camera_alert(settings) if frigate == "running" else None,
+        "wifi": wifi_alert(wifi),
+        "bluetooth": bluetooth.get("alert"),
+    }
     return {
         "mode": settings["mode"],
         "server": settings["server"],
-        "frigate": frigate_state(settings["mode"]),
+        "frigate": frigate,
         "address": local_address(),
         "disk_free_gb": round(disk.free / 1e9, 1),
         "disk_used_percent": round(100 * disk.used / disk.total),
@@ -212,12 +220,7 @@ def save_wifi(body: dict[str, Any]) -> None:
 
 
 def clips() -> list[dict[str, Any]]:
-    found = []
-    for path in files.CLIPS.glob("*/played/*.mp4"):
-        start, end = path.stem.split("-")
-        found.append({"camera": path.parts[-3], "start": int(start), "end": int(end)})
-    found.sort(key=lambda clip: clip["start"], reverse=True)
-    return found[:MAX_CLIPS]
+    return watch.clips()[:MAX_CLIPS]
 
 
 def add_camera(body: dict[str, Any]) -> None:
@@ -262,6 +265,8 @@ READ = {
     "/api/status": status,
     "/api/nearby": nearby,
     "/api/clips": clips,
+    "/api/watch": watch.summary,
+    "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
     "/api/camera-network": camera_network,
 }
@@ -271,6 +276,7 @@ CHANGE = {
     "/api/nearby/forget": forget,
     "/api/nearby/seen": dismiss_alert,
     "/api/nearby/settings": save_wifi,
+    "/api/watch/seen": watch.dismiss_camera_alerts,
     "/api/cameras/add": add_camera,
     "/api/cameras/remove": remove_camera,
     "/api/camera-network/internet": set_camera_internet,
@@ -293,7 +299,17 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == BLUETOOTH and bluetooth_view:
             self._send_json(200, bluetooth_view.view())
         elif match := CLIP_PATH.fullmatch(self.path):
-            self._send_clip(files.CLIPS / match[1] / "played" / match[2])
+            clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
+            if match[3] == "mp4":
+                self._send_clip(clip)
+            elif image := watch.picture(clip):
+                self._send(200, image, "image/jpeg", keep=True)
+            else:
+                self._send_json(404, {"error": "No picture"})
+        elif (match := FONT_PATH.fullmatch(self.path)) and (
+            font := WEB / "fonts" / match[1]
+        ).exists():
+            self._send(200, font.read_bytes(), "font/woff2", keep=True)
         else:
             self._send_json(404, {"error": "Not found"})
 
@@ -332,11 +348,11 @@ class Handler(BaseHTTPRequestHandler):
     def _send_json(self, code: int, data: Any) -> None:
         self._send(code, json.dumps(data).encode(), "application/json")
 
-    def _send(self, code: int, body: bytes, kind: str) -> None:
+    def _send(self, code: int, body: bytes, kind: str, keep: bool = False) -> None:
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "max-age=86400" if keep else "no-store")
         self.end_headers()
         self.wfile.write(body)
 

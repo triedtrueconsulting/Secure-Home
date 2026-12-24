@@ -2,22 +2,36 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Secure-Home</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.svg">
 <link rel="stylesheet" href="style.css">
 <body>
 <header>
-  <strong>Secure-Home</strong>
-  <nav>
+  <strong><img src="logo.svg" alt="">Secure-Home</strong>
+  <nav aria-label="Pages">
+    <button data-tab="watch">Watch</button>
     <button data-tab="cameras">Cameras</button>
+    <button data-tab="vehicles" hidden>Vehicles</button>
     <button data-tab="nearby">Nearby</button>
     <button data-tab="system">System</button>
   </nav>
-  <button id="alert" title="Dismiss" hidden></button>
+  <button id="alert" hidden>Open the alert</button>
+  <button id="go-silent" class="quiet" hidden>Go silent</button>
   <span id="battery"></span>
   <time id="clock"></time>
 </header>
 
+<div id="silent-band" role="status" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 9.5-4.9M18 9c0 5 2 7 2 7H8M4 16s2-2 2-7M10 20h4M3 3l18 18"/></svg>
+  <div><strong>Silent mode is on. You won't be alerted</strong> Phone alerts, sounds and pop-ups are off. Everything is still recorded.</div>
+  <button id="end-silent">Turn alerts back on</button>
+</div>
+
+<main id="watch"></main>
+<main id="vehicles"></main>
+
 <main id="cameras">
-  <div id="frigate-wait" hidden><p></p></div>
+  <div id="frigate-wait" hidden><img src="logo.svg" alt=""><p></p></div>
   <iframe id="frigate" title="Frigate" allow="autoplay; fullscreen" hidden></iframe>
   <div id="library" hidden>
     <video id="player" controls hidden></video>
@@ -77,6 +91,7 @@
     </p>
     <p id="confirm" hidden><span></span> <button id="confirm-yes">Yes</button> <button class="quiet" id="confirm-no">No</button></p>
     <p class="error" id="power-error"></p>
+    <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The Barlow typeface is used under the SIL Open Font License.</p>
   </section>
   <section data-mode="full">
     <h2>Watch from a phone</h2>
@@ -116,7 +131,8 @@
   </section>
 </main>
 
-<div id="asleep" hidden><time></time><p id="asleep-alert"></p><p>Still watching. Press a key or move the mouse.</p></div>
+<div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
+<div id="starting"><img src="logo.svg" alt=""><strong>Secure-Home</strong><p>Starting</p></div>
 <script src="app.js" type="module"></script>
 </body>
 </html>

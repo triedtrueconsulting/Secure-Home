@@ -30,7 +30,7 @@ class Kiosk(Gtk.Window):
             ),
         )
         background = Gdk.RGBA()
-        background.parse("#14171a")
+        background.parse("#121314")
         self.view.set_background_color(background)
         settings = self.view.get_settings()
         settings.set_enable_developer_extras(False)
