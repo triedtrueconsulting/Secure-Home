@@ -35,6 +35,8 @@ Setup checks the processor and suggests one. Many netbooks, and most Intel Atom,
 
 Full mode downloads Frigate on its first start, so it needs internet once. It uses the official Frigate 0.18.4, the version this repository is based on. To use your own build, put `FRIGATE_IMAGE=...` in `/etc/secure-home/frigate.env`.
 
+On a processor with fewer than four cores, cameras you add are searched for people and vehicles in a picture of 640x360, while recordings keep their full size. People far away are harder to spot that way. To change it, edit the camera's `detect` size in Frigate.
+
 ## The screen
 
 It opens on **Watch**: the newest open alert, every camera, the last 24 hours and the past 7 nights by hour, what is in range now, and a check of every camera and sensor.

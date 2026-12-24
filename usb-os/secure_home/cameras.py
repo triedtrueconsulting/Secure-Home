@@ -1,9 +1,11 @@
 """Add and remove Tapo cameras for the bridge, and for Frigate in full mode."""
 
 import ipaddress
+import os
 import re
 import subprocess
 from io import StringIO
+from pathlib import Path
 
 import yaml
 from ruamel.yaml import YAML
@@ -13,6 +15,11 @@ from . import camera_net, files
 # Smaller than the camera's own picture. Making the stream costs processor time all
 # day, and Frigate looks for people and vehicles in a much smaller picture anyway.
 WIDTH, HEIGHT, FPS = 1280, 720, 5
+# With fewer cores, Frigate looks for people in a smaller picture. In a test with two
+# cores it then skipped about a fifth of the pictures of a clip instead of two fifths.
+ENOUGH_CORES = 4
+SMALL_WIDTH, SMALL_HEIGHT = 640, 360
+CPU_INFO = Path("/proc/cpuinfo")
 # What a small computer keeps up with.
 MAX_CAMERAS = 3
 # Space for played clips. In Lite mode they are the only recordings.
@@ -165,7 +172,23 @@ def _edit_frigate(change) -> None:
     files.write_text(files.FRIGATE_CONFIG, text.getvalue())
 
 
+def core_count() -> int:
+    text = CPU_INFO.read_text()
+    sockets = re.findall(r"^physical id\s*: (\d+)$", text, re.MULTILINE)
+    cores = re.findall(r"^core id\s*: (\d+)$", text, re.MULTILINE)
+    # Two threads of one core have the same pair of numbers.
+    return len(set(zip(sockets, cores, strict=False))) or os.cpu_count() or 1
+
+
+def detect_size() -> tuple[int, int]:
+    """The picture Frigate searches. Recordings keep their full size."""
+    if core_count() < ENOUGH_CORES:
+        return SMALL_WIDTH, SMALL_HEIGHT
+    return WIDTH, HEIGHT
+
+
 def _add_to_frigate(config: dict, name: str) -> None:
+    width, height = detect_size()
     go2rtc = config.setdefault("go2rtc", {})
     streams = go2rtc.setdefault("streams", {})
     streams[name] = f"http://host.docker.internal:8710/{name}.ts"
@@ -184,7 +207,7 @@ def _add_to_frigate(config: dict, name: str) -> None:
                 }
             ]
         },
-        "detect": {"width": WIDTH, "height": HEIGHT, "fps": FPS},
+        "detect": {"width": width, "height": height, "fps": FPS},
         "motion": {
             "mask": {
                 "recorded_time": {

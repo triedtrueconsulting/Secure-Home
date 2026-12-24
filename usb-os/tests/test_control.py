@@ -191,6 +191,7 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(status, 200 if number <= 3 else 400)
         self.assertEqual(yaml.safe_load(files.TAPO_CONFIG.read_text())["max_gb"], 12)
 
+    @mock.patch.object(cameras, "core_count", lambda: 4)
     def test_adding_a_camera_in_full_mode(self):
         files.write_json(files.SETTINGS, {"mode": "full"})
         camera = {"name": "barn", "host": "192.168.1.50", "password": 'a"b$c\\d'}
@@ -213,6 +214,24 @@ class ControlTest(unittest.TestCase):
         config = yaml.safe_load(files.FRIGATE_CONFIG.read_text())
         self.assertEqual(list(config["cameras"]), ["gate"])
         self.assertEqual(list(config["go2rtc"]["streams"]), ["gate"])
+
+    def test_few_cores_search_a_smaller_picture(self):
+        files.write_json(files.SETTINGS, {"mode": "full"})
+        info = files.SETTINGS.with_name("cpuinfo")
+        # Two cores with two threads each
+        info.write_text(
+            "".join(f"physical id\t: 0\ncore id\t\t: {n}\n\n" for n in (0, 1, 0, 1))
+        )
+        camera = {"name": "barn", "host": "192.168.1.50", "password": "p"}
+        with mock.patch.object(cameras, "CPU_INFO", info):
+            self.assertEqual(cameras.core_count(), 2)
+            self.assertEqual(self.post("/api/cameras/add", camera)[0], 200)
+        config = yaml.safe_load(files.FRIGATE_CONFIG.read_text())
+        detect = config["cameras"]["barn"]["detect"]
+        self.assertEqual((detect["width"], detect["height"]), (640, 360))
+        # The video itself, and so the recording, stays larger.
+        bridge = yaml.safe_load(files.TAPO_CONFIG.read_text())
+        self.assertEqual((bridge["width"], bridge["height"]), (1280, 720))
 
     def test_camera_mistakes_are_explained(self):
         for change in ({"name": "../x"}, {"host": "barn"}, {"password": ""}):
