@@ -2,7 +2,8 @@
 Description=Restart the computer by itself after a freeze
 
 [Service]
-Type=oneshot
+# Nothing has to wait for this.
+Type=exec
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/secure-home-watchdog
 

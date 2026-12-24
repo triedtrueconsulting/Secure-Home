@@ -1,13 +1,22 @@
 #!/bin/sh
 # Find a timer that restarts the computer when the system stops answering it. Ubuntu
 # leaves these out by default. The first two are in the chipset (Intel, AMD) and work
-# even when everything has stopped. The last one is only a program in the kernel.
-for module in iTCO_wdt sp5100_tco softdog; do
-  modprobe -q "$module"
-  udevadm settle --timeout=5
-  [ -e /dev/watchdog0 ] || continue
-  echo "Using $module"
-  # Makes systemd open it now
-  exec systemctl daemon-reexec
+# even when everything has stopped.
+modprobe -q -a iTCO_wdt sp5100_tco
+# On a slow start the chipset is found late. Loading the other one before that would
+# take its place.
+seconds=0
+while [ ! -e /dev/watchdog0 ] && [ $seconds -lt 90 ]; do
+  sleep 1
+  seconds=$((seconds + 1))
 done
-echo "No timer found. The computer will not restart by itself after a freeze."
+# Only a program in the kernel, but better than nothing
+[ -e /dev/watchdog0 ] || modprobe -q softdog
+udevadm settle --timeout=5
+if [ ! -e /dev/watchdog0 ]; then
+  echo "No timer found. The computer will not restart by itself after a freeze."
+  exit
+fi
+echo "Using $(cat /sys/class/watchdog/watchdog0/identity)"
+# Makes systemd open it now
+exec systemctl daemon-reexec
