@@ -4,7 +4,7 @@ ConditionPathExists=/etc/secure-home/tapo.yml
 After=network.target
 
 [Service]
-ExecCondition=/usr/local/sbin/secure-home-mode full
+ExecCondition=/usr/local/sbin/secure-home-mode full screen
 User=secure-home
 WorkingDirectory=/usr/lib/secure-home
 EnvironmentFile=/etc/secure-home/tapo.env

@@ -73,7 +73,15 @@ Without internet, this computer cannot download Frigate or send phone alerts." 1
   cable) box --msgbox "The network port now belongs to the cameras. Internet can come over Wi-Fi." 9 66 ;;
 esac
 box --infobox "Looking for a network..." 7 40
-until nm-online -q -t 15; do
+# Not nm-online: that is also satisfied by the camera network.
+has_internet_route() {
+  for _ in {1..15}; do
+    [ -z "$(ip route show default)" ] || return 0
+    sleep 1
+  done
+  return 1
+}
+until has_internet_route; do
   choice=$(box --nocancel --menu "There is no network connection yet." 13 66 3 \
     wifi "Choose a Wi-Fi network" \
     retry "I plugged in a cable, look again" \

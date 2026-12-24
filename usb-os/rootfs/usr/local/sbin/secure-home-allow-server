@@ -1,0 +1,9 @@
+#!/bin/sh
+# Let the computer that runs Frigate read the Tapo video from this one.
+set -eu
+cd /usr/lib/secure-home
+server=$(python3 -c 'from secure_home.files import load_settings
+print(load_settings()["server"].split(":")[0])')
+address=$(getent ahostsv4 "$server" | awk 'NR == 1 { print $1 }')
+nft flush set inet secure_home frigate_server
+nft add element inet secure_home frigate_server "{ $address }"

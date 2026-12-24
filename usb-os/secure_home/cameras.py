@@ -125,6 +125,7 @@ def restart_services(mode: str) -> None:
     services = {
         "full": ["secure-home-bridge", "secure-home-frigate"],
         "lite": ["secure-home-clips"],
+        "screen": ["secure-home-bridge"],
     }.get(mode, [])
     if services:
         subprocess.run(["systemctl", "--no-block", "restart", *services], check=True)

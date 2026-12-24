@@ -1,9 +1,11 @@
 [Unit]
 Description=Connect to Frigate on another computer
-After=network.target
+After=network.target nftables.service
 
 [Service]
 ExecCondition=/usr/local/sbin/secure-home-mode screen
+# Frigate on the other computer may read the Tapo video, and nobody else.
+ExecStartPre=-/usr/local/sbin/secure-home-allow-server
 ExecStart=/usr/sbin/nginx -c /etc/secure-home/screen.conf -g "daemon off; pid /run/secure-home/nginx.pid;"
 Restart=always
 RestartSec=10

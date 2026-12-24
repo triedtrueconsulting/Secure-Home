@@ -39,6 +39,8 @@ Full mode downloads Frigate on its first start, so it needs internet once. It us
 
 The built-in Wi-Fi card can make a private 2.4 GHz network for the cameras. Setup checks that the card supports this and says so if it doesn't. The range is about that of a phone hotspot. For more, plug an outdoor access point into the network port, turn off its own DHCP, and choose "outdoor access point" in setup.
 
+In Control screen mode the cameras can still join this computer. The System page shows the address to add to Frigate on the other computer, such as a TrueNAS server.
+
 To add a Tapo camera:
 
 1. Put a microSD card in it. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
