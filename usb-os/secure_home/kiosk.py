@@ -14,6 +14,8 @@ HOME = "http://127.0.0.1:8080/"
 # The control center, and Frigate inside it
 ALLOWED = (HOME, "http://127.0.0.1:5000/", "about:")
 RETRY_SECONDS = 3
+# Old graphics chips can crash the page again and again. Then draw without them.
+CRASHES_BEFORE_SIMPLE_DRAWING = 2
 
 
 class Kiosk(Gtk.Window):
@@ -38,7 +40,8 @@ class Kiosk(Gtk.Window):
         self.view.connect("context-menu", lambda *_: True)
         self.view.connect("decide-policy", self.decide)
         self.view.connect("load-failed", self.failed)
-        self.view.connect("web-process-terminated", self.failed)
+        self.crashes = 0
+        self.view.connect("web-process-terminated", self.crashed)
         self.add(self.view)
 
         # There is no window manager, so take the whole screen by hand.
@@ -66,6 +69,15 @@ class Kiosk(Gtk.Window):
             return False
         decision.ignore()
         return True
+
+    def crashed(self, *_details) -> None:
+        self.crashes += 1
+        if self.crashes == CRASHES_BEFORE_SIMPLE_DRAWING:
+            print("The page keeps crashing, drawing without the graphics chip")
+            self.view.get_settings().set_hardware_acceleration_policy(
+                WebKit2.HardwareAccelerationPolicy.NEVER
+            )
+        self.failed()
 
     def failed(self, *_details) -> bool:
         GLib.timeout_add_seconds(RETRY_SECONDS, self.retry)
