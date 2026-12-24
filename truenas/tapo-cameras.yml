@@ -1,0 +1,7 @@
+# Only used together with tapo.yaml. See "Tapo cameras without the netbook" in README.md.
+cameras:
+  barn: # letters, numbers and _ only
+    host: 192.168.1.50 # reserve this address for the camera in your router
+
+# Tells Frigate within seconds that a camera noticed something.
+frigate_url: http://frigate:5000

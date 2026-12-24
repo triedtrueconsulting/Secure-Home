@@ -1,0 +1,20 @@
+# Optional. Only for Tapo battery cameras on the same network as TrueNAS.
+# Cameras that join the netbook's Wi-Fi are handled by the netbook. Never list
+# a camera in both places: it would drain its battery twice as fast.
+services:
+  tapo-bridge:
+    build: ./tapo-bridge
+    restart: unless-stopped
+    env_file: settings.env
+    # Files in a TrueNAS share are often readable only by root and their owner.
+    user: "0:0"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      # TrueNAS doesn't build again after an update, so take the code from here.
+      - ./tapo-bridge/tapo_bridge:/app/tapo_bridge:ro
+      - ./tapo-cameras.yml:/config.yml:ro
+      - tapo-clips:/data
+    # No "ports:" on purpose. The video has no password.
+
+volumes:
+  tapo-clips:
