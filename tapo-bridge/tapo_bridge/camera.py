@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,7 @@ class TapoCamera:
         # Battery models have no separate camera account. They take "admin"
         # and the password of the Tapo account that owns them.
         self._tapo = Tapo(host, "admin", password, cloudPassword=password)
+        self._searched_to: date | None = None
 
     def battery_percent(self) -> int | None:
         value = find_value(self._tapo.getBasicInfo(), "battery_percent")
@@ -46,8 +47,13 @@ class TapoCamera:
     def clips_since(self, cursor: int) -> list[Clip]:
         """List finished recordings that started after the cursor, oldest first."""
         clips = set()
+        today = datetime.now().date()
         day = datetime.fromtimestamp(cursor).date()
-        while day <= datetime.now().date():
+        if self._searched_to:
+            # Every day searched keeps the camera awake longer, so skip the days
+            # already seen to be empty. Yesterday may still gain a late clip.
+            day = max(day, self._searched_to - timedelta(days=1))
+        while day <= today:
             for item in self._tapo.getRecordings(day.strftime("%Y%m%d")):
                 for recording in item.values():
                     clips.add(
@@ -61,7 +67,10 @@ class TapoCamera:
             - int(self._tapo.getTimeCorrection())
             - Downloader.FRESH_RECORDING_TIME_SECONDS
         )
-        return sorted(c for c in clips if c.start > cursor and c.end < settled)
+        new = sorted(c for c in clips if c.start > cursor)
+        if not new:
+            self._searched_to = today
+        return [clip for clip in new if clip.end < settled]
 
     def download(self, clip: Clip, folder: Path) -> Path:
         path = folder / clip.filename

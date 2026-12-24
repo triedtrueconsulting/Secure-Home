@@ -65,7 +65,15 @@ class TestPlayer(unittest.TestCase):
         pixels = subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-i", f"{self.url}/barn.ts"]
             + ["-t", str(seconds), "-vf", "crop=iw:ih/2:0:0,scale=1:1"]
-            + ["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+            + [
+                "-fps_mode",
+                "passthrough",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "pipe:1",
+            ],
             capture_output=True,
             check=True,
         ).stdout

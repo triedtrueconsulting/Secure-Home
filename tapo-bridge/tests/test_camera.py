@@ -99,6 +99,16 @@ class TestTapoCamera(unittest.TestCase):
         ]
         self.assertEqual(self.camera.clips_since(now - 300), [Clip(*spans[0])])
 
+    def test_quiet_days_are_searched_only_once(self):
+        searched = []
+        self.tapo.getRecordings = lambda date: searched.append(date) or []
+        cursor = int(time.time()) - 10 * 86400
+        self.camera.clips_since(cursor)
+        self.assertGreaterEqual(len(searched), 10)
+        searched.clear()
+        self.camera.clips_since(cursor)
+        self.assertEqual(len(searched), 2)
+
     def test_downloads_both_video_formats(self):
         finished = {
             "type": "notification",

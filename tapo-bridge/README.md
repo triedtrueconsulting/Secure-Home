@@ -8,17 +8,17 @@ These cameras have no RTSP feed. They sleep, wake on motion, and save a clip to 
 
 ## What to expect
 
-- **It is not live.** With the default settings, Frigate usually sees an event 1 to 15 minutes after it happened. Keep person and vehicle alerts turned on in the Tapo app for immediate warnings.
+- **It is not live.** With the default settings, Frigate can see an event up to about 35 minutes after a quiet spell, and usually within 15 minutes while clips keep coming. Keep person and vehicle alerts turned on in the Tapo app for immediate warnings.
 - **Frigate shows the time of playback.** The real time is printed in the bottom right of the picture, and listed in `playback.jsonl`.
 - **Only motion the camera noticed is available.** If the camera did not record it, Frigate cannot see it.
 - **Plates are readable only up close.** The lens is very wide. Expect about 15 feet or less, and test at night. This is an estimate from the lens angle, not a measurement.
-- **Checking uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge checks every 10 minutes and allows no less than 5. Watch the battery level for the first week.
+- **Checking uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge checks every 10 minutes while there are new clips, and slows to every 30 when it is quiet. From that report, we estimate 30 minute checks use 1 to 2% of the battery a day. Watch the level for the first week, and raise `max_poll_minutes` if the solar panel can't keep up.
 
 ## Set up
 
 You need Frigate running in Docker, and the camera on the same network with a microSD card in it. Clips saved only to a Tapo hub or the cloud are not supported.
 
-1. In the Tapo app, turn on recording to the microSD card. If the bridge cannot log in later, also turn on **Me > Third-Party Services > Third-Party Compatibility**. TP-Link [warns](https://www.tp-link.com/en/support/faq/4416) that this lowers its security protections, so leave it off if you don't need it.
+1. In the Tapo app, turn on recording to the microSD card. Then turn on **Me > Third-Party Services > Third-Party Compatibility**, which lets other software log in to the camera. TP-Link [warns](https://www.tp-link.com/en/support/faq/4416) that this can lower its security protections, so use a strong, unique password for the Tapo account.
 2. In your router, reserve an IP address for the camera.
 3. In this folder, copy `config.example.yml` to `config.yml` and `.env.example` to `.env`. Fill in the camera address, your Tapo account password and your time zone. Git ignores both copies.
 4. Create the shared network, connect Frigate to it, and start the bridge. Replace `frigate` at the end of the second line if your container has another name.
@@ -74,6 +74,7 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 ```
 
 - **Login fails:** check the password, then the Third-Party Compatibility setting from step 1. The bridge waits longer after each failure because repeated bad logins lock the camera.
+- **Checks fail now and then:** connect only one program to each camera. Don't run this bridge and the Home Assistant Tapo integration on the same one.
 - **Clips are missing or late:** check that `TZ` in `.env` matches the camera's time zone.
 - **The bridge says the camera is in use:** close the live view in the Tapo app.
 
@@ -82,7 +83,7 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 - Clips are copied, not moved. The originals stay on the camera's card.
 - Played clips are deleted after `retain_days`. Export anything you need as evidence from Frigate or the camera before then.
 - If Frigate is off, clips wait and play when it returns.
-- Each camera uses about a fifth of a CPU core while idle at full resolution, and more while a clip plays.
+- Each camera uses about a tenth of a CPU core between clips at full resolution, and more while a clip plays. If you don't need plates, setting `width: 1280` and `height: 720` lowers the work for the bridge and Frigate. Use the same size in Frigate's `detect` settings.
 - The video stream has no password. Do not publish port 8710.
 - Camera access uses [pytapo](https://github.com/JurajNyiri/pytapo), which is unofficial. A Tapo firmware update can break it.
 

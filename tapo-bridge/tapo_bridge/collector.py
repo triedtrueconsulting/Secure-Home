@@ -12,7 +12,7 @@ from .clips import Clip, ClipStore
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
-MAX_WAIT_MINUTES = 60
+MAX_FAILURE_WAIT_MINUTES = 60
 
 
 class Camera(Protocol):
@@ -29,6 +29,7 @@ class Collector(threading.Thread):
         connect: Callable[[], Camera],
         store: ClipStore,
         poll_minutes: int,
+        max_poll_minutes: int,
         min_battery: int,
         retain_days: int,
         stopping: threading.Event,
@@ -39,6 +40,8 @@ class Collector(threading.Thread):
         self._camera: Camera | None = None
         self._store = store
         self._poll_minutes = poll_minutes
+        self._max_poll_minutes = max_poll_minutes
+        self._quiet_checks = 0
         self._min_battery = min_battery
         self._retain_days = retain_days
         self._stopping = stopping
@@ -55,8 +58,14 @@ class Collector(threading.Thread):
             self._stopping.wait(self.wait_minutes() * 60)
 
     def wait_minutes(self) -> int:
-        """Wait longer after each failure: repeated bad logins lock the camera."""
-        return min(self._poll_minutes * 2**self.failures, MAX_WAIT_MINUTES)
+        """Wait longer when it is quiet, to save battery, and after failures.
+
+        Repeated bad logins lock the camera.
+        """
+        if self.failures:
+            longest = max(MAX_FAILURE_WAIT_MINUTES, self._max_poll_minutes)
+            return min(self._poll_minutes * 2**self.failures, longest)
+        return min(self._poll_minutes * 2**self._quiet_checks, self._max_poll_minutes)
 
     def poll(self) -> None:
         try:
@@ -84,9 +93,12 @@ class Collector(threading.Thread):
                 self.camera_name,
                 self.battery,
             )
+            self._quiet_checks = min(self._quiet_checks + 1, 10)
             return
 
-        for clip in camera.clips_since(self._store.cursor):
+        clips = camera.clips_since(self._store.cursor)
+        self._quiet_checks = 0 if clips else min(self._quiet_checks + 1, 10)
+        for clip in clips:
             if self._stopping.is_set():
                 return
             try:

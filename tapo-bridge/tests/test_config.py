@@ -29,6 +29,7 @@ class TestConfig(unittest.TestCase):
             camera + "poll_minutes: 1",
             camera + "poll_minutes: ten",
             camera + "width: 641",
+            camera + "poll_minutes: 60",
             camera + "pol_minutes: 10",
         ):
             with self.subTest(text), self.assertRaises(ConfigError):

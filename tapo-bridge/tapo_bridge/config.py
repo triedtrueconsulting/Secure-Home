@@ -15,6 +15,7 @@ class ConfigError(ValueError):
 class Config:
     cameras: dict[str, str]
     poll_minutes: int = 10
+    max_poll_minutes: int = 30
     min_battery: int = 20
     retain_days: int = 14
     width: int = 2560
@@ -25,6 +26,7 @@ class Config:
 LIMITS = {
     # Polling a C425 every minute has been reported to cut a 25 day charge to 2 days.
     "poll_minutes": (5, 60),
+    "max_poll_minutes": (5, 240),
     "min_battery": (0, 100),
     "retain_days": (1, 365),
     "width": (320, 3840),
@@ -66,6 +68,8 @@ def load_config(path: Path) -> Config:
             raise ConfigError(f"'{name}' must be a whole number from {low} to {high}")
 
     config = Config(cameras=hosts, **raw)
+    if config.max_poll_minutes < config.poll_minutes:
+        raise ConfigError("'max_poll_minutes' cannot be below 'poll_minutes'")
     if config.width % 2 or config.height % 2:
         raise ConfigError("'width' and 'height' must be even numbers")
     return config

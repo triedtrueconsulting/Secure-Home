@@ -46,6 +46,7 @@ def main() -> None:
             partial(TapoCamera, host, password),
             stores[name],
             config.poll_minutes,
+            config.max_poll_minutes,
             config.min_battery,
             config.retain_days,
             stopping,

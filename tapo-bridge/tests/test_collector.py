@@ -46,7 +46,7 @@ class TestCollector(unittest.TestCase):
         self.collector = self.make_collector(lambda: self.camera)
 
     def make_collector(self, connect):
-        return Collector("barn", connect, self.store, 10, 20, 14, threading.Event())
+        return Collector("barn", connect, self.store, 10, 30, 20, 14, threading.Event())
 
     def test_collects_each_clip_once(self):
         self.collector.poll()
@@ -95,6 +95,17 @@ class TestCollector(unittest.TestCase):
             collector.poll()
             waits.append(collector.wait_minutes())
         self.assertEqual(waits, [20, 40, 60, 60])
+
+    def test_checks_slow_down_when_quiet_and_speed_up_again(self):
+        self.store.cursor = SECOND.start
+        waits = []
+        for _ in range(4):
+            self.collector.poll()
+            waits.append(self.collector.wait_minutes())
+        self.assertEqual(waits, [20, 30, 30, 30])
+        self.store.cursor = FIRST.start
+        self.collector.poll()
+        self.assertEqual(self.collector.wait_minutes(), 10)
 
     def test_reconnects_after_an_error(self):
         self.camera.errors[SECOND] = OSError("connection lost")

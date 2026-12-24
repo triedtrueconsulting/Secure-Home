@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 SETTLE_SECONDS = 3
 # Long enough for Frigate to end the objects of one clip before the next.
 GAP_SECONDS = 6
+# The gray picture never changes, so fewer frames save encoding work. Do not go
+# much lower: ffmpeg needs over 20 frames to open the stream, and Frigate
+# restarts a camera that shows nothing for 20 seconds.
+IDLE_FPS = 5
 CHUNK = 188 * 64
 # About 20 seconds of video. A viewer that falls further behind is dropped.
 VIEWER_BACKLOG = 1000
@@ -84,8 +88,8 @@ class Player(threading.Thread):
                 reader.join()
 
     def _play_next(self, encoder: subprocess.Popen) -> None:
-        for _ in range(GAP_SECONDS * self._fps):
-            self._send(encoder, self._idle_frame)
+        for _ in range(GAP_SECONDS * IDLE_FPS):
+            self._send(encoder, self._idle_frame, IDLE_FPS)
         # With nobody watching, keep the clips until Frigate is back.
         if not self._viewers:
             return
@@ -101,9 +105,9 @@ class Player(threading.Thread):
             ):
                 if played_at is None:
                     for _ in range(SETTLE_SECONDS * self._fps):
-                        self._send(encoder, frame)
+                        self._send(encoder, frame, self._fps)
                     played_at = time.time()
-                self._send(encoder, frame)
+                self._send(encoder, frame, self._fps)
         finally:
             decoder.kill()
             decoder.wait()
@@ -114,9 +118,9 @@ class Player(threading.Thread):
             logger.info("%s: played %s", self.camera_name, clip.filename)
         return played_at
 
-    def _send(self, encoder: subprocess.Popen, frame: bytes) -> None:
+    def _send(self, encoder: subprocess.Popen, frame: bytes, fps: int) -> None:
         """Hand a frame to the encoder at the moment it is due."""
-        self._next_frame_at += 1 / self._fps
+        self._next_frame_at += 1 / fps
         delay = self._next_frame_at - time.monotonic()
         if delay > 0:
             time.sleep(delay)
@@ -150,9 +154,12 @@ class Player(threading.Thread):
     def _start_encoder(self) -> subprocess.Popen:
         return subprocess.Popen(
             ["ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p"]
-            + ["-s", f"{self._width}x{self._height}", "-r", str(self._fps)]
-            + ["-i", "pipe:0", "-c:v", "libx264", "-preset", "superfast"]
-            + ["-tune", "zerolatency", "-crf", "21", "-g", str(self._fps * 2)]
+            # Frames arrive at two speeds, so time them by the clock in milliseconds.
+            + ["-s", f"{self._width}x{self._height}", "-framerate", "1000"]
+            + ["-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]
+            + ["-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "superfast"]
+            + ["-tune", "zerolatency", "-crf", "21", "-g", "600"]
+            + ["-force_key_frames", "expr:gte(t,n_forced*2)"]
             + ["-f", "mpegts", "-flush_packets", "1", "pipe:1"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
