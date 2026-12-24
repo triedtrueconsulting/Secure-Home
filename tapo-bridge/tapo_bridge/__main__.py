@@ -8,16 +8,30 @@ import threading
 from functools import partial
 from pathlib import Path
 
+from .alerts import send_motion_alert
 from .camera import TapoCamera
 from .clips import ClipStore
 from .collector import Collector
-from .config import ConfigError, load_config
+from .config import Config, ConfigError, load_config
+from .discovery import ask_twice
 from .player import Player
 from .server import BridgeServer
+from .watcher import Watcher
 
 logger = logging.getLogger(__name__)
 
 PORT = 8710
+
+
+def make_watcher(name: str, host: str, config: Config) -> Watcher | None:
+    if not config.watch_seconds:
+        return None
+
+    def on_motion() -> None:
+        if config.frigate_url:
+            send_motion_alert(config.frigate_url, name)
+
+    return Watcher(name, partial(ask_twice, host), on_motion)
 
 
 def main() -> None:
@@ -50,6 +64,8 @@ def main() -> None:
             config.min_battery,
             config.retain_days,
             stopping,
+            make_watcher(name, host, config),
+            config.watch_seconds,
         )
 
     server = BridgeServer(("", PORT), players, collectors, stores)

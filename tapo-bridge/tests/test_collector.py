@@ -51,6 +51,7 @@ class TestCollector(unittest.TestCase):
     def test_collects_each_clip_once(self):
         self.collector.poll()
         self.assertEqual(self.store.pending_clips(), [FIRST, SECOND])
+        self.assertTrue(self.camera.closed)
         self.store.finish(FIRST, 1.0)
         self.collector.poll()
         self.assertEqual(self.store.pending_clips(), [SECOND])
@@ -72,9 +73,11 @@ class TestCollector(unittest.TestCase):
         self.camera.errors[FIRST] = CameraBusyError("busy")
         for _ in range(5):
             self.collector.poll()
+        self.assertTrue(self.collector._unfinished)
         self.assertEqual(self.store.pending_clips(), [])
         del self.camera.errors[FIRST]
         self.collector.poll()
+        self.assertFalse(self.collector._unfinished)
         self.assertEqual(self.store.pending_clips(), [FIRST, SECOND])
 
     def test_broken_clip_is_skipped_after_three_tries(self):

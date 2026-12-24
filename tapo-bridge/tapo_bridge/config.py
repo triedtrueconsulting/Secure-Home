@@ -16,6 +16,8 @@ class Config:
     cameras: dict[str, str]
     poll_minutes: int = 10
     max_poll_minutes: int = 30
+    watch_seconds: int = 10
+    frigate_url: str | None = None
     min_battery: int = 20
     retain_days: int = 14
     width: int = 2560
@@ -27,6 +29,7 @@ LIMITS = {
     # Polling a C425 every minute has been reported to cut a 25 day charge to 2 days.
     "poll_minutes": (5, 60),
     "max_poll_minutes": (5, 240),
+    "watch_seconds": (0, 60),
     "min_battery": (0, 100),
     "retain_days": (1, 365),
     "width": (320, 3840),
@@ -62,12 +65,18 @@ def load_config(path: Path) -> Config:
             raise ConfigError(f"Camera '{name}' needs a 'host' and nothing else")
         hosts[str(name)] = camera["host"]
 
+    frigate_url = raw.pop("frigate_url", None)
+    if frigate_url is not None and not re.fullmatch(
+        r"https?://\S+[^/\s]", str(frigate_url)
+    ):
+        raise ConfigError("'frigate_url' must look like http://frigate:5000")
+
     for name, value in raw.items():
         low, high = LIMITS[name]
         if type(value) is not int or not low <= value <= high:
             raise ConfigError(f"'{name}' must be a whole number from {low} to {high}")
 
-    config = Config(cameras=hosts, **raw)
+    config = Config(cameras=hosts, frigate_url=frigate_url, **raw)
     if config.max_poll_minutes < config.poll_minutes:
         raise ConfigError("'max_poll_minutes' cannot be below 'poll_minutes'")
     if config.width % 2 or config.height % 2:

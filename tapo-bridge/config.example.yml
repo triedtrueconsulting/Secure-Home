@@ -6,6 +6,8 @@ cameras:
 # Optional settings, shown with their defaults.
 # poll_minutes: 10       # time between checks while there are new clips (5 to 60)
 # max_poll_minutes: 30   # when it is quiet, checks slow down to this (up to 240)
+# watch_seconds: 10      # how often to look, without waking it, if the camera noticed motion (0 = off)
+# frigate_url: http://frigate:5000  # send Frigate an alert as soon as motion is noticed (off by default)
 # min_battery: 20        # below this percentage, leave clips on the camera's card
 # retain_days: 14        # delete the bridge's copies of played clips after this long
 # width: 2560

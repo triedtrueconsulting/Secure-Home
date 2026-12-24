@@ -29,6 +29,8 @@ class TestConfig(unittest.TestCase):
             camera + "poll_minutes: 1",
             camera + "poll_minutes: ten",
             camera + "width: 641",
+            camera + "frigate_url: frigate",
+            camera + "watch_seconds: 90",
             camera + "poll_minutes: 60",
             camera + "pol_minutes: 10",
         ):

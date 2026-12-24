@@ -8,11 +8,34 @@ These cameras have no RTSP feed. They sleep, wake on motion, and save a clip to 
 
 ## What to expect
 
-- **It is not live.** With the default settings, Frigate can see an event up to about 35 minutes after a quiet spell, and usually within 15 minutes while clips keep coming. Keep person and vehicle alerts turned on in the Tapo app for immediate warnings.
+- **It is not live.** The clip reaches Frigate minutes after the event. See [Motion alerts](#motion-alerts) for a faster warning.
 - **Frigate shows the time of playback.** The real time is printed in the bottom right of the picture, and listed in `playback.jsonl`.
 - **Only motion the camera noticed is available.** If the camera did not record it, Frigate cannot see it.
 - **Plates are readable only up close.** The lens is very wide. Expect about 15 feet or less, and test at night. This is an estimate from the lens angle, not a measurement.
-- **Checking uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge checks every 10 minutes while there are new clips, and slows to every 30 when it is quiet. From that report, we estimate 30 minute checks use 1 to 2% of the battery a day. Watch the level for the first week, and raise `max_poll_minutes` if the solar panel can't keep up.
+- **Logging in to the camera uses battery.** One C425 owner [measured](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1403) that checking every minute cut a charge from about 25 days to under 2. The bridge logs in as rarely as it can, as described below.
+
+## How it decides when to check
+
+A sleeping camera answers one kind of network message without waking up. The bridge sends it every 10 seconds to see whether the camera is asleep. A camera that wakes by itself has noticed motion.
+
+- **After motion:** the bridge waits for the camera to go back to sleep, then collects the clip about 75 seconds later. It leaves at least 10 minutes between checks.
+- **When quiet:** it checks once an hour in case it missed something.
+- **If watching doesn't work on your camera:** it falls back to a check every 10 minutes, slowing to every 30 when quiet. Frigate can then see an event up to about 35 minutes late.
+
+This was [worked out by the owner of a C460](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1503). Whether a C425 does the same, and how much battery the question itself uses, is not known yet. Watch the battery level for the first week. `watch_seconds: 0` turns it off.
+
+## Motion alerts
+
+Set `frigate_url: http://frigate:5000` in `config.yml` and the bridge creates an alert in Frigate within about 10 seconds of the camera waking up. To get it on your phone, turn on [Frigate's notifications](https://docs.frigate.video/configuration/notifications).
+
+At that point nobody has looked at the picture. The alert means "something moved", which can be cattle or wind, and it has no useful image. Frigate checks for people and vehicles once the clip arrives. Opening the camera in the Tapo app also wakes it and causes an alert.
+
+## What still needs the Tapo app
+
+- Adding the camera to your account and Wi-Fi, and turning on the two settings in step 1 below.
+- Firmware updates. Turn on automatic updates if your camera offers it, and check the bridge after each one.
+
+After that, the bridge doesn't need the app. Keep the app's alerts on until you have seen the bridge's alerts work reliably on your farm.
 
 ## Set up
 
