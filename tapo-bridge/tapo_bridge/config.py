@@ -23,11 +23,17 @@ class Config:
     frigate_url: str | None = None
     min_battery: int = 20
     retain_days: int = 14
+    max_gb: int = 4
+    clips_at_once: int = 1
     width: int = 2560
     height: int = 1440
     fps: int = 10
     # Wanted camera settings, by camera name.
     settings: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def max_bytes_per_camera(self) -> int:
+        return self.max_gb * 10**9 // len(self.cameras)
 
 
 LIMITS = {
@@ -37,6 +43,8 @@ LIMITS = {
     "watch_seconds": (0, 60),
     "min_battery": (0, 100),
     "retain_days": (1, 365),
+    "max_gb": (1, 1000),
+    "clips_at_once": (1, 16),
     "width": (320, 3840),
     "height": (180, 2160),
     "fps": (1, 30),

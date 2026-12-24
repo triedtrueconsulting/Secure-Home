@@ -52,12 +52,19 @@ def main() -> None:
         sys.exit("Set TAPO_PASSWORD to the password of your Tapo account")
 
     stopping = threading.Event()
+    turns = threading.Semaphore(config.clips_at_once)
     stores, players, collectors = {}, {}, {}
     caretakers, live_views = {}, {}
     for name, host in config.cameras.items():
         stores[name] = ClipStore(Path(sys.argv[2]) / name)
         players[name] = Player(
-            name, stores[name], config.width, config.height, config.fps, stopping
+            name,
+            stores[name],
+            config.width,
+            config.height,
+            config.fps,
+            stopping,
+            turns,
         )
         caretakers[name] = Caretaker(name, config.settings[name])
         # One login per camera: the collector and live view take turns on it.
@@ -75,6 +82,7 @@ def main() -> None:
             make_watcher(name, host, config),
             config.watch_seconds,
             camera.viewed_within,
+            config.max_bytes_per_camera,
         )
 
     server = BridgeServer(

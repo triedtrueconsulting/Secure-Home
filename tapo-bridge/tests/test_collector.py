@@ -64,6 +64,14 @@ class TestCollector(unittest.TestCase):
         self.collector.poll()
         self.assertEqual(self.store.pending_clips(), [FIRST, SECOND])
 
+    def test_full_storage_leaves_clips_on_the_camera(self):
+        self.collector._max_bytes = 5  # the size of one clip
+        self.collector.poll()
+        self.assertEqual(self.store.pending_clips(), [FIRST])
+        self.store.finish(FIRST, 1.0)
+        self.collector.poll()
+        self.assertEqual(self.store.pending_clips(), [SECOND])
+
     def test_unknown_battery_level_does_not_block(self):
         self.camera.battery = None
         self.collector.poll()

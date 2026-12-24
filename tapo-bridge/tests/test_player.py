@@ -34,7 +34,10 @@ class TestPlayer(unittest.TestCase):
 
         self.store = ClipStore(Path(folder.name))
         self.stopping = threading.Event()
-        self.player = Player("barn", self.store, WIDTH, HEIGHT, FPS, self.stopping)
+        self.turns = threading.Semaphore(1)
+        self.player = Player(
+            "barn", self.store, WIDTH, HEIGHT, FPS, self.stopping, self.turns
+        )
         self.server = BridgeServer(
             ("127.0.0.1", 0),
             {"barn": self.player},
@@ -96,6 +99,16 @@ class TestPlayer(unittest.TestCase):
         self.add_clip(Clip(100, 102))
         time.sleep(3)
         self.assertEqual(self.store.pending_clips(), [Clip(100, 102)])
+
+    def test_clip_waits_while_another_camera_plays(self):
+        self.add_clip(Clip(100, 102))
+        with self.turns:
+            frames = self.brightness_and_red(4)
+        self.assertFalse(any(red > 150 for _, red in frames))
+        self.assertEqual(self.store.pending_clips(), [Clip(100, 102)])
+        self.brightness_and_red(6)
+        self.assertEqual(self.store.pending_clips(), [])
+        self.assertTrue(self.turns.acquire(blocking=False))
 
     def test_unreadable_clip_does_not_block_the_queue(self):
         bad = self.store.incoming / "bad"

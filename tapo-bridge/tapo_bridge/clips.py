@@ -81,6 +81,23 @@ class ClipStore:
             history.write(json.dumps(entry) + "\n")
         os.replace(self.pending / clip.filename, self.played / clip.filename)
 
+    def make_room(self, max_bytes: int) -> bool:
+        """Keep the clips within a size, by deleting the oldest played ones.
+
+        Clips that Frigate has not seen are never deleted. Returns False when
+        those alone fill the space.
+        """
+        used = sum(path.stat().st_size for path in self.pending.glob("*.mp4"))
+        played = [(path, path.stat().st_size) for path in self.played.glob("*.mp4")]
+        used += sum(size for _, size in played)
+        played.sort(key=lambda item: Clip.from_file(item[0]))
+        for path, size in played:
+            if used < max_bytes:
+                break
+            path.unlink()
+            used -= size
+        return used < max_bytes
+
     def delete_older_than(self, days: int) -> None:
         """Forget played clips, and their history, recorded before the limit."""
         limit = time.time() - days * 86400
