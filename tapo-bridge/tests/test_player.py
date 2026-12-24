@@ -16,6 +16,7 @@ from tapo_bridge import player as player_module
 from tapo_bridge.clips import Clip, ClipStore
 from tapo_bridge.player import Player
 from tapo_bridge.server import BridgeServer
+from tapo_bridge.settings import Caretaker
 
 WIDTH, HEIGHT, FPS = 320, 180, 10
 
@@ -39,6 +40,8 @@ class TestPlayer(unittest.TestCase):
             {"barn": self.player},
             {"barn": SimpleNamespace(battery=71, failures=0)},
             {"barn": self.store},
+            {"barn": Caretaker("barn", {})},
+            {},
         )
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -112,6 +115,9 @@ class TestPlayer(unittest.TestCase):
                         "battery": 71,
                         "clips_waiting": 0,
                         "failed_checks_in_a_row": 0,
+                        "warnings": [],
+                        "camera": {},
+                        "camera_checked_minutes_ago": None,
                     }
                 },
             )
