@@ -18,7 +18,9 @@ ANSWER_SECONDS = 30
 CHUNK = 64 * 1024
 
 # The video is only repacked, not converted, so it takes almost no processor time.
-REPACK = ["ffmpeg", "-nostdin", "-loglevel", "error", "-fflags", "nobuffer"]
+# Without "nobuffer", which throws away the first pictures: the view would then start
+# only at the camera's next complete picture, seconds later.
+REPACK = ["ffmpeg", "-nostdin", "-loglevel", "error"]
 REPACK += ["-probesize", "500000", "-analyzeduration", "1000000"]
 REPACK += ["-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-c", "copy"]
 REPACK += ["-movflags", "empty_moov+default_base_moof+frag_every_frame"]

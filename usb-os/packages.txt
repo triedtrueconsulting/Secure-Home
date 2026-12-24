@@ -28,6 +28,7 @@ nftables
 dnsmasq-base
 nginx-light
 ca-certificates
+openssl
 curl
 # Setup screens and upkeep
 sudo

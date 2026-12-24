@@ -139,7 +139,11 @@ class Joiner:
         except OSError as error:
             logger.warning("Could not wake the screen: %s", error)
         if alerts:
-            alerts.send(*message(row, signals, now), urgent=row["level"] == "high")
+            alerts.send(
+                *message(row, signals, now),
+                urgent=row["level"] == "high",
+                camera=next((s.camera for s in signals if s.camera), None),
+            )
 
 
 def message(row: sqlite3.Row, signals: list[Signal], now: float) -> tuple[str, str]:

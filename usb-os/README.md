@@ -41,13 +41,13 @@ It opens on **Watch**: the newest open alert, every camera, the last 24 hours an
 
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
 - **Every camera** is shown side by side with the age of its picture. The camera that saw an open alert is outlined in red and shows that moment. The **Cameras** page adds each camera's battery and what it saw. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
-- **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert is text only: away from the property there is no live video without a VPN to this computer.
+- **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's Wi-Fi there is no live video.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
 - **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
 
-Red means unknown, or needs attention. The page answers only to this computer, so phones open Frigate instead.
+Red means unknown, or needs attention. The page answers only to this computer. Phones use the [Android app](#phone-app).
 
 ## Cameras
 
@@ -63,6 +63,17 @@ To add a Tapo camera:
 Clips arrive about every 10 minutes, to spare the camera's battery. Keep alerts on in the Tapo app for immediate warnings. Limits are explained in `tapo-bridge/README.md`.
 
 Cameras with an RTSP feed are added in Frigate itself, in Full mode.
+
+## Phone app
+
+The Android app in [`android/`](../android) shows alerts and video on a phone. It works while the phone is on this computer's camera Wi-Fi, and needs no internet and no account.
+
+To connect a phone, choose **Connect a phone** on the System page and follow the three steps. The code works once, for 10 minutes. **Remove** on the same page cuts a phone off at once.
+
+- **What a phone can reach.** Only `secure_home/phones.py` on port 8790, which runs without administrator rights: alerts, pictures, recordings and live video. No settings and no other page. The firewall accepts it only from private networks.
+- **How it is protected.** The connection is encrypted, and the app accepts only this computer's own certificate. The code proves both sides to each other, so nobody in between can listen in.
+- **One live view at a time.** Opening a camera on a phone ends the view on the screen or on another phone.
+- **The cameras' own logins.** A phone on this Wi-Fi is on the same network as the cameras. The app never contacts them, and they ask for their own password.
 
 ## Wi-Fi watch
 
@@ -90,7 +101,7 @@ The same adapter also guards the camera network. It still only listens. The resu
 | **Quiet camera** | A camera left the network for over 30 minutes, with the likeliest reason: battery, weak signal or neither | Only if it went quiet around an attack, or at night with an unknown device near |
 | **Unknown hotspot** | A new network that is strong enough and stays for 20 seconds. Can be a vehicle or a phone | Never by itself |
 
-Alerts turn the screen on and play the sound without internet. Phone alerts need the Bluetooth sensor's files, an ntfy address, and internet that doesn't depend on the attacked Wi-Fi. Silent mode holds all of them back.
+Alerts turn the screen on and play the sound without internet. Phone alerts need the Bluetooth sensor's files. The Android app loses its alerts while the camera Wi-Fi is jammed, and says after three minutes that it lost the laptop. An ntfy address also works then, if the internet doesn't depend on the attacked Wi-Fi. Silent mode holds all of them back.
 
 If a separate access point or router makes the camera network, enter its name on the Nearby page and mark your own transmitters there. Copies are reported only after that.
 

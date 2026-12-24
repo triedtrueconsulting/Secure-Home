@@ -1,7 +1,7 @@
 """The control center shown on the netbook: python3 -m secure_home.control
 
-Answers only to the browser on this computer. Phones and other computers use
-Frigate's own page, which asks for a password.
+Answers only to the browser on this computer. The phone app goes through phones.py,
+which passes on a few requests from connected phones and nothing else.
 """
 
 import contextlib
@@ -20,7 +20,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import camera_net, cameras, cases, files, incidents_view, overview, watch
+from . import (
+    camera_net,
+    cameras,
+    cases,
+    files,
+    incidents_view,
+    overview,
+    phones,
+    watch,
+)
 from .live import LiveError, LiveProxy
 from .motion_live import WAIT_SECONDS, MotionLive
 from .wifi_protect import EventLog
@@ -343,6 +352,7 @@ def camera_network() -> dict[str, Any]:
     return shown | {
         "state": service_state("secure-home-camera-net"),
         "connected": camera_net.connected(),
+        "address": camera_net.ROUTER,
     }
 
 
@@ -381,6 +391,7 @@ READ = {
     "/api/cameras": cameras.list_cameras,
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
+    "/api/phones": phones.view,
     "/api/cases": cases.view,
 }
 BLUETOOTH = "/api/bluetooth"
@@ -400,6 +411,8 @@ CHANGE = {
     "/api/cameras/remove": remove_camera,
     "/api/camera-network/internet": set_camera_internet,
     "/api/motion-live": set_motion_live,
+    "/api/phones/code": phones.make_code,
+    "/api/phones/remove": phones.remove,
     "/api/power": power,
 }
 

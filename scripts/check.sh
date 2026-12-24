@@ -2,7 +2,7 @@
 # Run the checks from .github/workflows on this computer, without GitHub.
 #
 #   scripts/check.sh            everything
-#   scripts/check.sh python     one group: python, parts or web
+#   scripts/check.sh python     one group: python, parts, web or android
 #
 # Run it as root in a throwaway Linux container or virtual machine, because
 # Frigate's tests need a few files outside the repository. It needs bash, git,
@@ -114,9 +114,9 @@ run_parts() {
   check "Tapo bridge tests" tapo-bridge "$python" -m unittest discover
   check "USB system tests" usb-os "$python" -m unittest discover -s tests
   check "TrueNAS app tests" truenas "$python" -m unittest discover -s tests
-  check "Formatting of the parts" . "$venv/bin/ruff" format --check tapo-bridge usb-os truenas
+  check "Formatting of the parts" . "$venv/bin/ruff" format --check tapo-bridge usb-os truenas android
   # D-Bus type names such as "as" look like broken Python to F722.
-  check "Unused code in the parts" . "$venv/bin/ruff" check --select F --ignore F722 tapo-bridge usb-os truenas
+  check "Unused code in the parts" . "$venv/bin/ruff" check --select F --ignore F722 tapo-bridge usb-os truenas android
 }
 
 run_web() {
@@ -127,10 +127,15 @@ run_web() {
   check "Web browser tests" web browser_tests
 }
 
+run_android() {
+  # Needs a few more tools: see android/build.sh
+  check "Android app" . env PYTHON="$python" android/build.sh test
+}
+
 group=${1:-all}
 case $group in
-  all | python | parts | web) ;;
-  *) echo "Unknown group: $group. Use python, parts or web"; exit 2 ;;
+  all | python | parts | web | android) ;;
+  *) echo "Unknown group: $group. Use python, parts, web or android"; exit 2 ;;
 esac
 if [ "$group" != web ]; then
   setup_python && setup_system_files || { echo "Could not install the Python tools"; exit 1; }
@@ -141,6 +146,7 @@ if [ "$group" = all ] || [ "$group" = python ]; then
 fi
 if [ "$group" = all ] || [ "$group" = parts ]; then run_parts; fi
 if [ "$group" = all ] || [ "$group" = web ]; then run_web; fi
+if [ "$group" = all ] || [ "$group" = android ]; then run_android; fi
 
 echo
 if [ ${#failed[@]} -gt 0 ]; then
