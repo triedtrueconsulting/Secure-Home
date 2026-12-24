@@ -21,6 +21,7 @@ let vehiclesAt = 0;
 const drawn = {};
 let enrolling = null;
 let bluetoothShown = false;
+let incidents = null;
 let powerAction = null;
 
 async function get(path) {
@@ -112,9 +113,23 @@ async function setSilent(silent) {
 }
 
 async function markSeen() {
-  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen" };
+  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen" };
   await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
   await refresh();
+}
+
+async function showIncidents(id) {
+  if (!incidents) {
+    const { mount } = await import("/incidents.js");
+    incidents = mount($("#incidents"));
+  }
+  if (id) incidents.show(id);
+  else await incidents.refresh();
+}
+
+async function openIncident(id) {
+  await open("incidents");
+  await showIncidents(id);
 }
 
 async function showWatch() {
@@ -129,7 +144,7 @@ async function showWatch() {
   const playing = root.querySelector("video");
   if (playing && !silent && Object.keys(status.alerts).length) return;
   if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, Object.keys(status.alerts).length && minute)) return;
-  drawWatch(root, status, watched.data, { seen: markSeen, openCameras: () => open("cameras") });
+  drawWatch(root, status, watched.data, { seen: markSeen, openCameras: () => open("cameras"), openIncident });
 }
 
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
@@ -324,6 +339,7 @@ async function refresh() {
   if (tab === "watch") await showWatch();
   await showVehicles();
   if (tab === "cameras" && status.mode === "lite") await showLibrary();
+  if (tab === "incidents") await showIncidents();
   if (tab === "nearby") await showNearby();
   if (tab === "system") await showSystem();
 }

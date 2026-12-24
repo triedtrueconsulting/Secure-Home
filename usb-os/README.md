@@ -73,6 +73,23 @@ The USB adapter listens for phones and other Wi-Fi devices around it. It only re
 
 One adapter cannot tell direction, and distance is rough. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
 
+## Incidents
+
+The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
+
+- **Score.** Fixed rules add points for what happened, where and when. The page lists the rules, and the points behind each score. 35 or more means check the cameras, and 60 or more is high. It rates the situation, never a person's looks or identity.
+- **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where cattle or equipment are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
+- **Alerts.** At night, an incident that reaches 35 turns the screen on and sends a phone alert. At 60 it sends an urgent one at any hour. Silent mode stops both.
+- **Late signals.** Tapo clips can arrive many minutes late. They are put back at the time they were recorded, and the score is worked out again.
+- **Known people** lower the score a little, but not at night where cattle are kept.
+- **Movement alone stays low**, because it is mostly cattle and weather.
+- **Deleted on a schedule.** Incidents go after 7 days, or sooner if the Wi-Fi or Bluetooth log is kept for less. **Keep this incident** copies its clips and pictures, and they stay until you choose to stop keeping them.
+- **For the police.** A kept incident can be copied to a USB stick as one zip file, with a report, a spreadsheet, the clips and pictures, and a checksum for each. It gives the first time and the reason wherever a time was corrected. It leaves out the score, and names of workers unless you include them.
+
+Signals are joined because they are close in time. That doesn't prove they are connected. Incidents are never compared with each other, so the page can't say that somebody came back.
+
+In Control screen mode, Frigate on the other computer asks for an account. Make one there with the viewer role and enter it under **Settings**. Tapo cameras need the same name in both places, or the times of their replayed clips can't be corrected.
+
 ## Power and processor use
 
 - Detection looks at 5 small pictures a second. Video is saved without converting it.

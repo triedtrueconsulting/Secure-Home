@@ -157,3 +157,38 @@ input[type=checkbox] { accent-color: var(--text); width: 20px; height: 20px; fle
 #asleep time { font: 600 72px/80px var(--headline); }
 #asleep-alert { color: var(--lantern); font-size: 24px; }
 #asleep-silent { color: var(--bone); font-size: 24px; }
+
+#incidents { padding: 16px 20px 24px; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.heading h1 { flex: 1 1 260px; }
+.heading .check { display: flex; align-items: center; gap: 8px; }
+.incidents { list-style: none; padding: 0; margin: 8px 0 16px; }
+.incident { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 12px 10px 0; text-align: left; background: none; color: var(--text); border: 0; border-top: 1px solid var(--line); border-radius: 0; font-weight: 400; }
+.incident:hover { background: var(--raised); opacity: 1; }
+.incident .what { flex: 1; min-width: 0; }
+.incident .what strong { font-size: 18px; line-height: 24px; }
+.incident .when { width: 104px; flex: none; }
+.level { display: flex; align-items: baseline; gap: 8px; color: var(--second); }
+.level b { font: 600 32px/36px var(--headline); font-variant-numeric: tabular-nums; }
+.level.high, .level.check b { color: var(--lantern); }
+.incident .level { width: 104px; flex: none; }
+#incidents .columns { margin-top: 8px; align-items: flex-start; }
+#incidents .wide { min-width: 0; }
+#incidents .side { flex: 1 1 320px; min-width: 0; display: grid; gap: 16px; }
+#incidents section { background: var(--raised); padding: 16px 20px 20px; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.timeline time { width: 104px; flex: none; color: var(--second); }
+.timeline li > div { flex: 1; min-width: 0; }
+.timeline .plate { margin-left: 10px; }
+.evidence { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 8px; }
+.evidence img { width: 200px; border-radius: 6px; display: block; }
+.evidence video { max-height: 340px; border-radius: 6px; }
+.sketch { display: block; width: 100%; background: var(--bar); border-radius: 8px; }
+.sketch circle { fill: var(--muted); }
+.sketch .visited { fill: var(--lantern); }
+.sketch polyline { fill: none; stroke: var(--lantern); stroke-width: .5; stroke-dasharray: 1.5 1; }
+.sketch text { fill: var(--text); font: 600 3.4px var(--headline); }
+textarea { width: 100%; font: inherit; color: inherit; background: var(--ground); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px; }
+summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+details { max-width: 640px; }
