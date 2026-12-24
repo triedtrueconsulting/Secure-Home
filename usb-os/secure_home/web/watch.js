@@ -1,5 +1,7 @@
 // The Watch page: the open alert, the latest picture from each camera, and recent activity.
 
+import { dayChart, nearbyChart, systemsCheck, weekChart } from "./charts.js";
+
 // How far from an alert a camera's clip can be and still be shown with it.
 const BEFORE_ALERT_SECONDS = 5 * 60;
 const AFTER_ALERT_SECONDS = 15 * 60;
@@ -18,7 +20,7 @@ export function make(tag, props = {}, ...children) {
 export const clockTime = (seconds) =>
   new Date(seconds * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 export const readable = (name) => (name === "suv" ? "SUV" : name.replace(/_/g, " "));
 
 /** The roof from the logo, stacked higher as a device gets closer. Always beside the word. */
@@ -81,7 +83,7 @@ export function pictureFor(alert, activity) {
   return near.sort((a, b) => Math.abs(a.time - alert.start) - Math.abs(b.time - alert.start))[0] ?? null;
 }
 
-function ago(start, now) {
+export function ago(start, now) {
   const minutes = Math.max(0, Math.round((now - start) / 60));
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
@@ -89,7 +91,7 @@ function ago(start, now) {
   return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
-function image(source, description, missing) {
+export function image(source, description, missing) {
   const picture = make("img", { src: source, alt: description, loading: "lazy" });
   picture.addEventListener("error", () => picture.replaceWith(make("p", { textContent: missing })));
   return picture;
@@ -201,12 +203,12 @@ function cameraCard(camera, actions) {
       : make("span", { textContent: "No picture yet" })),
     make("strong", { textContent: name }),
     make("span", { textContent: camera.time ? `Last at ${clockTime(camera.time)}` : "Nothing lately" }));
-  card.addEventListener("click", actions.openCameras);
+  card.addEventListener("click", () => actions.openCamera(camera.name));
   return card;
 }
 
 /** Draw the page. The caller only calls this when something has changed. */
-export function drawWatch(root, status, { cameras, activity }, actions) {
+export function drawWatch(root, status, { cameras, activity, overview }, actions) {
   const alert = status.silent ? null : newestAlert(status.alerts);
   const others = alert
     ? Object.entries(status.alerts).filter(([kind]) => kind !== alert.kind).map(([kind, other]) => ({ ...other, kind }))
@@ -216,17 +218,19 @@ export function drawWatch(root, status, { cameras, activity }, actions) {
     make("time", { textContent: clockTime(item.time) }),
     make("span", {}, describe(item), make("small", { textContent: detail(item) })))));
   const none = status.mode === "screen"
-    ? "The other computer's cameras are on the Cameras page."
+    ? "The other computer's cameras are on the Recordings page."
     : status.mode === "full" && status.frigate !== "running"
       ? "Frigate is not ready yet."
       : "No cameras yet. Add them on the System page.";
   root.replaceChildren(
     alert ? alertPanel(alert, others, status, activity, actions) : quietPanel(status, activity),
-    make("div", { className: "columns" },
-      make("section", { className: "wide" }, make("h2", { textContent: "Latest pictures" }),
-        cameras.length ? pictures : make("p", { className: "hint", textContent: none })),
-      make("section", {}, make("h2", { textContent: "Last 24 hours" }),
-        activity.length ? log : make("p", { className: "hint", textContent: "Nothing logged." }))));
+    make("div", { className: "board" },
+      make("div", {}, dayChart(overview, status.time), weekChart(overview, status.time),
+        make("section", { className: "panel" }, make("h2", { textContent: "Latest pictures" }),
+          cameras.length ? pictures : make("p", { className: "hint", textContent: none }))),
+      make("div", {}, nearbyChart(overview), systemsCheck(status, overview, cameras),
+        make("section", { className: "panel" }, make("h2", { textContent: "Log" }),
+          activity.length ? log : make("p", { className: "hint", textContent: "Nothing logged." })))));
 }
 
 const STATUSES = { known: null, unfamiliar: "Unfamiliar", no_plate: "Unknown" };

@@ -51,13 +51,13 @@ def view() -> dict[str, Any]:
             "state": "running",
             "frigate": store.get("frigate", "starting"),
             "frigate_clock": store.get("frigate_clock"),
-            "incidents": [_summary(store, row, chosen) for row in rows],
+            "incidents": [summary(store, row, chosen) for row in rows],
             "places": places,
             "cameras": cameras,
         }
 
 
-def _summary(store: Store, row: sqlite3.Row, chosen: dict[str, Any]) -> dict[str, Any]:
+def summary(store: Store, row: sqlite3.Row, chosen: dict[str, Any]) -> dict[str, Any]:
     members = store.database.execute(
         "SELECT camera, place FROM signals WHERE incident = ? ORDER BY start",
         (row["id"],),
@@ -126,8 +126,8 @@ def detail(incident: int) -> dict[str, Any] | None:
         kept = {item["file"]: item for item in evidence if item["copied"]}
         waiting = [e for e in evidence if not e["copied"] and e["tries"] < MAX_TRIES]
         signals = store.signals(incident, now)
-        return _summary(store, row, chosen) | {
-            "timeline": [_line(signal, incident, kept, chosen) for signal in signals],
+        return summary(store, row, chosen) | {
+            "timeline": [line(signal, incident, kept, chosen) for signal in signals],
             "files": {
                 "copied": len(kept),
                 "waiting": len(waiting),
@@ -141,7 +141,7 @@ def detail(incident: int) -> dict[str, Any] | None:
         }
 
 
-def _line(
+def line(
     signal: Signal, incident: int, kept: dict[str, Any], chosen: dict[str, Any]
 ) -> dict[str, Any]:
     data, camera = signal.data, signal.camera
@@ -191,7 +191,7 @@ def alert() -> dict[str, Any] | None:
         ).fetchone()
         if row is None:
             return None
-        found = _summary(store, row, stores.settings())
+        found = summary(store, row, stores.settings())
     return found | {
         "place": " and ".join(found["places"][:2]),
         "night": bool(row["night"]),
@@ -257,6 +257,12 @@ def _save(body: dict[str, Any]) -> None:
 
 
 def _release(body: dict[str, Any]) -> None:
+    if _started():
+        with Store() as store:
+            if store.database.execute(
+                "SELECT 1 FROM case_incidents WHERE incident = ?", (body.get("id"),)
+            ).fetchone():
+                raise ValueError("A case needs this incident. Take it out there first")
     _change(body, "saved = 0")
 
 

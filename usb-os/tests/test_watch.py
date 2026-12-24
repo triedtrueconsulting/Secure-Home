@@ -80,6 +80,19 @@ class WatchTest(unittest.TestCase):
         ask.assert_called_with("reviews/viewed", {"ids": ["n"], "reviewed": True})
         self.assertIsNone(watch.camera_alert({"mode": "lite"}))
 
+    def test_full_mode_shows_when_a_tapo_picture_was_really_taken(self):
+        now = int(time.time())
+        files.write_json(files.SETTINGS, {"mode": "full"})
+        files.TAPO_CONFIG.write_text("cameras: {barn: {host: x}}")
+        self.add_clip("barn", now - 7200)
+        self.frigate({"events": [], "config": {"cameras": {"barn": {}, "gate": {}}}})
+        barn, gate = watch.summary()["cameras"]
+        self.assertEqual(barn["time"], now - 7200)
+        self.assertTrue(barn["large"].startswith("/clips/barn/"))
+        self.assertTrue(barn["can_go_live"])
+        self.assertTrue(gate["current"])
+        self.assertFalse(gate["can_go_live"])
+
     def test_a_silent_frigate_is_not_an_error(self):
         self.frigate({})
         files.write_json(files.SETTINGS, {"mode": "full"})

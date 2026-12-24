@@ -4,7 +4,8 @@ A signal belongs to an incident by time. Signals can arrive in any order and
 minutes late, so one may join, start or connect incidents that already exist.
 
 Unsaved incidents are deleted on a schedule. Saved ones are kept. There is no
-place here for a device address, and nothing links one incident to another.
+place here for a device address. Only the owner links incidents, in a case, and
+the only thing compared between incidents is a license plate.
 """
 
 import json
@@ -22,6 +23,8 @@ FOLDER = Path("/var/lib/secure-home-incidents")
 GAP_SECONDS = 10 * 60
 # A busy day must not grow into one endless incident.
 LONGEST_SECONDS = 4 * 3600
+# Seen again after this long, a vehicle has come back and did not just stay.
+VISIT_SECONDS = 3 * 3600
 LEVELS = {"low": 0, "check": 1, "high": 2}
 
 DEFAULTS: dict[str, Any] = {
@@ -77,6 +80,26 @@ CREATE TABLE IF NOT EXISTS evidence (
     problem TEXT,
     PRIMARY KEY (incident, file)
 );
+CREATE TABLE IF NOT EXISTS cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    plate TEXT NOT NULL DEFAULT '',
+    look TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    losses TEXT NOT NULL DEFAULT '',
+    police TEXT NOT NULL DEFAULT '',
+    opened REAL NOT NULL,
+    review REAL NOT NULL,
+    closed REAL
+);
+CREATE TABLE IF NOT EXISTS case_incidents (
+    case_id INTEGER NOT NULL REFERENCES cases (id),
+    incident INTEGER NOT NULL REFERENCES incidents (id),
+    -- Whether the incident is only saved because a case needs it
+    kept_by_case INTEGER NOT NULL,
+    PRIMARY KEY (case_id, incident)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -98,6 +121,11 @@ def settings() -> dict[str, Any]:
 def place_of(settings: dict[str, Any], camera: str) -> str:
     chosen = settings["cameras"].get(camera, {}).get("place")
     return chosen or camera.replace("_", " ").capitalize()
+
+
+def plain_plate(plate: str) -> str:
+    """A plate without spaces and dashes, which are not always read."""
+    return "".join(filter(str.isalnum, plate)).upper()
 
 
 class Store:
@@ -270,6 +298,7 @@ class Store:
         for signal in found:
             if signal.camera:
                 signal.place = place_of(chosen, signal.camera)
+        self._compare_plates(incident, found)
         guarded = {n for n, place in chosen["places"].items() if place.get("guarded")}
         result: Score = score(
             found, lambda t: files.is_night(chosen["all"], t), guarded, now
@@ -288,7 +317,35 @@ class Store:
             ),
         )
 
+    def _compare_plates(self, incident: int, found: list[Signal]) -> None:
+        """Note which vehicles are in an open case, or came here before."""
+        read = [s for s in found if s.kind == "vehicle" and s.data.get("plate")]
+        if not any(not s.known for s in read):
+            return
+        cases = self.database.execute(
+            "SELECT plate, name FROM cases WHERE plate != '' AND closed IS NULL"
+        )
+        watched = {plain_plate(row["plate"]): row["name"] for row in cases}
+        before = {
+            plain_plate(s.data["plate"])
+            for other, s in self.unfamiliar_vehicles()
+            if other != incident and s.start < read[0].start - VISIT_SECONDS
+        }
+        for signal in read:
+            plate = plain_plate(signal.data["plate"])
+            signal.data["case"] = watched.get(plate)
+            signal.data["repeat"] = plate in before
+
     # Reading
+
+    def unfamiliar_vehicles(self) -> list[tuple[int, Signal]]:
+        """Every vehicle with a plate that is not on the known list, by incident."""
+        rows = self.database.execute(
+            f"SELECT incident, {SIGNAL_COLUMNS} FROM signals WHERE kind = 'vehicle'"
+            " AND known IS NULL AND incident IS NOT NULL"
+            " AND ifnull(json_extract(data, '$.plate'), '') != ''"
+        )
+        return [(row["incident"], _signal(row)) for row in rows]
 
     def incident(self, incident: int) -> sqlite3.Row | None:
         return self.database.execute(

@@ -26,6 +26,7 @@ RECENT_SECONDS = 24 * 3600
 MAX_ACTIVITY = 30
 MAX_VEHICLES = 50
 PICTURE_WIDTH = 480
+LARGE_WIDTH = 960
 # One at a time: making a picture from a video is the slowest thing done here.
 _making_picture = threading.Lock()
 
@@ -110,7 +111,7 @@ def _from_clips(since: float) -> tuple[list[dict], list[dict]]:
     shown, newest = [], {}
     for clip in found:
         address = f"/clips/{clip['camera']}/{clip['file']}"
-        newest.setdefault(clip["camera"], (clip["start"], f"{address}.jpg"))
+        newest.setdefault(clip["camera"], (clip["start"], address))
         if clip["start"] >= since:
             shown.append(
                 {
@@ -122,11 +123,19 @@ def _from_clips(since: float) -> tuple[list[dict], list[dict]]:
                     "clip": f"{address}.mp4",
                 }
             )
-    names = [*cameras.list_cameras(), *newest]
+    tapo = cameras.list_cameras()
     pictures = []
-    for name in dict.fromkeys(names):
-        moment, picture = newest.get(name, (None, None))
-        pictures.append({"name": name, "time": moment, "picture": picture})
+    for name in dict.fromkeys([*tapo, *newest]):
+        moment, address = newest.get(name, (None, None))
+        pictures.append(
+            {
+                "name": name,
+                "time": moment,
+                "picture": address and f"{address}.jpg",
+                "large": address and f"{address}.large.jpg",
+                "can_go_live": name in tapo,
+            }
+        )
     return shown, pictures
 
 
@@ -152,16 +161,28 @@ def _from_frigate(since: float) -> tuple[list[dict], list[dict]]:
             }
         )
     config = ask_frigate("config") or {}
-    pictures = [
-        {
-            "name": name,
-            "time": newest.get(name),
-            # The changing number makes the browser fetch a new picture each minute.
-            "picture": f"{FRIGATE}/api/{name}/latest.jpg?height=240&t={int(time.time() // 60)}",
-        }
-        for name, camera in config.get("cameras", {}).items()
-        if camera.get("enabled", True)
-    ]
+    # Frigate only replays Tapo clips, so its latest picture of those cameras can be
+    # hours old. The clip itself says when it was recorded.
+    tapo = {camera["name"]: camera for camera in _from_clips(since)[1]}
+    pictures = []
+    for name, camera in config.get("cameras", {}).items():
+        if not camera.get("enabled", True):
+            continue
+        if name in tapo:
+            pictures.append(tapo[name])
+            continue
+        # The changing number makes the browser fetch a new picture each minute.
+        latest = f"{FRIGATE}/api/{name}/latest.jpg?t={int(time.time() // 60)}"
+        pictures.append(
+            {
+                "name": name,
+                "time": newest.get(name),
+                "picture": f"{latest}&height=240",
+                "large": f"{latest}&height=540",
+                "current": True,
+                "can_go_live": False,
+            }
+        )
     return shown, pictures
 
 
@@ -234,23 +255,25 @@ def vehicles() -> dict[str, Any]:
     return {"available": True, "vehicles": found}
 
 
-def picture(clip: Path) -> bytes | None:
-    """A small still from a clip, made once and then kept as long as the clip."""
+def picture(clip: Path, large: bool = False) -> bytes | None:
+    """A still from a clip, made once and then kept as long as the clip."""
     if not clip.exists():
         return None
-    camera = clip.parts[-3]
-    folder = files.DATA / "pictures" / camera
-    saved = folder / f"{clip.stem}.jpg"
+    # The camera's name, or the number of the incident that keeps this clip
+    owner = clip.parts[-3] if clip.parent.name == "played" else clip.parent.name
+    folder = files.DATA / "pictures" / owner
+    width = LARGE_WIDTH if large else PICTURE_WIDTH
+    saved = folder / f"{clip.stem}{'.large' if large else ''}.jpg"
     with _making_picture:
         if saved.exists():
             return saved.read_bytes()
         # The first second is often blurred while the camera wakes up.
-        image = _still(clip, 1) or _still(clip, 0)
+        image = _still(clip, 1, width) or _still(clip, 0, width)
         if not image:
             return None
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.glob("*.jpg"):
-            if not clip.with_name(f"{old.stem}.mp4").exists():
+            if not clip.with_name(f"{old.name.split('.')[0]}.mp4").exists():
                 old.unlink()
         temporary = saved.with_suffix(".tmp")
         temporary.write_bytes(image)
@@ -258,16 +281,22 @@ def picture(clip: Path) -> bytes | None:
         return image
 
 
-def _still(clip: Path, second: int) -> bytes:
+def _still(clip: Path, second: int, width: int) -> bytes:
     command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1"]
-    command += ["-ss", str(second), "-i", str(clip), "-frames:v", "1"]
-    command += ["-vf", f"scale={PICTURE_WIDTH}:-2", "-q:v", "5"]
+    command += ["-ss", str(second), "-i", "fd:", "-frames:v", "1"]
+    command += ["-vf", f"scale={width}:-2", "-q:v", "5"]
     command += ["-f", "image2pipe", "-c:v", "mjpeg", "-"]
     try:
-        # The video comes from a camera, so it is not opened with administrator rights.
-        result = subprocess.run(
-            command, capture_output=True, timeout=30, user="secure-home"
-        )
+        # The video comes from a camera, so it is not opened with administrator
+        # rights. Kept clips are private, so ffmpeg gets only this one file.
+        with clip.open("rb") as video:
+            result = subprocess.run(
+                command,
+                stdin=video,
+                capture_output=True,
+                timeout=30,
+                user="secure-home",
+            )
     except (OSError, subprocess.SubprocessError) as error:
         logger.warning("No picture from %s: %s", clip.name, error)
         return b""
