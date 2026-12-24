@@ -1,0 +1,5 @@
+.env
+config.yml
+data
+tests
+**/__pycache__

@@ -1,0 +1,28 @@
+# Copy to config.yml. The Tapo password goes in .env, not here.
+cameras:
+  barn: # letters, numbers and _ only; use the same name in Frigate
+    host: 192.168.1.50 # reserve this address for the camera in your router
+    # Optional. The bridge keeps these as written here, and changes the camera
+    # back if someone changes them in the Tapo app. Remove a line to leave that
+    # setting alone.
+    # settings:
+    #   motion_detection: on
+    #   motion_sensitivity: normal   # low, normal or high
+    #   person_detection: on
+    #   vehicle_detection: on
+    #   night_vision: infrared       # infrared, color (uses the spotlight) or smart
+    #   privacy_mode: off            # on makes the camera blind
+    #   clip_seconds: 60             # 20 to 120; longer clips use more battery
+
+# Optional settings, shown with their defaults.
+# poll_minutes: 10       # time between checks while there are new clips (5 to 60)
+# max_poll_minutes: 30   # when it is quiet, checks slow down to this (up to 240)
+# watch_seconds: 10      # how often to look, without waking it, if the camera noticed motion (0 = off)
+# frigate_url: http://frigate:5000  # send Frigate an alert as soon as motion is noticed (off by default)
+# min_battery: 20        # below this percentage, leave clips on the camera's card
+# retain_days: 14        # delete the bridge's copies of played clips after this long
+# max_gb: 4              # most space for the bridge's copies, shared by all cameras; oldest played clips go first
+# clips_at_once: 1       # how many cameras may play a clip at the same moment; 1 suits a small computer
+# width: 2560            # on a small computer use 1280, 720 and 5, and the same in Frigate
+# height: 1440
+# fps: 10

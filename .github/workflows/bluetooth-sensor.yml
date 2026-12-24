@@ -1,0 +1,27 @@
+name: Bluetooth sensor
+on:
+  pull_request:
+    paths: ["usb-os/**", ".github/workflows/bluetooth-sensor.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what pairing needs
+        run: sudo apt-get update && sudo apt-get install -y python3-dbus-next dbus
+      - name: Test the sensor service
+        run: /usr/bin/python3 -m unittest discover -s tests -p "test_bluetooth*.py" -v
+        working-directory: usb-os
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the ESP32 firmware with a throwaway key
+        working-directory: usb-os/esp32-sensor
+        run: |
+          pipx install platformio==6.1.18
+          key=$(openssl rand -hex 32)
+          sed "s/SENSOR_KEY \"\"/SENSOR_KEY \"$key\"/" src/config.example.h > src/config.h
+          pio run

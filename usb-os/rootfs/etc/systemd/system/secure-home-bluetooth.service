@@ -1,0 +1,36 @@
+[Unit]
+Description=Secure-Home Bluetooth sensor
+After=local-fs.target
+Conflicts=bluetooth.service
+
+[Service]
+User=secure-home
+Group=secure-home
+WorkingDirectory=/usr/lib/secure-home
+ExecStartPre=-+/usr/sbin/rfkill unblock bluetooth
+ExecStart=/usr/bin/python3 -m secure_home.bluetooth
+Restart=on-failure
+RestartSec=30
+Nice=10
+MemoryMax=96M
+
+StateDirectory=secure-home-bluetooth
+StateDirectoryMode=0750
+RuntimeDirectory=secure-home-bluetooth
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+
+# Turning the adapter on needs NET_ADMIN. Raw Bluetooth packets need NET_RAW.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Writing here turns the screen on for an alert.
+ReadWritePaths=-/run/secure-home
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_BLUETOOTH AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
