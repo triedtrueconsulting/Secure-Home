@@ -119,6 +119,7 @@ class Protect:
         self._started = now
         self.own: set[str] = set()
         self.names: set[str] = set()
+        self._confirmed = False
         self.cameras: dict[str, str] = {}
         self._known_channel: int | None = None
         # The farm's transmitters that were heard: signal and channel
@@ -146,8 +147,15 @@ class Protect:
         self._quiet_since: float | None = None
         self._restarted = False
 
-    def set_own(self, own: set[str], names: set[str], channel: int | None) -> None:
-        """The farm's transmitters and network names. The channel, if this computer sets it."""
+    def set_own(
+        self, own: set[str], names: set[str], channel: int | None, confirmed: bool
+    ) -> None:
+        """The farm's transmitters and network names.
+
+        channel: if this computer sets it.
+        confirmed: the transmitters of the camera network itself are among "own".
+        """
+        self._confirmed = confirmed
         if own != self.own or channel != self._known_channel:
             self._forget_normal()
             self._own_heard = {a: h for a, h in self._own_heard.items() if a in own}
@@ -272,7 +280,7 @@ class Protect:
         copy["channel"] = frame.channel
         copy["last"] = now
         # Until one is marked as the farm's, there is nothing to compare with.
-        if copy["count"] < MIN_ANNOUNCEMENTS or not self.own:
+        if copy["count"] < MIN_ANNOUNCEMENTS or not self._confirmed:
             return
         password = "" if frame.has_password else " It has no password."
         self.events.start(

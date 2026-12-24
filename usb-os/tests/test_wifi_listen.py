@@ -14,6 +14,7 @@ CAMERA = bytes.fromhex("66778899aabb")
 WORKER = bytes.fromhex("a2b4c6d8e0f2")
 STRANGER = bytes.fromhex("025566778899")
 EVERYONE = b"\xff" * 6
+REPLUG = wifi_watch.replug
 START = 1_790_000_000.0
 
 
@@ -93,12 +94,13 @@ class ListenTest(unittest.TestCase):
             self.patch(files, name, self.base / name)
         self.patch(camera_net, "LEASES", self.base / "leases")
         self.patch(wifi_watch, "own_networks", lambda: {FARM.hex(":")})
-        self.patch(wifi_watch, "start_listening", self.start)
+        self.patch(wifi_watch, "start_listening", lambda _name: mock.Mock())
         self.alerts = mock.Mock()
         self.patch(wifi_watch, "alerts", self.alerts)
         self.patch(wifi_watch, "silent", mock.Mock(get=lambda: self.silent))
         self.silent = False
-        self.adapter_starts = 0
+        self.replugged = mock.Mock()
+        self.patch(wifi_watch, "replug", self.replugged)
         self.patch(camera_watch, "batteries", dict)
         self.patch(camera_net, "load", lambda: {"kind": "cable", "name": "Farm"})
 
@@ -107,12 +109,9 @@ class ListenTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def start(self, _name):
-        self.adapter_starts += 1
-        return mock.Mock()
-
     def run_air(self, air: Air) -> list[dict]:
-        settings = files.DEFAULT_SETTINGS | {"mode": "lite"}
+        wifi = files.DEFAULT_SETTINGS["wifi"] | {"access_points": [FARM.hex(":")]}
+        settings = files.DEFAULT_SETTINGS | {"mode": "lite", "wifi": wifi}
         with (
             mock.patch.object(wifi_watch, "receive", air.receive),
             mock.patch.object(wifi_watch, "run_iw", air.iw),
@@ -120,7 +119,9 @@ class ListenTest(unittest.TestCase):
             contextlib.suppress(AirIsOver),
         ):
             guard = wifi_watch.Guard(settings, START)
-            wifi_watch.listen("wlan1", settings, guard)
+            while True:  # it returns after restarting the adapter
+                wifi_watch.listen("wlan1", settings, guard)
+                air.now += wifi_watch.ADAPTER_START_SECONDS
         return files.read_json(files.WIFI_EVENTS, [])
 
     def farm_network(self, air: Air, *spans) -> None:
@@ -171,7 +172,40 @@ class ListenTest(unittest.TestCase):
         (event,) = self.run_air(air)
         self.assertEqual((event["kind"], event["end"]), ("blocked", None))
         self.assertLess(event["start"] - START - 600, 100)
-        self.assertEqual(self.adapter_starts, 2)
+        self.replugged.assert_called_once_with("wlan1")
+
+    def test_an_adapter_that_hangs_is_restarted_without_an_alert(self):
+        air = Air(1200)
+        self.farm_network(air, (0, 1200))
+        hears = air.receive
+        hung = [True]
+        self.replugged.side_effect = lambda _name: hung.clear()
+
+        def receive(listener):
+            packet = hears(listener)
+            if hung and air.now > START + 600:
+                raise TimeoutError
+            return packet
+
+        air.receive = receive
+        self.assertEqual(self.run_air(air), [])
+        self.replugged.assert_called_once()
+
+    def test_replugging_switches_the_usb_device_and_not_its_parts(self):
+        (self.base / "1-2" / "1-2:1.0").mkdir(parents=True)
+        (self.base / "wlx00").mkdir()
+        (self.base / "wlx00" / "device").symlink_to(self.base / "1-2" / "1-2:1.0")
+        written = []
+        with (
+            mock.patch.object(wifi_watch, "Path", lambda _: self.base),
+            mock.patch.object(wifi_watch.time, "sleep"),
+            mock.patch.object(
+                Path, "write_text", lambda path, text: written.append((path, text))
+            ),
+        ):
+            REPLUG("wlx00")
+        switch = (self.base / "1-2" / "authorized").resolve()
+        self.assertEqual(written, [(switch, "0"), (switch, "1")])
 
     def test_silent_mode_logs_without_alerting(self):
         self.silent = True

@@ -29,7 +29,7 @@ class ProtectTest(unittest.TestCase):
         self.events = Events(lambda event, new: self.reports.append((dict(event), new)))
         self.now = 1_000_000.0
         self.protect = Protect(self.events, -75, self.now)
-        self.protect.set_own({FARM}, {"Farm"}, 6)
+        self.protect.set_own({FARM}, {"Farm"}, 6, True)
         self.protect.cameras = {CAMERA: "barn"}
 
     def new(self):
@@ -107,25 +107,26 @@ class CopyTest(ProtectTest):
         self.assertNotIn(STRANGER, json.dumps(self.reports))
 
     def test_our_repeater_is_fine_once_marked(self):
-        self.protect.set_own({FARM, STRANGER}, {"Farm"}, None)
+        self.protect.set_own({FARM, STRANGER}, {"Farm"}, None, True)
         self.announce(STRANGER, "Farm", 50, clock=77_000_000)
         self.assertEqual(self.new(), [])
 
     def test_nothing_to_compare_with_yet(self):
-        self.protect.set_own(set(), {"Farm"}, None)
+        # This computer uses another network, or lists its own cards.
+        self.protect.set_own({FARM}, {"Farm"}, None, False)
         self.announce(STRANGER, "Farm", 50)
         self.assertEqual(self.new(), [])
         self.assertEqual(len(self.protect.unconfirmed()), 1)
 
     def test_a_copied_address_is_given_away_by_its_clock(self):
-        self.protect.set_own({FARM}, {"Farm"}, None)
+        self.protect.set_own({FARM}, {"Farm"}, None, True)
         for _ in range(4):
             self.announce(FARM, "Farm", 3)
             self.announce(FARM, "Farm", 3, clock=-90_000_000)
         self.assertEqual(self.new(), ["fake_network"])
 
     def test_a_restarted_router_is_not_a_copy(self):
-        self.protect.set_own({FARM}, {"Farm"}, None)
+        self.protect.set_own({FARM}, {"Farm"}, None, True)
         for start in range(6):  # power that comes and goes
             self.announce(FARM, "Farm", 30, clock=start * 9_000_000)
         self.assertEqual(self.new(), [])
@@ -158,8 +159,8 @@ class BlockedTest(ProtectTest):
     def test_a_busy_channel_or_a_faint_network_does_not_alert(self):
         self.turns(BASELINE_TURNS, 0.9)
         self.turns(100, 0.4)
-        self.protect.set_own({FARM}, {"Farm"}, 1)
-        self.protect.set_own({FARM}, {"Farm"}, 6)
+        self.protect.set_own({FARM}, {"Farm"}, 1, True)
+        self.protect.set_own({FARM}, {"Farm"}, 6, True)
         self.turns(BASELINE_TURNS, 0.1)
         self.assertEqual(self.protect.state, "weak")
         self.turns(100, 0)
@@ -167,7 +168,7 @@ class BlockedTest(ProtectTest):
 
     def test_switching_our_own_network_off_does_not_alert(self):
         self.turns(BASELINE_TURNS, 0.9)
-        self.protect.set_own(set(), {"Farm"}, None)
+        self.protect.set_own(set(), {"Farm"}, None, False)
         self.turns(100, 0)
         self.assertEqual(self.new(), [])
 

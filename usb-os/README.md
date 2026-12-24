@@ -9,7 +9,7 @@ A Linux system on a USB stick that starts straight into the Secure-Home control 
 - A computer with a 64-bit Intel or AMD processor.
 - A USB stick of 32 GB or more, USB 3 if the computer has it. Everything on the stick is erased.
 - Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
-- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036H. That one hears 2.4 GHz only and has no Bluetooth.
+- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA (Atheros AR9271) or the older AWUS036H. Both hear 2.4 GHz only and have no Bluetooth.
 
 ## Make the stick
 

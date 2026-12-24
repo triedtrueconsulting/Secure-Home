@@ -40,6 +40,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# Drivers of the Alfa AWUS036NHA (Atheros AR9271) and the older AWUS036H
+LISTENING_DRIVERS = ("ath9k_htc", "rtl8187")
+
 # 2.4 GHz channels that do not overlap. Searching phones visit all of them.
 CHANNELS = (1, 6, 11)
 CHANNEL_SECONDS = 3
@@ -51,6 +54,8 @@ NEARBY_SECONDS = 300
 MIN_SIGNALS = 3
 # A visit ends after this long without an unknown device.
 VISIT_GAP_SECONDS = 300
+# Loading the adapter's program after it is plugged in
+ADAPTER_START_SECONDS = 5
 SO_ATTACH_FILTER = 26
 SO_TIMESTAMPNS = 35
 ETH_P_ALL = 3
@@ -207,8 +212,23 @@ def find_adapter(wanted: str) -> str | None:
         if run_iw("dev", name, "link").startswith("Connected"):
             continue
         driver = (interface / "device" / "driver").resolve().name
-        candidates.append((driver != "rtl8187", name))
+        candidates.append((driver not in LISTENING_DRIVERS, name))
     return min(candidates)[1] if candidates else None
+
+
+def replug(name: str) -> None:
+    """Unplug and plug in the USB adapter by software.
+
+    An adapter whose own program hangs does not recover from less. It loads that
+    program again, and is back after a few seconds.
+    """
+    device = (Path("/sys/class/net") / name / "device").resolve()
+    switch = device.parent / "authorized"
+    switch.write_text("0")
+    try:
+        time.sleep(1)
+    finally:
+        switch.write_text("1")
 
 
 def start_listening(name: str) -> socket.socket:
@@ -327,6 +347,7 @@ class Guard:
             own | set(wifi["access_points"]),
             {network.get("name", ""), wifi["network"]},
             channel,
+            confirmed=joined is not None or bool(wifi["access_points"]),
         )
         hardware = camera_watch.find_cameras()
         self.protect.cameras = {address: name for name, address in hardware.items()}
@@ -387,7 +408,8 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
             if channel and protect.turn_ended(channel, now - turn_started, now):
                 logger.info("Nothing from the camera network, restarting the adapter")
                 listener.close()
-                listener = start_listening(name)
+                replug(name)
+                return
             order = turns(protect.home)
             channel, seconds = order[turn % len(order)]
             turn += 1
@@ -451,6 +473,8 @@ def main() -> None:
         try:
             if name := find_adapter(settings["wifi"]["adapter"]):
                 listen(name, settings, guard)
+                time.sleep(ADAPTER_START_SECONDS)
+                continue
             publish("no adapter")
         except (OSError, subprocess.CalledProcessError) as error:
             # Also happens when someone unplugs the adapter

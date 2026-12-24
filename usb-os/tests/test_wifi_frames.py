@@ -20,6 +20,24 @@ OTHER = b"\xff" * 6
 # and the two-word form that several drivers send.
 SIMPLE = struct.pack("<BBHIBBHHb", 0, 0, 15, 0x2E, 0, 2, 2412, 0xA0, -48)
 CLOCK = struct.pack("<BBHIQBBHHb", 0, 0, 23, 0x2F, 1, 0, 2, 2412, 0xA0, -61)
+# What Linux builds for the Atheros AR9271: a clock, and the antenna's own signal
+ATHEROS = struct.pack(
+    "<BBHII4xQBBHHbxHbB",
+    0,
+    0,
+    36,
+    0xA000402F,
+    0x820,
+    1,
+    0,
+    2,
+    2437,
+    0xA0,
+    -52,
+    0,
+    -52,
+    0,
+)
 TWO_WORDS = struct.pack("<BBHIIBBHHb", 0, 0, 19, 0x8000002E, 0, 0, 2, 2412, 0xA0, -70)
 
 
@@ -46,7 +64,12 @@ ACKNOWLEDGE = bytes([0xD4, 0, 0, 0]) + PHONE
 
 class ParseTest(unittest.TestCase):
     def test_reads_sender_and_signal(self):
-        for radiotap, signal in ((SIMPLE, -48), (CLOCK, -61), (TWO_WORDS, -70)):
+        for radiotap, signal in (
+            (SIMPLE, -48),
+            (CLOCK, -61),
+            (TWO_WORDS, -70),
+            (ATHEROS, -52),
+        ):
             with self.subTest(signal=signal):
                 self.assertEqual(
                     parse(radiotap + SEARCH), Sighting(PHONE.hex(":"), signal, None)
@@ -98,7 +121,7 @@ class KernelFilterTest(unittest.TestCase):
                 return None
 
     def test_cuts_off_everything_after_the_addresses(self):
-        for radiotap in (SIMPLE, CLOCK, TWO_WORDS):
+        for radiotap in (SIMPLE, CLOCK, TWO_WORDS, ATHEROS):
             for data in (SEARCH, TO_ROUTER, FAREWELL):
                 expected = radiotap + data[:HEADER_BYTES]
                 self.assertEqual(
