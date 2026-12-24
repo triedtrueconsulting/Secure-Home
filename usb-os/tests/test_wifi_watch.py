@@ -39,6 +39,11 @@ class WatchTest(unittest.TestCase):
         self.see("phone")
         self.assertEqual(self.watch.visit["enrolled_nearby"], ["Sam"])
 
+    def test_own_card_is_not_a_visitor(self):
+        for second in range(5):
+            self.assertFalse(self.watch.see(Sighting(FARM, -30, None), second))
+        self.assertEqual(self.watch.nearby, {})
+
     def test_neighbors_and_weak_signals_are_not_even_remembered(self):
         self.see("neighbor", network=NEIGHBOR)
         self.see("far", signal=-90)

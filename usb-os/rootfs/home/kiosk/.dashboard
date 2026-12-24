@@ -13,4 +13,6 @@ while sleep 5; do
   fi
 done &
 cd /usr/lib/secure-home
+# If memory runs out, close this before the cameras. It opens again by itself.
+echo 800 >/proc/$$/oom_score_adj
 exec python3 -m secure_home.kiosk

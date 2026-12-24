@@ -50,6 +50,7 @@ def main() -> None:
             max_poll_minutes=config.max_poll_minutes,
             min_battery=config.min_battery,
             retain_days=config.retain_days,
+            max_bytes=config.max_bytes_per_camera,
             stopping=stopping,
             watcher=make_watcher(name, host, config),
             watch_seconds=config.watch_seconds,
