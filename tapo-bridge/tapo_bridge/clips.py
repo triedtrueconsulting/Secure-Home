@@ -5,19 +5,34 @@ The folders are the queue, so a restart neither loses nor skips a clip.
 
 import json
 import os
+import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
 @dataclass(frozen=True, order=True)
 class Clip:
+    """A recording, in real time.
+
+    clock_error is the seconds that were added to the camera's own time to get
+    there. It is part of the file name so that it survives a restart. None means
+    unknown, for files saved before it was recorded.
+    """
+
     start: int
     end: int
+    clock_error: int | None = field(default=0, compare=False)
 
     @property
     def filename(self) -> str:
-        return f"{self.start}-{self.end}.mp4"
+        error = "" if self.clock_error is None else f"{self.clock_error:+d}"
+        return f"{self.start}-{self.end}{error}.mp4"
+
+    @classmethod
+    def from_file(cls, path: Path) -> "Clip":
+        start, end, error = re.fullmatch(r"(\d+)-(\d+)([+-]\d+)?", path.stem).groups()
+        return cls(int(start), int(end), None if error is None else int(error))
 
 
 class ClipStore:
@@ -50,11 +65,7 @@ class ClipStore:
         os.replace(downloaded, self.pending / clip.filename)
 
     def pending_clips(self) -> list[Clip]:
-        clips = []
-        for path in self.pending.glob("*.mp4"):
-            start, end = path.stem.split("-")
-            clips.append(Clip(int(start), int(end)))
-        return sorted(clips)
+        return sorted(Clip.from_file(path) for path in self.pending.glob("*.mp4"))
 
     def finish(self, clip: Clip, played_at: float | None) -> None:
         """Move a clip out of the queue. played_at is None if it could not be played."""
@@ -64,6 +75,8 @@ class ClipStore:
             "recorded_end": clip.end,
             "played_start": None if played_at is None else round(played_at, 2),
         }
+        if clip.clock_error is not None:
+            entry["clock_error"] = clip.clock_error
         with self._history_file.open("a") as history:
             history.write(json.dumps(entry) + "\n")
         os.replace(self.pending / clip.filename, self.played / clip.filename)
@@ -72,7 +85,7 @@ class ClipStore:
         """Forget played clips, and their history, recorded before the limit."""
         limit = time.time() - days * 86400
         for path in self.played.glob("*.mp4"):
-            if int(path.stem.split("-")[1]) < limit:
+            if Clip.from_file(path).end < limit:
                 path.unlink()
 
         if not self._history_file.exists():

@@ -88,6 +88,15 @@ class TestCollector(unittest.TestCase):
         self.collector.poll()
         self.assertEqual(self.store.pending_clips(), [SECOND])
 
+    def test_tries_are_counted_when_the_clock_error_wobbles(self):
+        self.camera.errors[FIRST] = DownloadError("broken")
+        for error in (0, 1, 2):
+            shifted = Clip(FIRST.start + error, FIRST.end + error, error)
+            self.camera.errors[shifted] = DownloadError("broken")
+            self.camera.clips_since = lambda cursor, clip=shifted: [clip]
+            self.collector.poll()
+        self.assertEqual(self.store.cursor, FIRST.start + 2)
+
     def test_failed_logins_back_off(self):
         def refuse():
             raise Exception("Invalid authentication data")
