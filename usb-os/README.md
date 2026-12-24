@@ -9,7 +9,7 @@ A Linux system on a USB stick that starts straight into the Secure-Home control 
 - A computer with a 64-bit Intel or AMD processor.
 - A USB stick of 32 GB or more, USB 3 if the computer has it. Everything on the stick is erased.
 - Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
-- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA. That one hears 2.4 GHz only and has no Bluetooth.
+- For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA (Atheros AR9271) or the older AWUS036H. Both hear 2.4 GHz only and have no Bluetooth.
 
 ## Make the stick
 
@@ -73,7 +73,39 @@ The USB adapter listens for phones and other Wi-Fi devices around it. It only re
 - Devices using other networks, such as a neighbor's, are ignored.
 - Visits are deleted after 14 days. You can change this.
 
+Enrolled people's arrivals are logged with the time, after at least 4 hours away. This is for security, not for timekeeping: leaving is not logged. Tell people so before you enroll them. Removing a person deletes their arrivals.
+
 One adapter cannot tell direction, and distance is rough. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
+
+## Camera protection
+
+The same adapter also guards the camera network. It still only listens. The result is on the Nearby page, under "Camera protection".
+
+| Notices | How | Alert |
+|---|---|---|
+| **Attack** | 10 or more forged-looking disconnect messages for the camera network within 10 seconds, or 40 new networks within a minute | Any hour |
+| **Camera network not heard** | Its announcements stop, or fall below a quarter of normal, for over a minute. Can be jamming, a power cut or a fault. The adapter is restarted first, to rule that out | Any hour |
+| **Copy of the camera network** | Another transmitter uses its name, or its address | Any hour |
+| **Quiet camera** | A camera left the network for over 30 minutes, with the likeliest reason: battery, weak signal or neither | Only if it went quiet around an attack, or at night with an unknown device near |
+| **Unknown hotspot** | A new network that is strong enough and stays for 20 seconds. Can be a vehicle or a phone | Never by itself |
+
+Alerts turn the screen on and play the sound without internet. Phone alerts need the Bluetooth sensor's files, an ntfy address, and internet that doesn't depend on the attacked Wi-Fi. Silent mode holds all of them back.
+
+If a separate access point or router makes the camera network, enter its name on the Nearby page and mark your own transmitters there. Copies are reported only after that.
+
+What it misses:
+
+- **Everything on 5 GHz and cellular**, including hotspots and jamming there.
+- **Short or slow attacks.** The adapter is on the camera network's channel about 60% of the time. An attack on that channel that lasts a few seconds, or sends only a message every few seconds, can go unnoticed.
+- **Whatever is out of its range.** Jamming next to a far camera may not reach the adapter. The camera then shows as quiet after 10 to 30 minutes.
+- **The first minutes.** After each start or change of settings it learns for a few minutes what is normal, and for 10 minutes which networks belong to the area.
+- **Who did it, and where.**
+
+It notices attacks but cannot stop them. A wired camera at the most important place keeps recording through one.
+
+Names and addresses of other people's networks are compared in memory and never saved. Log entries are deleted together with the visits, after 14 days unless you change it.
+
+For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 
 ## Incidents
 

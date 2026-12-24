@@ -20,6 +20,7 @@ from typing import Any
 
 from . import camera_net, cameras, cases, files, incidents_view, overview, watch
 from .live import LiveError, LiveProxy
+from .wifi_protect import EventLog
 
 try:
     # Added by the Bluetooth sensor
@@ -36,6 +37,7 @@ PAGES = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/watch.js": ("watch.js", "text/javascript"),
+    "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
@@ -128,6 +130,79 @@ def wifi_alert(now: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def protection_alert() -> dict[str, Any] | None:
+    """The most serious open or unread attack, blocked signal, copy or lost camera."""
+    seen = files.read_json(files.PROTECTION_SEEN, 0)
+    unread = [
+        event
+        for event in files.read_json(files.WIFI_EVENTS, [])
+        if event["outcome"] == "alert" and event["start"] > seen
+    ]
+    order = ("camera", "fake_network", "blocked", "attack")
+    return max(unread, key=lambda e: (order.index(e["kind"]), e["start"]), default=None)
+
+
+def dismiss_protection(_body: dict[str, Any]) -> None:
+    files.write_json(files.PROTECTION_SEEN, time.time())
+
+
+def protection() -> dict[str, Any]:
+    wifi = files.load_settings()["wifi"]
+    made_here = camera_net.load() or {}
+    now = files.read_json(files.PROTECTION_NOW, {})
+    return {
+        "enabled": wifi["enabled"],
+        "state": now.get("state", "starting"),
+        "channel": now.get("channel"),
+        "cameras": now.get("cameras", []),
+        "unconfirmed": now.get("unconfirmed", []),
+        "made_here": made_here.get("name") if made_here.get("kind") == "wifi" else None,
+        "network": wifi["network"],
+        "access_points": wifi["access_points"],
+        "keep_days": wifi["keep_days"],
+        "events": files.read_json(files.WIFI_EVENTS, [])[::-1],
+    }
+
+
+def save_network(body: dict[str, Any]) -> None:
+    """The name of a camera network that a separate router or access point makes."""
+    name = str(body.get("network", "")).strip()
+    if len(name.encode()) > 32:
+        raise RequestError("A network name has at most 32 characters")
+    settings = files.load_settings()
+    if name != settings["wifi"]["network"]:
+        settings["wifi"] |= {"network": name, "access_points": []}
+        files.save_settings(settings)
+        restart_wifi_watch()
+
+
+def trust(body: dict[str, Any]) -> None:
+    """Mark a transmitter with the farm's network name as the farm's own."""
+    address = body.get("address")
+    now = files.read_json(files.PROTECTION_NOW, {})
+    if address not in {one["address"] for one in now.get("unconfirmed", [])}:
+        raise RequestError("That transmitter is no longer heard")
+    settings = files.load_settings()
+    trusted = {*settings["wifi"]["access_points"], address}
+    settings["wifi"]["access_points"] = sorted(trusted)
+    files.save_settings(settings)
+    restart_wifi_watch()
+
+
+def distrust(body: dict[str, Any]) -> None:
+    settings = files.load_settings()
+    kept = [a for a in settings["wifi"]["access_points"] if a != body.get("address")]
+    settings["wifi"]["access_points"] = kept
+    files.save_settings(settings)
+    restart_wifi_watch()
+
+
+def restart_wifi_watch() -> None:
+    subprocess.run(
+        ["systemctl", "--no-block", "restart", "secure-home-wifi"], check=True
+    )
+
+
 def dismiss_alert(_body: dict[str, Any]) -> None:
     files.write_json(files.WIFI_SEEN, time.time())
 
@@ -143,6 +218,7 @@ def status() -> dict[str, Any]:
         "wifi": wifi_alert(wifi),
         "bluetooth": bluetooth.get("alert"),
         "incident": incidents_view.alert(),
+        "protection": protection_alert(),
     }
     return {
         "mode": settings["mode"],
@@ -199,6 +275,7 @@ def forget(body: dict[str, Any]) -> None:
     enrolled = files.read_json(files.DEVICES, {})
     kept = {a: name for a, name in enrolled.items() if name != body.get("name")}
     files.write_json(files.DEVICES, kept)
+    EventLog(files.WIFI_EVENTS, 0).forget_person(str(body.get("name")))
 
 
 def save_wifi(body: dict[str, Any]) -> None:
@@ -227,9 +304,7 @@ def save_wifi(body: dict[str, Any]) -> None:
     }
     settings["night"] = night
     files.save_settings(settings)
-    subprocess.run(
-        ["systemctl", "--no-block", "restart", "secure-home-wifi"], check=True
-    )
+    restart_wifi_watch()
 
 
 def clips() -> list[dict[str, Any]]:
@@ -283,6 +358,7 @@ READ = {
     "/api/live": live_problem,
     "/api/status": status,
     "/api/nearby": nearby,
+    "/api/protection": protection,
     "/api/clips": clips,
     "/api/watch": watch.summary,
     "/api/overview": overview.overview,
@@ -300,6 +376,10 @@ CHANGE = {
     "/api/nearby/forget": forget,
     "/api/nearby/seen": dismiss_alert,
     "/api/nearby/settings": save_wifi,
+    "/api/protection/network": save_network,
+    "/api/protection/trust": trust,
+    "/api/protection/distrust": distrust,
+    "/api/protection/seen": dismiss_protection,
     "/api/watch/seen": watch.dismiss_camera_alerts,
     "/api/cameras/add": add_camera,
     "/api/cameras/remove": remove_camera,

@@ -31,6 +31,9 @@ class ControlTest(unittest.TestCase):
             "WIFI_LOG": base / "log.json",
             "WIFI_NOW": base / "wifi.json",
             "WIFI_SEEN": base / "seen.json",
+            "WIFI_EVENTS": base / "events.json",
+            "PROTECTION_NOW": base / "protection.json",
+            "PROTECTION_SEEN": base / "protection-seen.json",
         }
         for name, path in places.items():
             patch = mock.patch.object(files, name, path)
@@ -100,6 +103,34 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(control.wifi_alert({}), night)
         control.dismiss_alert({})
         self.assertIsNone(control.wifi_alert({}))
+
+    def test_an_attack_is_shown_before_a_newer_lost_camera(self):
+        def event(start, kind, outcome="alert"):
+            return {"id": start, "kind": kind, "start": start, "outcome": outcome}
+
+        events = [event(10, "attack"), event(20, "camera"), event(30, "hotspot", "log")]
+        files.write_json(files.WIFI_EVENTS, events)
+        self.assertEqual(control.protection_alert()["id"], 10)
+        self.post("/api/protection/seen", {})
+        self.assertIsNone(control.protection_alert())
+
+    def test_only_a_heard_transmitter_can_be_marked_as_ours(self):
+        router = "00:11:22:33:44:55"
+        self.post("/api/protection/network", {"network": "Farm"})
+        mark = "/api/protection/trust"
+        self.assertEqual(self.post(mark, {"address": router})[0], 400)
+        files.write_json(files.PROTECTION_NOW, {"unconfirmed": [{"address": router}]})
+        self.assertEqual(self.post(mark, {"address": router})[0], 200)
+        self.assertEqual(files.load_settings()["wifi"]["access_points"], [router])
+        # Another network needs its own transmitters marked.
+        self.post("/api/protection/network", {"network": "Barn"})
+        self.assertEqual(files.load_settings()["wifi"]["access_points"], [])
+
+    def test_removing_a_person_removes_their_arrivals(self):
+        events = [{"id": 1, "name": "Sam"}, {"id": 2, "name": "Alex"}]
+        files.write_json(files.WIFI_EVENTS, events)
+        self.post("/api/nearby/forget", {"name": "Sam"})
+        self.assertEqual(files.read_json(files.WIFI_EVENTS, []), events[1:])
 
     def test_three_cameras_at_most(self):
         files.save_settings(files.load_settings() | {"mode": "lite"})

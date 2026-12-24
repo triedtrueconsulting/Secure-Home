@@ -50,6 +50,7 @@
 </main>
 
 <main id="nearby">
+  <section id="protection"></section>
   <section>
     <h2>Wi-Fi</h2>
     <p id="wifi-state"></p>
@@ -57,7 +58,7 @@
       <h3>In range now</h3>
       <table><tbody id="devices"></tbody></table>
       <form id="enroll" hidden>
-        <p>Enroll this phone so it is shown by name and does not raise an alert.</p>
+        <p>Enroll this phone so it is shown by name and does not raise an alert. The time it arrives is logged too, for security only.</p>
         <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
         <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
         <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>

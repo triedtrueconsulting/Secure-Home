@@ -202,6 +202,18 @@ def _from_sensors(since: float) -> list[dict]:
         for visit in visits
         if visit["start"] >= since
     ]
+    shown += [
+        {
+            "kind": "protection",
+            "time": event["start"],
+            "what": event["title"],
+            "place": event["place"],
+            "distance": event["distance"],
+            "held": event["outcome"] == "silent",
+        }
+        for event in files.read_json(files.WIFI_EVENTS, [])
+        if event["start"] >= since
+    ]
     bluetooth = bluetooth_view.view() if bluetooth_view else {}
     shown += [
         {

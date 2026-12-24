@@ -199,6 +199,8 @@ th { text-align: left; font-weight: 500; font-size: 15px; color: var(--muted); p
 td { padding: 8px 12px 8px 0; border-top: 1px solid var(--line); }
 td:last-child { text-align: right; padding-right: 0; }
 td:only-child { text-align: left; }
+.notes td { text-align: left; vertical-align: top; }
+.notes td:has(button) { text-align: right; }
 #nearby.open { grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); }
 ul, ol { padding-left: 20px; margin: 0; }
 #streams { overflow-wrap: anywhere; }

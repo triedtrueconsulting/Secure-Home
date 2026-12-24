@@ -56,13 +56,14 @@ export function newestAlert(alerts) {
   if (incident && Object.values(rest).every((alert) => alert.start <= incident.end + JOINED_SECONDS)) {
     return { kind: "incident", ...incident };
   }
-  const open = Object.entries(alerts).map(([kind, alert]) => ({ kind, ...alert }));
+  const open = Object.entries(alerts).map(([kind, alert]) => ({ ...alert, kind }));
   return open.sort((a, b) => b.start - a.start)[0] ?? null;
 }
 
 export function alertTitle(alert) {
   if (alert.kind === "incident") return alert.place ? `${alert.title} at ${alert.place}` : alert.title;
   const place = alert.place ? readable(alert.place) : "this computer";
+  if (alert.kind === "protection") return alert.title;
   if (alert.kind !== "camera") return `Unknown device near ${place}`;
   const names = alert.names.map((name) => (Array.isArray(name) ? name[0] : name));
   const seen = names.length ? names.join(" and ") : `unknown ${alert.objects.map(readable).join(" and ") || "movement"}`;
@@ -97,6 +98,7 @@ export function image(source, description, missing) {
 }
 
 function describe(item) {
+  if (item.kind === "protection") return item.what;
   if (item.kind !== "camera") return capital(devices(item.count));
   if (item.name) return item.name;
   if (item.what === "Movement") return "Movement";
@@ -174,6 +176,7 @@ function alertPanel(alert, others, status, activity, actions) {
     make("h1", { textContent: alertTitle(alert) }),
     facts,
     alert.kind === "incident" ? make("p", { className: "hint", textContent: whyLine(alert) }) : null,
+    alert.kind === "protection" ? make("p", { textContent: alert.detail }) : null,
     buttons, problem,
     alert.night === false ? null : make("p", { className: "hint", textContent: "Call the police before anyone goes out there." }),
   ));
@@ -208,7 +211,7 @@ function cameraCard(camera, actions) {
 export function drawWatch(root, status, { cameras, activity, overview }, actions) {
   const alert = status.silent ? null : newestAlert(status.alerts);
   const others = alert
-    ? Object.entries(status.alerts).filter(([kind]) => kind !== alert.kind).map(([kind, other]) => ({ kind, ...other }))
+    ? Object.entries(status.alerts).filter(([kind]) => kind !== alert.kind).map(([kind, other]) => ({ ...other, kind }))
     : [];
   const pictures = make("div", { className: "cameras" }, ...cameras.map((camera) => cameraCard(camera, actions)));
   const log = make("ol", { className: "log" }, ...activity.slice(0, 8).map((item) => make("li", {},
