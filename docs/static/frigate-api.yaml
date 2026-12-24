@@ -5369,6 +5369,164 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /vehicles:
+    get:
+      tags:
+        - Vehicles
+      summary: Get the vehicle log
+      description: |-
+        **Access:** Any authenticated user.
+
+        Returns vehicles seen by cameras with vehicle recognition enabled, newest first.
+      operationId: get_vehicles_vehicles_get
+      parameters:
+        - name: cameras
+          in: query
+          required: false
+          schema:
+            type: string
+            default: all
+            title: Cameras
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: After
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: Before
+        - name: status
+          in: query
+          required: false
+          schema:
+            enum:
+              - all
+              - known
+              - unfamiliar
+              - no_plate
+            type: string
+            default: all
+            title: Status
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            default: ''
+            title: Search
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+            default: 50
+            title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VehicleResponse'
+                title: Response Get Vehicles Vehicles Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+  /vehicles/export.csv:
+    get:
+      tags:
+        - Vehicles
+      summary: Download the vehicle log
+      description: |-
+        **Access:** Any authenticated user.
+
+        Returns the matching vehicle log entries as a CSV file.
+      operationId: export_vehicles_vehicles_export_csv_get
+      parameters:
+        - name: cameras
+          in: query
+          required: false
+          schema:
+            type: string
+            default: all
+            title: Cameras
+        - name: after
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: After
+        - name: before
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: number
+              - type: 'null'
+            title: Before
+        - name: status
+          in: query
+          required: false
+          schema:
+            enum:
+              - all
+              - known
+              - unfamiliar
+              - no_plate
+            type: string
+            default: all
+            title: Status
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+            default: ''
+            title: Search
+        - name: timezone
+          in: query
+          required: false
+          schema:
+            type: string
+            default: utc
+            title: Timezone
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
   /{camera_name}:
     get:
       tags:
@@ -8928,6 +9086,113 @@ components:
         - msg
         - type
       title: ValidationError
+    VehicleResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        camera:
+          type: string
+          title: Camera
+        label:
+          type: string
+          title: Label
+        start_time:
+          type: number
+          title: Start Time
+        end_time:
+          anyOf:
+            - type: number
+            - type: 'null'
+          title: End Time
+        status:
+          type: string
+          enum:
+            - known
+            - unfamiliar
+            - no_plate
+          title: Status
+        known_name:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Known Name
+        plate:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Plate
+        plate_score:
+          anyOf:
+            - type: number
+            - type: 'null'
+          title: Plate Score
+        color:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Color
+        make:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Make
+        model:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Model
+        type:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Type
+        trailer:
+          anyOf:
+            - type: string
+            - type: 'null'
+          title: Trailer
+        confidence:
+          anyOf:
+            - type: number
+            - type: 'null'
+          title: Confidence
+        infrared:
+          anyOf:
+            - type: boolean
+            - type: 'null'
+          title: Infrared
+        has_snapshot:
+          type: boolean
+          title: Has Snapshot
+        has_clip:
+          type: boolean
+          title: Has Clip
+        retain_indefinitely:
+          type: boolean
+          title: Retain Indefinitely
+      type: object
+      required:
+        - id
+        - camera
+        - label
+        - start_time
+        - end_time
+        - status
+        - known_name
+        - plate
+        - plate_score
+        - color
+        - make
+        - model
+        - type
+        - trailer
+        - confidence
+        - infrared
+        - has_snapshot
+        - has_clip
+        - retain_indefinitely
+      title: VehicleResponse
   securitySchemes:
     frigateAdminAuth:
       type: apiKey

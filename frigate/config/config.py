@@ -61,6 +61,7 @@ from .classification import (
     LicensePlateRecognitionConfig,
     SemanticSearchConfig,
     SemanticSearchModelEnum,
+    VehicleRecognitionConfig,
 )
 from .database import DatabaseConfig
 from .env import EnvVars
@@ -421,6 +422,24 @@ def verify_lpr_and_face(
         )
 
 
+def verify_vehicle_recognition(
+    frigate_config: FrigateConfig, camera_config: CameraConfig
+) -> None:
+    """Verify vehicle recognition is enabled globally and its zones exist."""
+    vehicle_config = camera_config.vehicle_recognition
+
+    if vehicle_config.enabled and not frigate_config.vehicle_recognition.enabled:
+        raise ValueError(
+            f"Camera {camera_config.name} has vehicle_recognition enabled but vehicle_recognition is disabled at the global level of the config. You must enable vehicle_recognition at the global level."
+        )
+
+    for zone in vehicle_config.required_zones:
+        if zone not in camera_config.zones:
+            raise ValueError(
+                f"Camera {camera_config.name} has a required zone for vehicle_recognition that is not defined: {zone}"
+            )
+
+
 class FrigateConfig(FrigateBaseModel):
     version: str | None = Field(
         default=None,
@@ -601,6 +620,12 @@ class FrigateConfig(FrigateBaseModel):
         description="License plate recognition settings including detection thresholds, formatting, and known plates.",
     )
 
+    vehicle_recognition: VehicleRecognitionConfig = Field(
+        default_factory=VehicleRecognitionConfig,
+        title="Vehicle recognition",
+        description="Settings for the vehicle log and AI recognition of vehicle color, make, model, and type.",
+    )
+
     camera_groups: dict[str, CameraGroupConfig] = Field(
         default_factory=dict,
         title="Camera groups",
@@ -717,6 +742,7 @@ class FrigateConfig(FrigateBaseModel):
                 "detect": ...,
                 "ffmpeg": ...,
                 "timestamp_style": ...,
+                "vehicle_recognition": ...,
             },
             exclude_unset=True,
         )
@@ -768,6 +794,7 @@ class FrigateConfig(FrigateBaseModel):
                 "face_recognition": ["enabled", "min_area"],
                 "lpr": ["enabled", "expire_time", "min_area", "enhancement"],
                 "audio_transcription": ["enabled", "live_enabled"],
+                "vehicle_recognition": ["enabled"],
             }
 
             for section in allowed_fields_map:
@@ -1007,6 +1034,7 @@ class FrigateConfig(FrigateBaseModel):
             verify_motion_and_detect(camera_config)
             verify_objects_track(camera_config, labelmap_objects)
             verify_lpr_and_face(self, camera_config)
+            verify_vehicle_recognition(self, camera_config)
 
         # Validate camera profiles reference top-level profile definitions
         for cam_name, cam_config in self.cameras.items():

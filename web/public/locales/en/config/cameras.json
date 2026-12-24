@@ -875,6 +875,18 @@
     "label": "Profiles",
     "description": "Named config profiles with partial overrides that can be activated at runtime."
   },
+  "vehicle_recognition": {
+    "label": "Vehicle recognition",
+    "description": "Vehicle log and AI vehicle recognition settings for this camera.",
+    "enabled": {
+      "label": "Enable vehicle recognition",
+      "description": "Enable or disable the vehicle log and AI vehicle recognition on this camera."
+    },
+    "required_zones": {
+      "label": "Required zones",
+      "description": "Only log vehicles that entered one of these zones. Use this to leave out a public road or a neighboring property."
+    }
+  },
   "zones": {
     "label": "Zones",
     "description": "Zones allow you to define a specific area of the frame so you can determine whether or not an object is within a particular area.",

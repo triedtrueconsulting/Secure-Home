@@ -22,6 +22,7 @@ from ..classification import (
     CameraFaceRecognitionConfig,
     CameraLicensePlateRecognitionConfig,
     CameraSemanticSearchConfig,
+    CameraVehicleRecognitionConfig,
 )
 from .audio import AudioConfig
 from .birdseye import BirdseyeCameraConfig
@@ -189,6 +190,11 @@ class CameraConfig(FrigateBaseModel):
         default_factory=dict,
         title="Profiles",
         description="Named config profiles with partial overrides that can be activated at runtime.",
+    )
+    vehicle_recognition: CameraVehicleRecognitionConfig = Field(
+        default_factory=CameraVehicleRecognitionConfig,
+        title="Vehicle recognition",
+        description="Vehicle log and AI vehicle recognition settings for this camera.",
     )
     zones: dict[str, ZoneConfig] = Field(
         default_factory=dict,

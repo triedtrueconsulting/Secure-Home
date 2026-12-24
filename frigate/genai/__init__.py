@@ -14,13 +14,15 @@ from pydantic import ValidationError
 
 from frigate.config import CameraConfig, GenAIConfig, GenAIProviderEnum
 from frigate.const import CLIPS_DIR
-from frigate.data_processing.post.types import ReviewMetadata
+from frigate.data_processing.post.types import ReviewMetadata, VehicleMetadata
 from frigate.genai.manager import GenAIClientManager
 from frigate.genai.prompts import (
     build_object_description_prompt,
     build_review_description_prompt,
     build_review_description_response_format,
     build_review_summary_prompt,
+    build_vehicle_prompt,
+    build_vehicle_response_format,
 )
 from frigate.models import Event
 from frigate.util.builtin import has_non_finite_number
@@ -256,6 +258,30 @@ class GenAIClient:
 
         logger.debug(f"Sending images to genai provider with prompt: {prompt}")
         return self._send(prompt, thumbnails)
+
+    def generate_vehicle_metadata(
+        self, image: bytes, infrared: bool
+    ) -> VehicleMetadata | None:
+        """Describe the color, make, model, and type of the vehicle in an image."""
+        response = self._send(
+            build_vehicle_prompt(infrared), [image], build_vehicle_response_format()
+        )
+
+        if not response:
+            return None
+
+        clean_json = re.sub(
+            r"\n?```$", "", re.sub(r"^```[a-zA-Z0-9]*\n?", "", response.strip())
+        )
+
+        try:
+            return VehicleMetadata.model_validate_json(clean_json)
+        except ValidationError as e:
+            logger.warning(
+                "Vehicle response did not match the expected format: %s",
+                e.errors(include_input=False, include_url=False),
+            )
+            return None
 
     def _init_provider(self) -> Any:
         """Initialize the client."""

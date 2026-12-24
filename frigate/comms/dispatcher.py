@@ -32,6 +32,7 @@ from frigate.const import (
     UPDATE_CAMERA_ACTIVITY,
     UPDATE_EMBEDDINGS_REINDEX_PROGRESS,
     UPDATE_EVENT_DESCRIPTION,
+    UPDATE_EVENT_VEHICLE,
     UPDATE_JOB_STATE,
     UPDATE_MODEL_STATE,
     UPDATE_REVIEW_DESCRIPTION,
@@ -202,6 +203,27 @@ class Dispatcher:
                 ),
             )
 
+        def handle_update_event_vehicle() -> None:
+            # set only this key so a plate or description that is saved at the
+            # same time is not overwritten
+            Event.update(data=Event.data["vehicle"].set(payload["vehicle"])).where(
+                Event.id == payload["id"]
+            ).execute()
+            # the message has its own type, so the vehicle type is renamed
+            details = dict(payload["vehicle"])
+            details["body_type"] = details.pop("type")
+            self.publish(
+                "tracked_object_update",
+                json.dumps(
+                    {
+                        "type": TrackedObjectUpdateTypesEnum.vehicle,
+                        "id": payload["id"],
+                        "camera": payload["camera"],
+                        **details,
+                    }
+                ),
+            )
+
         def handle_update_review_description() -> None:
             final_data = payload["after"]
             ReviewSegment.insert(final_data).on_conflict(
@@ -337,6 +359,7 @@ class Dispatcher:
             UPDATE_AUDIO_ACTIVITY: handle_update_audio_activity,
             EXPIRE_AUDIO_ACTIVITY: handle_expire_audio_activity,
             UPDATE_EVENT_DESCRIPTION: handle_update_event_description,
+            UPDATE_EVENT_VEHICLE: handle_update_event_vehicle,
             UPDATE_REVIEW_DESCRIPTION: handle_update_review_description,
             UPDATE_MODEL_STATE: handle_update_model_state,
             UPDATE_JOB_STATE: handle_update_job_state,

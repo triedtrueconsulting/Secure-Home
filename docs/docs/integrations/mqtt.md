@@ -177,6 +177,25 @@ Published when a license plate is recognized on a car object. See the [License P
 }
 ```
 
+#### Vehicle Recognition Update
+
+Published when the AI provider has described a vehicle for the [vehicle log](/configuration/vehicle_log). Details that could not be determined are `unknown`.
+
+```json
+{
+  "type": "vehicle",
+  "id": "1607123955.475377-mxklsc",
+  "camera": "main_gate",
+  "color": "white",
+  "make": "Ford",
+  "model": "F-150",
+  "body_type": "pickup",
+  "trailer": "livestock", // none, livestock, other, or unknown
+  "confidence": 0.85, // confidence in the make and model
+  "infrared": false // true if the photo was taken in infrared, where color is always unknown
+}
+```
+
 #### Object Classification Update
 
 Message published when [object classification](/configuration/custom_classification/object_classification) reaches consensus on a classification result.
