@@ -17,7 +17,9 @@ class MotionLiveTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         base = Path(folder.name)
         self.night, self.is_silent, self.sent = True, False, []
-        fake_alerts = SimpleNamespace(send=lambda *text: self.sent.append(text))
+        fake_alerts = SimpleNamespace(
+            send=lambda *text, quiet: self.sent.append((*text, quiet))
+        )
         fake_silent = SimpleNamespace(get=lambda: self.is_silent)
         for target, name, value in (
             (files, "SETTINGS", base / "settings.json"),
@@ -62,10 +64,16 @@ class MotionLiveTest(unittest.TestCase):
     def test_one_camera_does_not_ring_all_night(self):
         self.move()
         self.move(later=60)
-        self.assertEqual(len(self.sent), 1)
         self.move("yard", later=60)
         self.move(later=motion_live.QUIET_SECONDS + 1)
-        self.assertEqual(len(self.sent), 3)
+        quiet = [text[2] for text in self.sent]
+        self.assertEqual(quiet, [False, True, False, False])
+
+    def test_repeated_movement_is_still_shown(self):
+        self.move()
+        time.sleep(0.01)
+        newest = self.move(later=60)
+        self.assertEqual(self.motion.offer()["id"], newest)
 
     def test_turned_off_still_tells(self):
         files.save_settings(files.load_settings() | {"motion_live": False})

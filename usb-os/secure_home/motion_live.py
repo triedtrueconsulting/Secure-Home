@@ -28,7 +28,8 @@ WAIT_SECONDS = 50
 RETRY_SECONDS = 10
 # How long the screen may still open a video that was offered
 OFFER_SECONDS = 25
-# An animal that stays around must not make the phone ring all night.
+# An animal that stays around must not make the phone ring all night. Movement within
+# this time is still recorded, shown and listed on the phone, but without a sound.
 QUIET_SECONDS = 600
 
 
@@ -65,15 +66,15 @@ class MotionLive:
             with self._changed:
                 self._offer = {"id": notice["id"], "camera": camera}
                 self._changed.notify_all()
-        if now - self._told.get(camera, 0) < QUIET_SECONDS:
-            return
-        self._told[camera] = now
-        try:
-            files.WAKE.write_text(str(now))
-        except OSError as error:
-            logger.warning("Could not wake the screen: %s", error)
+        quiet = now - self._told.get(camera, 0) < QUIET_SECONDS
+        if not quiet:
+            self._told[camera] = now
+            try:
+                files.WAKE.write_text(str(now))
+            except OSError as error:
+                logger.warning("Could not wake the screen: %s", error)
         if alerts:
-            alerts.send(*message(notice, now))
+            alerts.send(*message(notice, now), quiet=quiet)
 
     def offer(self) -> dict[str, Any] | None:
         """The camera to show now, or None."""

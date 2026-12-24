@@ -145,12 +145,23 @@ class RecordingTest(unittest.TestCase):
 
     def test_animals_cannot_drain_the_battery(self):
         self.camera.error = OSError("asleep")
-        for _ in range(live.RECORDINGS_BEFORE_PAUSE):
-            self.assertIsNone(self.view.record())
-            self.wait_until(lambda: self.view._stream is None)
-        self.assertIn("save the battery", self.view.record())
-        self.view._recordings[-1] -= live.PAUSE_SECONDS
-        self.assertIsNone(self.view.record())
+        lengths = []
+
+        def record():
+            problem = self.view.record()
+            if problem is None:
+                lengths.append(self.view._wanted)
+                self.wait_until(lambda: self.view._stream is None)
+            return problem
+
+        # Shorter ones, but still one for every time it wakes up.
+        for _ in range(10):
+            self.assertIsNone(record())
+        self.assertEqual(lengths, [30] * live.LONG_RECORDINGS + [15] * 7)
+        self.camera.battery = live.LOW_BATTERY
+        self.assertIn("battery is low", record())
+        self.view._recordings[-1] -= live.LOW_BATTERY_GAP_SECONDS
+        self.assertIsNone(record())
         self.camera.battery = 10
         self.assertIn("10%", self.view.record())
 

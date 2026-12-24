@@ -20,10 +20,13 @@ logger = logging.getLogger(__name__)
 
 MAX_SECONDS = 120
 HOURLY_SECONDS = 600
-# Animals can wake a camera all night. After this many recordings within an hour,
-# leave a pause after each one instead of stopping, so nothing goes unseen for long.
-RECORDINGS_BEFORE_PAUSE = 3
-PAUSE_SECONDS = 300
+# Animals can wake a camera all night, and a person may come right after them. So
+# after this many recordings within an hour they get shorter, but never stop.
+LONG_RECORDINGS = 3
+SHORT_SECONDS = 15
+# Only a camera that is running low also leaves some time between them.
+LOW_BATTERY = 50
+LOW_BATTERY_GAP_SECONDS = 60
 
 
 class LiveRefusedError(Exception):
@@ -140,14 +143,16 @@ class LiveView:
         with self._lock:
             while self._recordings and self._recordings[0] < now - 3600:
                 self._recordings.popleft()
-            if (
-                len(self._recordings) >= RECORDINGS_BEFORE_PAUSE
-                and now - self._recordings[-1] < PAUSE_SECONDS
-            ):
-                return "Paused for a few minutes to save the battery"
+            seconds = self._record_seconds
+            if len(self._recordings) >= LONG_RECORDINGS:
+                battery = self._camera.battery
+                low = battery is not None and battery <= LOW_BATTERY
+                if low and now - self._recordings[-1] < LOW_BATTERY_GAP_SECONDS:
+                    return "Another recording was just made, and the battery is low"
+                seconds = min(seconds, SHORT_SECONDS)
             self._recordings.append(now)
             self._recording = True
-            self._open(self._record_seconds)
+            self._open(seconds)
         return None
 
     def take_recording(self) -> LiveStream | None:

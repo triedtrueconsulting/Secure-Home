@@ -28,8 +28,8 @@ The question was [worked out by the owner of a C460](https://github.com/JurajNyi
 ## Recording
 
 - **Length:** 30 seconds. Change it with `record_seconds`, up to 120. If the camera is still awake 20 seconds later, or wakes up again, another recording starts.
-- **Animals:** after three recordings within an hour, each camera pauses for five minutes after every further one. So a herd cannot empty the battery, and nothing goes unseen for longer than that.
-- **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. The solar panel comes on top of that.
+- **Animals:** after three recordings within an hour, further ones last 15 seconds. The camera still records every time it wakes up, so a person who comes after a herd is not missed. Only at 50% battery or less, it also leaves up to a minute between those short recordings.
+- **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. If animals woke the camera without a break for ten hours, that could use roughly a quarter of a charge in a night (an estimate). The solar panel comes on top of that.
 - **Sound** is not recorded.
 
 ### With a microSD card
