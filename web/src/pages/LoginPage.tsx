@@ -1,5 +1,6 @@
 import { UserAuthForm } from "@/components/auth/AuthForm";
-import Logo from "@/components/Logo";
+import logo from "@/assets/logo-stacked.svg";
+import scene from "@/assets/scene.jpg";
 import { ThemeProvider } from "@/context/theme-provider";
 import "@/utils/i18n";
 import { LanguageProvider } from "@/context/language-provider";
@@ -8,12 +9,15 @@ function LoginPage() {
   return (
     <ThemeProvider defaultTheme="system" storageKey="frigate-ui-theme">
       <LanguageProvider>
-        <div className="size-full overflow-hidden">
-          <div className="p-8">
-            <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
-              <div className="flex flex-col items-center space-y-2">
-                <Logo className="mb-6 h-8 w-8" />
-              </div>
+        <div className="relative size-full overflow-auto bg-black">
+          <img
+            src={scene}
+            alt=""
+            className="fixed inset-0 size-full object-cover object-[60%_100%]"
+          />
+          <div className="relative flex min-h-full flex-col items-center justify-center gap-8 p-8">
+            <img src={logo} alt="Secure Home" className="w-72" />
+            <div className="w-full max-w-[400px] rounded-xl bg-background p-6">
               <UserAuthForm />
             </div>
           </div>
