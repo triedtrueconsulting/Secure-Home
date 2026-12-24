@@ -2,7 +2,7 @@
 
 The kernel filter drops everything except four kinds of frame and cuts those off.
 Message contents and passwords never reach this program. The start of a network's
-public announcement does, because spotting a copy of the farm's network takes its
+public announcement does, because spotting a copy of your network takes its
 name. Names and addresses of other people's networks are never saved.
 """
 

@@ -122,7 +122,7 @@ class Protect:
         self._confirmed = False
         self.cameras: dict[str, str] = {}
         self._known_channel: int | None = None
-        # The farm's transmitters that were heard: signal and channel
+        # Your transmitters that were heard: signal and channel
         self._own_heard: dict[str, tuple[int, int]] = {}
 
         self._disconnects: deque[float] = deque(maxlen=ATTACK_MESSAGES)
@@ -150,7 +150,7 @@ class Protect:
     def set_own(
         self, own: set[str], names: set[str], channel: int | None, confirmed: bool
     ) -> None:
-        """The farm's transmitters and network names.
+        """Your transmitters and network names.
 
         channel: if this computer sets it.
         confirmed: the transmitters of the camera network itself are among "own".
@@ -178,7 +178,7 @@ class Protect:
         return "watching" if self.normal >= MIN_NORMAL else "weak"
 
     def unconfirmed(self) -> list[dict[str, Any]]:
-        """Transmitters with the farm's network name that nobody has marked as the farm's."""
+        """Transmitters with the camera network's name that nobody has marked as yours."""
         return [
             {"address": address, "signal": copy["signal"], "channel": copy["channel"]}
             for address, copy in self._copies.items()
@@ -279,7 +279,7 @@ class Protect:
         copy["signal"] = max(copy["signal"], frame.signal)
         copy["channel"] = frame.channel
         copy["last"] = now
-        # Until one is marked as the farm's, there is nothing to compare with.
+        # Until one is marked as yours, there is nothing to compare with.
         if copy["count"] < MIN_ANNOUNCEMENTS or not self._confirmed:
             return
         password = "" if frame.has_password else " It has no password."

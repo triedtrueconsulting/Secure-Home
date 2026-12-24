@@ -92,7 +92,7 @@ add_secure_home() {
     id kiosk >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups video,audio,input,render kiosk
     id secure-home >/dev/null 2>&1 || useradd --system --home-dir /srv/secure-home --shell /usr/sbin/nologin secure-home
     # The password is chosen on the first start. Until then the account is locked.
-    id farm >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups sudo farm
+    id owner >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups sudo owner
     chown -R kiosk:kiosk /home/kiosk
     install -d -m 755 -o secure-home -g secure-home /srv/secure-home /srv/secure-home/clips
     install -d -m 755 /var/lib/secure-home /etc/secure-home

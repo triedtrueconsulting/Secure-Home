@@ -1,4 +1,4 @@
-// A farm Bluetooth sensor for Secure-Home.
+// A small Bluetooth sensor for Secure-Home.
 //
 // It listens passively for Bluetooth LE broadcasts and, every five seconds,
 // sends the netbook one signed packet with each address and signal strength.

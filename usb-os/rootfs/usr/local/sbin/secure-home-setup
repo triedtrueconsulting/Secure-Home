@@ -22,7 +22,7 @@ Use the arrow keys and Tab to move, and Enter to choose." 14 66
 while true; do
   first=$(box --nocancel --passwordbox "Choose a maintenance password, at least 10 characters.
 
-You need it only for repairs, with the user name: farm" 12 66)
+You need it only for repairs, with the user name: owner" 12 66)
   if [ "${#first}" -lt 10 ]; then
     box --msgbox "That is shorter than 10 characters." 8 50
     continue
@@ -31,7 +31,7 @@ You need it only for repairs, with the user name: farm" 12 66)
   [ "$first" = "$second" ] && break
   box --msgbox "The two did not match." 8 50
 done
-printf 'farm:%s\n' "$first" | chpasswd
+printf 'owner:%s\n' "$first" | chpasswd
 unset first second
 
 # 2. Camera network, before the internet because it decides which port is free
@@ -47,7 +47,7 @@ else
 $note"
 fi
 [ -z "$(field cable)" ] || choices+=(cable "To an outdoor access point plugged into this computer")
-choices+=(none "To a Wi-Fi network the farm already has")
+choices+=(none "To a Wi-Fi network that is already here")
 while true; do
   cameras=$(box --nocancel --menu "$note" 15 74 3 "${choices[@]}")
   CAMERA_WIFI=$'\n'
