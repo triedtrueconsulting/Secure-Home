@@ -10,7 +10,8 @@
   <img class="logo" src="logo-wide.svg" alt="Secure Home">
   <nav aria-label="Pages">
     <button data-tab="watch">Watch</button>
-    <button data-tab="cameras">Cameras</button>
+    <button data-tab="views">Cameras</button>
+    <button data-tab="recordings">Recordings</button>
     <button data-tab="vehicles" hidden>Vehicles</button>
     <button data-tab="nearby">Nearby</button>
     <button data-tab="system">System</button>
@@ -30,7 +31,9 @@
 <main id="watch"></main>
 <main id="vehicles"></main>
 
-<main id="cameras">
+<main id="views"></main>
+
+<main id="recordings">
   <div id="frigate-wait" hidden><img src="logo-stacked.svg" alt=""><p></p></div>
   <iframe id="frigate" title="Frigate" allow="autoplay; fullscreen" hidden></iframe>
   <div id="library" hidden>
@@ -96,7 +99,7 @@
   <section data-mode="full">
     <h2>Watch from a phone</h2>
     <ol>
-      <li>On the Cameras page, open Frigate's Settings, then Users, and set a password for "admin".</li>
+      <li>On the Recordings page, open Frigate's Settings, then Users, and set a password for "admin".</li>
       <li>On a phone on the same Wi-Fi, open <b id="phone-address"></b></li>
       <li>The phone warns about the certificate, because Frigate makes its own. Continue, and sign in as admin.</li>
     </ol>

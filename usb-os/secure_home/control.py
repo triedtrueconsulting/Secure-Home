@@ -18,7 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import camera_net, cameras, files, watch
+from . import camera_net, cameras, files, overview, watch
+from .live import LiveError, LiveProxy
 
 try:
     # Added by the Bluetooth sensor
@@ -35,16 +36,22 @@ PAGES = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/watch.js": ("watch.js", "text/javascript"),
+    "/charts.js": ("charts.js", "text/javascript"),
+    "/views.js": ("views.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/logo-wide.svg": ("logo-wide.svg", "image/svg+xml"),
     "/logo-stacked.svg": ("logo-stacked.svg", "image/svg+xml"),
     "/scene.jpg": ("scene.jpg", "image/jpeg"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
 }
-CLIP_PATH = re.compile(r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg)")
+CLIP_PATH = re.compile(
+    r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg|large\.jpg)"
+)
+LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?\d+)?")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 CHUNK = 256 * 1024
+live = LiveProxy()
 
 
 class RequestError(ValueError):
@@ -264,11 +271,18 @@ def power(body: dict[str, Any]) -> None:
     subprocess.run(["systemctl", "--no-block", action], check=True)
 
 
+def live_problem() -> dict[str, str | None]:
+    """Why the last live view did not start. A video player can't show this itself."""
+    return {"problem": live.problem}
+
+
 READ = {
+    "/api/live": live_problem,
     "/api/status": status,
     "/api/nearby": nearby,
     "/api/clips": clips,
     "/api/watch": watch.summary,
+    "/api/overview": overview.overview,
     "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
     "/api/camera-network": camera_network,
@@ -305,10 +319,12 @@ class Handler(BaseHTTPRequestHandler):
             clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
             if match[3] == "mp4":
                 self._send_clip(clip)
-            elif image := watch.picture(clip):
+            elif image := watch.picture(clip, large=match[3] == "large.jpg"):
                 self._send(200, image, "image/jpeg", keep=True)
             else:
                 self._send_json(404, {"error": "No picture"})
+        elif match := LIVE_PATH.fullmatch(self.path):
+            self._send_live(match[1])
         elif (match := FONT_PATH.fullmatch(self.path)) and (
             font := WEB / "fonts" / match[1]
         ).exists():
@@ -394,6 +410,31 @@ class Handler(BaseHTTPRequestHandler):
                     left -= len(chunk)
             except ConnectionError:
                 pass  # the player skipped ahead or closed
+
+    def _send_live(self, camera: str) -> None:
+        if camera not in cameras.list_cameras():
+            self._send_json(404, {"error": "There is no camera with that name"})
+            return
+        started = False
+
+        def write(chunk: bytes) -> None:
+            nonlocal started
+            if not started:
+                started = True
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")  # the length is not known
+                self.end_headers()
+            self.wfile.write(chunk)
+
+        try:
+            live.watch(camera, write)
+        except LiveError as error:
+            self._send_json(503, {"error": str(error)})
+            return
+        if not started:
+            self._send_json(502, {"error": "The camera sent no video"})
 
     def log_message(self, format: str, *args: Any) -> None:
         pass

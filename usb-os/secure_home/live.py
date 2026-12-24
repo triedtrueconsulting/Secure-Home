@@ -1,0 +1,109 @@
+"""Live view from one Tapo camera at a time, passed on from the bridge."""
+
+import html
+import logging
+import re
+import subprocess
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from http.client import HTTPResponse
+
+logger = logging.getLogger(__name__)
+
+BRIDGE = "http://127.0.0.1:8710"
+# The bridge answers once the camera is awake and has sent its first picture.
+ANSWER_SECONDS = 30
+CHUNK = 64 * 1024
+
+# The video is only repacked, not converted, so it takes almost no processor time.
+REPACK = ["ffmpeg", "-nostdin", "-loglevel", "error", "-fflags", "nobuffer"]
+REPACK += ["-probesize", "500000", "-analyzeduration", "1000000"]
+REPACK += ["-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0", "-c", "copy"]
+REPACK += ["-movflags", "empty_moov+default_base_moof+frag_every_frame"]
+REPACK += ["-flush_packets", "1", "-f", "mp4", "pipe:1"]
+
+
+class LiveError(Exception):
+    """Live view could not start, with a reason to show."""
+
+
+class LiveProxy:
+    """Shows one camera at a time: opening a second view ends the first."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running: subprocess.Popen | None = None
+        self._newest = 0
+        self.problem: str | None = None
+
+    def watch(self, camera: str, write: Callable[[bytes], object]) -> None:
+        """Send live video to write until it ends or the viewer leaves."""
+        with self._lock:
+            self._newest += 1
+            ticket = self._newest
+            self.problem = None
+            self._stop()
+        try:
+            source = self._ask_bridge(camera)
+        except LiveError as error:
+            with self._lock:
+                if ticket == self._newest:
+                    self.problem = str(error)
+            raise
+        with self._lock:
+            if ticket != self._newest:
+                source.close()
+                raise LiveError("Another camera was opened")
+            # The video comes from a camera, so it is not opened with
+            # administrator rights.
+            repack = self._running = subprocess.Popen(
+                REPACK,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                user="secure-home",
+            )
+        threading.Thread(target=_feed, args=(source, repack), daemon=True).start()
+        try:
+            while chunk := repack.stdout.read1(CHUNK):
+                write(chunk)
+        except (ConnectionError, TimeoutError):
+            pass  # the viewer left
+        finally:
+            repack.kill()
+            repack.wait()
+            repack.stdout.close()
+
+    def _stop(self) -> None:
+        if self._running:
+            self._running.kill()
+            self._running = None
+
+    @staticmethod
+    def _ask_bridge(camera: str) -> HTTPResponse:
+        address = f"{BRIDGE}/live/{camera}.ts"
+        try:
+            return urllib.request.urlopen(address, timeout=ANSWER_SECONDS)
+        except urllib.error.HTTPError as error:
+            page = error.read().decode(errors="replace")
+            # The bridge puts its reason after the dash on the error page.
+            reason = re.search(r"Error code explanation: \d+ - (.+?)</p>", page, re.S)
+            if error.code in (502, 503) and reason:
+                text = html.unescape(reason[1]).strip().rstrip(".")
+                raise LiveError(text) from None
+            raise LiveError("Live view is not available for this camera") from None
+        except OSError as error:
+            logger.warning("No live view from %s: %s", camera, error)
+            raise LiveError("The camera did not answer") from None
+
+
+def _feed(source: HTTPResponse, repack: subprocess.Popen) -> None:
+    """Pass video to ffmpeg. Closing the source lets the camera sleep again."""
+    try:
+        with source, repack.stdin:
+            while chunk := source.read1(CHUNK):
+                repack.stdin.write(chunk)
+                repack.stdin.flush()
+    except (OSError, ValueError):
+        pass  # the view was closed, or the camera stopped answering
