@@ -61,11 +61,11 @@ If something goes wrong, choose the old version under **System > Boot** and rest
 
 ## On a small NAS that also streams movies
 
-Tuned for an AMD A6-9225 with two cores and 11 GB of memory. It starts with finding people and vehicles only, on small pictures, 5 times a second.
+Tuned for an AMD A6-9225 with two cores and 11 GB of memory. It finds people and vehicles only, 5 times a second. With fewer than four cores, detection looks at a picture of 640x360, while the recording keeps its full size. People far away are harder to spot that way.
 
-- **Limits** are in `compose.yaml`: at most one and a half processor cores and 3 GB of memory, and other apps go first when the processor is busy. Movies can slow detection down, but not stop it.
-- **AMD graphics** are used for decoding the camera video if a test on the first start works. The `setup` log says so. Detection still runs on the processor, because Frigate can't use a chip this old for it.
-- **Movies:** choose Direct Play or original quality in the player. Converting a movie can take the whole processor.
+- **What to expect:** in a test with about the power of that processor, and half of it taken by movies, Frigate skipped 35 to 60% of the pictures while clips from three cameras played. All three cameras still raised an alert, but in rougher tests some didn't. Between clips there is little to do.
+- **Limits** are in `compose.yaml`: other apps go first when the processor is busy, and Secure-Home gets at most 3 GB of memory. It needs about 1.3 GB.
+- **Movies:** choose Direct Play or original quality in the player. This processor is too slow to convert a film. Secure-Home doesn't need the AMD graphics chip.
 - **Tapo cameras:** let the netbook collect them if you can. That saves the NAS the work of making the video.
 - **More features:** run it for a few days first. Then turn on plate reading (`lpr`, and `vehicle_recognition` for the log), and later face recognition with the `small` model. Turn on one at a time. If movies stutter or detection falls behind, turn the last one off.
 
@@ -97,7 +97,7 @@ Stop the app. Delete `app` and `tapo-bridge` from the share, copy those two and 
 
 ## What has been tested
 
-With Docker Compose on an ordinary Linux computer, not on TrueNAS: installing with the text above, the first start, handing over a camera from the real Tapo bridge program, and an update. The settings it writes were loaded by this repository's own settings check, including those for an AMD computer. The limits were checked to be in force, but not under load.
+With Docker Compose on an ordinary Linux computer, not on TrueNAS: installing with the text above, the first start, handing over a camera from the real Tapo bridge program, and an update. The settings it writes were loaded by this repository's own settings check, including those for a small computer.
 
 Not tested: TrueNAS itself, the real Frigate image with this code laid over it, detection, a graphics chip, and a real camera. The Frigate image could not be downloaded where this was made, so a stand-in took its place.
 

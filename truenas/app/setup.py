@@ -10,7 +10,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 from io import StringIO
@@ -23,22 +22,21 @@ CONFIG = Path("/config/config.yml")
 CPU_INFO = Path("/proc/cpuinfo")
 MEMORY_INFO = Path("/proc/meminfo")
 GPU_VENDORS = Path("/sys/class/drm")
-FFMPEG = "/usr/lib/ffmpeg/8.0/bin/ffmpeg"
 FFPROBE = "/usr/lib/ffmpeg/8.0/bin/ffprobe"
 
 BRIDGE_PORT = 8710
 INTEL = "0x8086"
-AMD = "0x1002"
 # Plate reading needs 4 GB on top of what TrueNAS itself uses.
 PLATE_MEMORY_GB = 8
-# An estimate, so that a small computer keeps up with several cameras.
-PLATE_CORES = 4
+# With fewer cores, three cameras playing clips already keep the processor busy.
+ENOUGH_CORES = 4
+SMALL_WIDTH = 640
 
 BASE_CONFIG = """\
 # Made by Secure-Home on its first start. Change it here or in Frigate's Settings.
 mqtt:
   enabled: false
-{video}
+
 detectors:
   ov:
     type: openvino
@@ -93,14 +91,6 @@ cameras: {{}}
 version: 0.18-0
 """
 
-# Frigate finds Intel graphics by itself, but not AMD.
-AMD_VIDEO = """
-environment_vars:
-  LIBVA_DRIVER_NAME: radeonsi
-ffmpeg:
-  hwaccel_args: preset-vaapi
-"""
-
 
 class SetupError(Exception):
     """Something the user has to fix before Frigate can run."""
@@ -119,46 +109,18 @@ def core_count() -> int:
     return len(set(zip(sockets, cores, strict=False))) or os.cpu_count() or 1
 
 
+def is_small() -> bool:
+    return core_count() < ENOUGH_CORES
+
+
 def memory_gb() -> float:
     found = re.search(r"^MemTotal:\s*(\d+) kB", MEMORY_INFO.read_text(), re.MULTILINE)
     return int(found[1]) / 1024**2 if found else 0
 
 
-def find_gpu(maker: str) -> str | None:
-    """The device path of the first graphics chip from this maker."""
-    for vendor in sorted(GPU_VENDORS.glob("renderD*/device/vendor")):
-        if vendor.read_text().strip() == maker:
-            return f"/dev/dri/{vendor.parts[-3]}"
-    return None
-
-
-def amd_decodes_video(device: str) -> bool:
-    """Decode a second of made-up video the way Frigate would.
-
-    Not every NAS has the driver that the chip needs, and a wrong setting here would
-    leave all cameras without a picture.
-    """
-    environment = os.environ | {"LIBVA_DRIVER_NAME": "radeonsi"}
-    quiet = [FFMPEG, "-v", "error", "-y"]
-    with tempfile.TemporaryDirectory() as folder:
-        sample = f"{folder}/sample.mp4"
-        make = ["-f", "lavfi", "-i", "testsrc=s=1280x720:r=5", "-t", "1"]
-        make += ["-c:v", "libx264", "-pix_fmt", "yuv420p", sample]
-        decode = ["-hwaccel", "vaapi", "-hwaccel_device", device]
-        decode += ["-hwaccel_output_format", "vaapi", "-i", sample]
-        decode += ["-vf", "scale_vaapi=w=640:h=360,hwdownload,format=nv12"]
-        decode += ["-f", "null", "-"]
-        try:
-            for arguments in (make, decode):
-                subprocess.run(
-                    quiet + arguments, env=environment, timeout=60, check=True
-                )
-        except (OSError, subprocess.SubprocessError):
-            print(
-                "The AMD graphics chip can't decode video here, so the processor will"
-            )
-            return False
-    return True
+def has_intel_gpu() -> bool:
+    vendors = GPU_VENDORS.glob("renderD*/device/vendor")
+    return any(vendor.read_text().strip() == INTEL for vendor in vendors)
 
 
 def first_config() -> str:
@@ -167,22 +129,15 @@ def first_config() -> str:
             "This computer's processor has no AVX2, which Frigate needs. "
             "If TrueNAS runs in a virtual machine, set its processor type to 'host'."
         )
-    device = "GPU" if find_gpu(INTEL) else "CPU"
-    amd = find_gpu(AMD)
-    amd_video = device == "CPU" and amd is not None and amd_decodes_video(amd)
+    device = "GPU" if has_intel_gpu() else "CPU"
     # A computer sold as 8 GB reports a little less.
     enough_memory = memory_gb() >= PLATE_MEMORY_GB * 0.9
-    plates = enough_memory and core_count() >= PLATE_CORES
+    plates = enough_memory and not is_small()
     print(
         f"First start: detection on the {device}, "
         f"plate reading {'on' if plates else 'off'}"
-        + (", video on the AMD graphics chip" if amd_video else "")
     )
-    return BASE_CONFIG.format(
-        device=device,
-        plates=str(plates).lower(),
-        video=AMD_VIDEO if amd_video else "",
-    )
+    return BASE_CONFIG.format(device=device, plates=str(plates).lower())
 
 
 def bridges(environment: dict[str, str]) -> list[str]:
@@ -227,6 +182,9 @@ def picture_size(url: str) -> tuple[int, int]:
 
 def add_camera(config: dict[str, Any], name: str, url: str) -> None:
     width, height = picture_size(url)
+    if is_small() and width > SMALL_WIDTH:
+        # Only for detection. The recording keeps its full size.
+        width, height = SMALL_WIDTH, round(height * SMALL_WIDTH / width / 2) * 2
     if not config.get("go2rtc"):
         config["go2rtc"] = {}
     if not config["go2rtc"].get("streams"):

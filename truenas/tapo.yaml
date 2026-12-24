@@ -10,7 +10,6 @@ services:
     user: "0:0"
     # Making the video costs processor time. See compose.yaml.
     cpu_shares: 512
-    cpus: 1
     mem_limit: 1g
     volumes:
       - /etc/localtime:/etc/localtime:ro

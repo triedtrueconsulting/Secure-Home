@@ -47,12 +47,10 @@ services:
         target: /tmp/cache
         tmpfs:
           size: 512000000
-    # Set for a small NAS with two processor cores that also streams movies. When
-    # both are busy, another app gets twice the processor time of this one. It
-    # never takes more than one and a half cores, or 3 GB of memory. Raise these
-    # on a larger computer.
+    # For a small NAS that also streams movies. When the processor is busy, another
+    # app gets twice the time of this one. Otherwise there is no limit. Raise the
+    # memory on a larger computer.
     cpu_shares: 512
-    cpus: 1.5
     mem_limit: 3g
     ports:
       # Encrypted, and asks for a password. Port 5000 has neither, so it must
