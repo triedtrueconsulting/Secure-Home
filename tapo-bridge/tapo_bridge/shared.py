@@ -8,12 +8,13 @@ from pathlib import Path
 
 from .camera import CameraBusyError, TapoCamera
 from .clips import Clip
-from .settings import Caretaker
+from .settings import NO_CARD, Caretaker
 
 logger = logging.getLogger(__name__)
 
 # How long a live view waits for a clip download to finish before giving up.
 LIVE_WAIT_SECONDS = 5
+CHECK_MINUTES = 60
 
 
 class SharedCamera:
@@ -34,11 +35,22 @@ class SharedCamera:
             self._forget()
         return self
 
-    def viewed_within(self, seconds: float) -> bool:
-        """Whether a live view is open, or was until this long ago."""
-        return self._viewing or (
-            self._viewed_at is not None and time.monotonic() - self._viewed_at < seconds
-        )
+    def last_viewed(self) -> float | None:
+        """When live video last ended. If it is still open, that is now."""
+        return time.monotonic() if self._viewing else self._viewed_at
+
+    def has_card(self) -> bool:
+        """Whether to look for clips. Until the camera has said no, assume so."""
+        return self._caretaker.state.get("sd_card") not in NO_CARD
+
+    def check_after_recording(self) -> None:
+        """Look at the settings, and for a card, if that was not done lately."""
+        minutes = self._caretaker.minutes_since_check()
+        if minutes is None or minutes >= CHECK_MINUTES:
+            try:
+                self.battery_percent()
+            finally:
+                self.close()
 
     def _awake(self) -> TapoCamera:
         if self._camera is None:
@@ -63,6 +75,8 @@ class SharedCamera:
 
     def clips_since(self, cursor: int) -> list[Clip]:
         with self._lock:
+            if not self.has_card():
+                return []
             return self._awake().clips_since(cursor)
 
     def download(self, clip: Clip, folder: Path) -> Path:

@@ -26,6 +26,9 @@ SWITCHES = (
 # The camera rejects clip settings outside these limits.
 CLIP_SECONDS = (20, 120)
 
+# What a camera is thought to answer without a microSD card
+NO_CARD = ("missing", "offline")
+
 MAX_ATTEMPTS = 3
 MAX_CLOCK_ERROR_SECONDS = 120
 
@@ -166,7 +169,7 @@ def find_warnings(state: dict[str, Any]) -> list[str]:
         warnings.append("Privacy mode is on, so the camera sees and records nothing")
     if state["motion_detection"] is False:
         warnings.append("Motion detection is off, so the camera records nothing")
-    if state["sd_card"] not in (None, "normal"):
+    if state["sd_card"] not in (None, "normal", *NO_CARD):
         warnings.append(f"The microSD card is '{state['sd_card']}', clips may be lost")
     clock_error = state["clock_error_seconds"]
     if clock_error is not None and abs(clock_error) > MAX_CLOCK_ERROR_SECONDS:

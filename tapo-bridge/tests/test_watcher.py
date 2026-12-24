@@ -87,9 +87,9 @@ class TestWatching(unittest.TestCase):
         )
         self.collector._last_check = 0
 
-    def look(self, now, status, woken_by_us=False):
+    def look(self, now, status, last_used=None):
         self.status = status
-        self.watcher.look(now, woken_by_us)
+        self.watcher.look(now, last_used)
 
     def minutes_to_check(self, now):
         return self.collector.next_check(now) / 60
@@ -105,7 +105,7 @@ class TestWatching(unittest.TestCase):
 
     def test_our_own_checks_are_not_motion(self):
         self.look(5, ASLEEP)
-        self.look(10, AWAKE, woken_by_us=True)
+        self.look(10, AWAKE, last_used=8)
         self.assertEqual(self.alerts, [])
 
     def test_camera_that_never_sleeps_is_not_motion(self):

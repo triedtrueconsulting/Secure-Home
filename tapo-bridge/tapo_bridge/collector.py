@@ -9,6 +9,7 @@ from typing import Protocol
 
 from .camera import CameraBusyError, DownloadError
 from .clips import Clip, ClipStore
+from .video import save
 from .watcher import Watcher
 
 logger = logging.getLogger(__name__)
@@ -19,8 +20,10 @@ MAX_FAILURE_WAIT_MINUTES = 60
 WATCHED_POLL_MINUTES = 60
 # The camera refuses to hand over a clip in the first minute after it ends.
 CLIP_SETTLE_SECONDS = 75
-# The camera can stay awake this long after a check.
-FALL_ASLEEP_SECONDS = 20
+# Without a card there is nothing to fetch, only the settings to look after.
+NO_CARD_POLL_MINUTES = 12 * 60
+# Where the camera's Wi-Fi traffic can be heard, listening this often costs it nothing.
+LISTEN_SECONDS = 1
 
 
 class Camera(Protocol):
@@ -43,8 +46,9 @@ class Collector(threading.Thread):
         stopping: threading.Event,
         watcher: Watcher | None = None,
         watch_seconds: int = 0,
-        viewed_within: Callable[[float], bool] = lambda seconds: False,
+        last_viewed: Callable[[], float | None] = lambda: None,
         max_bytes: int | None = None,
+        has_card: Callable[[], bool] = lambda: True,
     ) -> None:
         super().__init__(name=f"collect-{name}", daemon=True)
         self.camera_name = name
@@ -64,7 +68,8 @@ class Collector(threading.Thread):
         self._unfinished = False
         self._watcher = watcher
         self._watch_seconds = watch_seconds
-        self._viewed_within = viewed_within
+        self._last_viewed = last_viewed
+        self._has_card = has_card
         self._max_bytes = max_bytes
         self._last_check: float | None = None
 
@@ -78,23 +83,24 @@ class Collector(threading.Thread):
                 self.poll()
                 self._last_check = time.monotonic()
             elif self._watcher:
-                self._watcher.look(now, woken_by_us=self._woken_by_us(now))
+                self._watcher.look(now, self._last_used())
                 self.battery = self._watcher.battery or self.battery
             now = time.monotonic()
             wait = max(self.next_check(now) - now, 0)
             if self._watcher:
-                wait = min(wait, self._watch_seconds)
+                hears = self._watcher.hears_traffic()
+                wait = min(wait, LISTEN_SECONDS if hears else self._watch_seconds)
             self._stopping.wait(wait)
 
-    def _woken_by_us(self, now: float) -> bool:
-        """Whether a check or a live view, not motion, explains an awake camera."""
-        return now - self._last_check < FALL_ASLEEP_SECONDS or self._viewed_within(
-            FALL_ASLEEP_SECONDS
-        )
+    def _last_used(self) -> float:
+        """When a check or live video last kept the camera awake."""
+        return max(self._last_check, self._last_viewed() or self._last_check)
 
     def next_check(self, now: float) -> float:
         if self._last_check is None:
             return now
+        if not self.failures and not self._has_card():
+            return self._last_check + NO_CARD_POLL_MINUTES * 60
         minutes = self.wait_minutes()
         watcher = self._watcher
         if (
@@ -179,8 +185,7 @@ class Collector(threading.Thread):
                 )
                 break
             try:
-                self._store.add(camera.download(clip, self._store.incoming), clip)
-                logger.info("%s: collected %s", self.camera_name, clip.filename)
+                self._fetch(camera, clip)
             except CameraBusyError as error:
                 logger.info("%s: %s, will try again", self.camera_name, error)
                 break
@@ -204,6 +209,29 @@ class Collector(threading.Thread):
         else:
             self._unfinished = False
         return bool(clips)
+
+    def _fetch(self, camera: Camera, clip: Clip) -> None:
+        """Copy a clip, or only what the recording from live video lacks of it."""
+        pieces = self._store.missing(clip)
+        if not pieces:
+            return
+        folder = self._store.incoming
+        # Most often only the seconds before the live video started are missing. The
+        # camera is asked for no more than up to the end of the last piece.
+        wanted = Clip(clip.start, pieces[-1].end, clip.clock_error)
+        path = camera.download(wanted, folder)
+        if pieces == [wanted]:
+            self._store.add(path, wanted)
+            logger.info("%s: collected %s", self.camera_name, wanted.filename)
+            return
+        whole = path.rename(folder / "whole.mp4")
+        for piece in pieces:
+            target = folder / piece.filename
+            skip = piece.start - clip.start
+            if save(whole, target, skip, piece.end - piece.start):
+                self._store.add(target, piece)
+                logger.info("%s: filled in %s", self.camera_name, piece.filename)
+        whole.unlink()
 
     def _disconnect(self) -> None:
         if self._camera is None:

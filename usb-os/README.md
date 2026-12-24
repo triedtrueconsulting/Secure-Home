@@ -41,6 +41,7 @@ It opens on **Watch**: the newest open alert, the last 24 hours and the past 7 n
 
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
 - **Cameras** shows every camera side by side, each with the age of its picture. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
+- **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert, at most every 10 minutes for each camera. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert is text only: away from the property there is no live video without a VPN to this computer.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
@@ -56,7 +57,7 @@ In Control screen mode the cameras can still join this computer. The System page
 
 To add a Tapo camera:
 
-1. Put a microSD card in it. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
+1. A microSD card is optional. If you have one, put it in. In the Tapo app, connect it to the camera Wi-Fi. The name and password are on the System page.
 2. On the System page, choose **Use this address** next to the camera, give it a name, and enter your Tapo account password.
 
 Clips arrive about every 10 minutes, to spare the camera's battery. Keep alerts on in the Tapo app for immediate warnings. Limits are explained in `tapo-bridge/README.md`.

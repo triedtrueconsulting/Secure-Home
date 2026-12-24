@@ -36,17 +36,42 @@ class LiveProxy:
         self._lock = threading.Lock()
         self._running: subprocess.Popen | None = None
         self._newest = 0
+        # The view that somebody opened, until it ends
+        self._chosen = 0
         self.problem: str | None = None
 
-    def watch(self, camera: str, write: Callable[[bytes], object]) -> None:
-        """Send live video to write until it ends or the viewer leaves."""
+    def watch(
+        self, camera: str, write: Callable[[bytes], object], by_itself: bool = False
+    ) -> None:
+        """Send live video to write until it ends or the viewer leaves.
+
+        by_itself is for a view that nobody asked for. It only shows what is being
+        recorded anyway, and never replaces a view that somebody opened.
+        """
         with self._lock:
+            if by_itself and self._chosen:
+                raise LiveError("Another camera is being watched")
             self._newest += 1
             ticket = self._newest
+            self._chosen = 0 if by_itself else ticket
             self.problem = None
             self._stop()
         try:
-            source = self._ask_bridge(camera)
+            self._show(camera, write, by_itself, ticket)
+        finally:
+            with self._lock:
+                if self._chosen == ticket:
+                    self._chosen = 0
+
+    def _show(
+        self,
+        camera: str,
+        write: Callable[[bytes], object],
+        by_itself: bool,
+        ticket: int,
+    ) -> None:
+        try:
+            source = self._ask_bridge(camera, by_itself)
         except LiveError as error:
             with self._lock:
                 if ticket == self._newest:
@@ -81,8 +106,8 @@ class LiveProxy:
             self._running = None
 
     @staticmethod
-    def _ask_bridge(camera: str) -> HTTPResponse:
-        address = f"{BRIDGE}/live/{camera}.ts"
+    def _ask_bridge(camera: str, by_itself: bool) -> HTTPResponse:
+        address = f"{BRIDGE}/live/{camera}.ts{'?recording' if by_itself else ''}"
         try:
             return urllib.request.urlopen(address, timeout=ANSWER_SECONDS)
         except urllib.error.HTTPError as error:

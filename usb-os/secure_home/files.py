@@ -34,6 +34,8 @@ DEFAULT_SETTINGS = {
     "mode": "lite",
     "server": "",
     "night": {"from": "20:00", "to": "06:00"},
+    # Show a Tapo camera live by itself when it notices movement at night
+    "motion_live": True,
     "wifi": {
         "enabled": True,
         # Where the adapter is, so an alert says which area to check
