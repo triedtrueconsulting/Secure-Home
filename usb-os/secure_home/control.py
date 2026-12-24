@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import camera_net, cameras, files, overview, watch
+from . import camera_net, cameras, cases, files, incidents_view, overview, watch
 from .live import LiveError, LiveProxy
 
 try:
@@ -43,6 +43,8 @@ PAGES = {
     "/logo-stacked.svg": ("logo-stacked.svg", "image/svg+xml"),
     "/scene.jpg": ("scene.jpg", "image/jpeg"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
+    "/cases.js": ("cases.js", "text/javascript"),
+    "/incidents.js": ("incidents.js", "text/javascript"),
 }
 CLIP_PATH = re.compile(
     r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg|large\.jpg)"
@@ -140,6 +142,7 @@ def status() -> dict[str, Any]:
         "camera": watch.camera_alert(settings) if frigate == "running" else None,
         "wifi": wifi_alert(wifi),
         "bluetooth": bluetooth.get("alert"),
+        "incident": incidents_view.alert(),
     }
     return {
         "mode": settings["mode"],
@@ -286,8 +289,12 @@ READ = {
     "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
     "/api/camera-network": camera_network,
+    "/api/incidents": incidents_view.view,
+    "/api/cases": cases.view,
 }
 BLUETOOTH = "/api/bluetooth"
+INCIDENTS = "/api/incidents"
+CASES = "/api/cases"
 CHANGE = {
     "/api/nearby/enroll": enroll,
     "/api/nearby/forget": forget,
@@ -315,14 +322,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, READ[self.path]())
         elif self.path == BLUETOOTH and bluetooth_view:
             self._send_json(200, bluetooth_view.view())
+        elif self.path.startswith(f"{INCIDENTS}/"):
+            self._send_incident(self.path.removeprefix(f"{INCIDENTS}/"))
+        elif path := incidents_view.file(self.path.removesuffix(".jpg")):
+            if self.path.endswith(".jpg"):
+                self._send_still(path)
+                return
+            self._send_clip(path)
         elif match := CLIP_PATH.fullmatch(self.path):
             clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
             if match[3] == "mp4":
                 self._send_clip(clip)
-            elif image := watch.picture(clip, large=match[3] == "large.jpg"):
-                self._send(200, image, "image/jpeg", keep=True)
             else:
-                self._send_json(404, {"error": "No picture"})
+                self._send_still(clip, large=match[3] == "large.jpg")
         elif match := LIVE_PATH.fullmatch(self.path):
             self._send_live(match[1])
         elif (match := FONT_PATH.fullmatch(self.path)) and (
@@ -345,6 +357,11 @@ class Handler(BaseHTTPRequestHandler):
         if bluetooth_view and self.path.startswith(f"{BLUETOOTH}/"):
             name = self.path.removeprefix(f"{BLUETOOTH}/")
             action = partial(bluetooth_view.act, name)
+        if self.path.startswith(f"{INCIDENTS}/"):
+            name = self.path.removeprefix(f"{INCIDENTS}/")
+            action = partial(incidents_view.act, name)
+        if self.path.startswith(f"{CASES}/"):
+            action = partial(cases.act, self.path.removeprefix(f"{CASES}/"))
         if action is None:
             self._send_json(404, {"error": "Not found"})
             return
@@ -375,6 +392,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_still(self, clip: Path, large: bool = False) -> None:
+        if image := watch.picture(clip, large):
+            self._send(200, image, "image/jpeg", keep=True)
+        else:
+            self._send_json(404, {"error": "No picture"})
+
+    def _send_incident(self, number: str) -> None:
+        found = incidents_view.detail(int(number)) if number.isdecimal() else None
+        if found:
+            self._send_json(200, found)
+        else:
+            self._send_json(404, {"error": "This incident has been deleted"})
+
     def _send_clip(self, path: Path) -> None:
         """Send a video, or the part of it the player asks for."""
         try:
@@ -396,7 +426,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
             self.send_response(206 if wanted else 200)
-            self.send_header("Content-Type", "video/mp4")
+            picture = path.suffix == ".webp"
+            self.send_header("Content-Type", "image/webp" if picture else "video/mp4")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             if wanted:

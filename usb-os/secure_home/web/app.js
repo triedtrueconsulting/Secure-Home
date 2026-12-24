@@ -22,6 +22,8 @@ let vehiclesAt = 0;
 const drawn = {};
 let enrolling = null;
 let bluetoothShown = false;
+let incidents = null;
+let cases = null;
 let powerAction = null;
 
 async function get(path) {
@@ -113,9 +115,31 @@ async function setSilent(silent) {
 }
 
 async function markSeen() {
-  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen" };
+  const paths = { camera: "/api/watch/seen", wifi: "/api/nearby/seen", bluetooth: "/api/bluetooth/seen", incident: "/api/incidents/seen" };
   await Promise.all(Object.keys(status.alerts).map((kind) => post(paths[kind], {})));
   await refresh();
+}
+
+async function showIncidents(id) {
+  if (!incidents) {
+    const { mount } = await import("/incidents.js");
+    incidents = mount($("#incidents"));
+  }
+  if (id) incidents.show(id);
+  else await incidents.refresh();
+}
+
+async function openIncident(id) {
+  await open("incidents");
+  await showIncidents(id);
+}
+
+async function showCases() {
+  if (!cases) {
+    const { mount } = await import("/cases.js");
+    cases = mount($("#cases"), { openIncident });
+  }
+  await cases.refresh();
 }
 
 async function loadWatch() {
@@ -134,7 +158,7 @@ async function showWatch() {
   const playing = root.querySelector("video");
   if (playing && !silent && Object.keys(status.alerts).length) return;
   if (!changed("watch", watched.data, status.alerts, mode, frigate, silent, status.battery, status.disk_used_percent, minute)) return;
-  drawWatch(root, status, watched.data, { seen: markSeen, openCamera: (name) => { enlarge(name); open("views"); } });
+  drawWatch(root, status, watched.data, { seen: markSeen, openCamera: (name) => { enlarge(name); open("views"); }, openIncident });
 }
 
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
@@ -337,6 +361,8 @@ async function refresh() {
   if (tab === "views") await showViews();
   await showVehicles();
   if (tab === "recordings" && status.mode === "lite") await showLibrary();
+  if (tab === "incidents") await showIncidents();
+  if (tab === "cases") await showCases();
   if (tab === "nearby") await showNearby();
   if (tab === "system") await showSystem();
 }

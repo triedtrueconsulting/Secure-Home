@@ -37,9 +37,11 @@ Full mode downloads Frigate on its first start, so it needs internet once. It us
 
 ## The screen
 
-It opens on **Watch**: the newest open alert, the latest picture from each camera, and the last 24 hours.
+It opens on **Watch**: the newest open alert, the last 24 hours and the past 7 nights by hour, what is in range now, and a check of every camera and sensor.
 
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only at night, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
+- **Cameras** shows every camera side by side, each with the age of its picture. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
+- **Recordings** opens Frigate, or the list of clips in Lite mode.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
 - **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
@@ -72,6 +74,35 @@ The USB adapter listens for phones and other Wi-Fi devices around it. It only re
 - Visits are deleted after 14 days. You can change this.
 
 One adapter cannot tell direction, and distance is rough. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
+
+## Incidents
+
+The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
+
+- **Score.** Fixed rules add points for what happened, where and when. The page lists the rules, and the points behind each score. 35 or more means check the cameras, and 60 or more is high. It rates the situation, never a person's looks or identity.
+- **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where cattle or equipment are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
+- **Alerts.** At night, an incident that reaches 35 turns the screen on and sends a phone alert. At 60 it sends an urgent one at any hour. Silent mode stops both.
+- **Late signals.** Tapo clips can arrive many minutes late. They are put back at the time they were recorded, and the score is worked out again.
+- **Known people** lower the score a little, but not at night where cattle are kept.
+- **Movement alone stays low**, because it is mostly cattle and weather.
+- **Deleted on a schedule.** Incidents go after 7 days, or sooner if the Wi-Fi or Bluetooth log is kept for less. **Keep this incident** copies its clips and pictures, and they stay until you choose to stop keeping them.
+- **For the police.** A kept incident can be copied to a USB stick as one zip file, with a report, a spreadsheet, the clips and pictures, and a checksum for each. It gives the first time and the reason wherever a time was corrected. It leaves out the score, and names of workers unless you include them.
+
+Signals are joined because they are close in time. That doesn't prove they are connected. Between incidents only license plates are compared, so the page can't say that a person came back.
+
+In Control screen mode, Frigate on the other computer asks for an account. Make one there with the viewer role and enter it under **Settings**. Tapo cameras need the same name in both places, or the times of their replayed clips can't be corrected.
+
+## Cases
+
+The Cases page is for vehicles and people that keep coming back. It charts the hours, nights and places where incidents start.
+
+- **Unfamiliar vehicles that came back.** In Full mode, with this repository's own build of Frigate, a vehicle is listed when its unfamiliar plate is read on two visits at least 3 hours apart. Plates can be misread, so compare the pictures.
+- **Case files.** You start a case for a vehicle, an unknown person or something else, and choose its incidents yourself. It holds the pictures, times, places, description, losses, police case number and notes.
+- **Alerts.** The plate in an open case adds 45 points when a camera reads it again, which sends an urgent phone alert unless silent mode is on.
+- **For the police.** A case can be copied to a USB stick with all its incidents. The copy says that you put them together.
+- **Kept only while needed.** A case asks for a review after 90 days. Deleting it also lets go of the incidents that only the case was keeping.
+
+Faces, phones and Bluetooth devices are never matched between incidents, and nobody gets a profile automatically. A wrong match could point at a neighbor, a worker or a visitor. A case is a reason to call the police, never to confront anyone.
 
 ## Power and processor use
 

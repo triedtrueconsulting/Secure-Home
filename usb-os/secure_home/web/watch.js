@@ -6,6 +6,9 @@ import { dayChart, nearbyChart, systemsCheck, weekChart } from "./charts.js";
 const BEFORE_ALERT_SECONDS = 5 * 60;
 const AFTER_ALERT_SECONDS = 15 * 60;
 
+// Signals this close in time belong to the same incident.
+const JOINED_SECONDS = 10 * 60;
+
 const DISTANCES = { near: [3, "Near"], medium: [2, "Medium"], far: [1, "Far"] };
 
 export function make(tag, props = {}, ...children) {
@@ -41,13 +44,24 @@ export const plate = (text) => make("span", { className: "plate", textContent: t
 
 const devices = (count) => (count === 1 ? "Unknown device" : `${count} unknown signals`);
 
+const LEVEL_WORDS = { high: "High", check: "Check", low: "Low" };
+export const scoreLine = ({ level, score }) => `${LEVEL_WORDS[level]}, ${score} of 100`;
+export const whyLine = ({ reasons }) =>
+  reasons.length ? `Why: ${reasons.map((reason) => `${reason.text} (${reason.points > 0 ? "+" : ""}${reason.points})`).join(", ")}.` : "";
+
 /** The newest open alert, or null. */
 export function newestAlert(alerts) {
+  // An incident already contains what the sensors noticed until it ended.
+  const { incident, ...rest } = alerts;
+  if (incident && Object.values(rest).every((alert) => alert.start <= incident.end + JOINED_SECONDS)) {
+    return { kind: "incident", ...incident };
+  }
   const open = Object.entries(alerts).map(([kind, alert]) => ({ kind, ...alert }));
   return open.sort((a, b) => b.start - a.start)[0] ?? null;
 }
 
 export function alertTitle(alert) {
+  if (alert.kind === "incident") return alert.place ? `${alert.title} at ${alert.place}` : alert.title;
   const place = alert.place ? readable(alert.place) : "this computer";
   if (alert.kind !== "camera") return `Unknown device near ${place}`;
   const names = alert.names.map((name) => (Array.isArray(name) ? name[0] : name));
@@ -111,13 +125,21 @@ function alertPanel(alert, others, status, activity, actions) {
   if (seen && alert.kind !== "camera") fact("Camera", `${capital(readable(seen.place))} at ${clockTime(seen.time)}`);
   const read = seen?.plate ?? activity.find((item) => item.plate && alert.events?.includes(item.id))?.plate;
   if (read) fact("Plate", plate(read));
-  for (const device of [alert, ...others].filter((one) => one.kind !== "camera")) {
+  const together = others.filter((one) => alert.kind !== "incident" || one.start >= alert.start - JOINED_SECONDS);
+  for (const device of [alert, ...together].filter((one) => ["wifi", "bluetooth"].includes(one.kind))) {
     const count = device.signals ?? device.count;
     fact(device.kind === "wifi" ? "Wi-Fi" : "Bluetooth",
       distanceMark(device.distance, count > 1 ? `, ${count} signals` : ""));
   }
 
+  if (alert.kind === "incident") fact("Score", scoreLine(alert));
+
   const buttons = make("div", { className: "actions" });
+  if (alert.kind === "incident") {
+    const more = make("button", { type: "button", textContent: "See the timeline" });
+    more.addEventListener("click", () => actions.openIncident(alert.id));
+    buttons.append(more);
+  }
   if (seen?.clip) {
     const play = make("button", { type: "button", textContent: "Play the clip" });
     play.addEventListener("click", () => {
@@ -150,7 +172,9 @@ function alertPanel(alert, others, status, activity, actions) {
   return make("section", { className: "alert-panel" }, media, make("div", { className: "told" },
     make("p", { className: "when", textContent: `Alert at ${clockTime(alert.start)}, ${ago(alert.start, status.time)}` }),
     make("h1", { textContent: alertTitle(alert) }),
-    facts, buttons, problem,
+    facts,
+    alert.kind === "incident" ? make("p", { className: "hint", textContent: whyLine(alert) }) : null,
+    buttons, problem,
     alert.night === false ? null : make("p", { className: "hint", textContent: "Call the police before anyone goes out there." }),
   ));
 }

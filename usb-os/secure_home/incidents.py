@@ -1,0 +1,289 @@
+"""Joins every sensor's signals into scored incidents: python3 -m secure_home.incidents
+
+It looks at short lists that other parts already keep, every 15 seconds, and
+never at video. The page, the saving and the export are in incidents_view.py.
+"""
+
+import hashlib
+import json
+import logging
+import os
+import shutil
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+from . import files
+from . import incidents_sources as sources
+from . import incidents_store as stores
+from .incidents_score import Signal
+from .incidents_store import LEVELS, Store
+
+try:
+    # Added by the Bluetooth sensor: the silent switch and alerts to a phone
+    from . import alerts, silent
+except ImportError:
+    alerts = silent = None
+
+logger = logging.getLogger(__name__)
+
+LOOK_SECONDS = 15
+# Usually only new events are asked for. Now and then a longer look finds plates
+# and vehicle details that were added later, and whatever a restart missed.
+RECENT_SECONDS = 15 * 60
+LONG_LOOK_SECONDS = 10 * 60
+LONG_LOOK_BACK_SECONDS = 24 * 3600
+# Older than this, a visit is only logged. Nobody can act on it as an alert.
+ALERT_SECONDS = 2 * 3600
+LATE_SECONDS = 15 * 60
+
+MAX_TRIES = 9
+FREE_BYTES = 1_000_000_000
+
+
+class Joiner:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+        self.frigate = sources.Frigate()
+        self._last_long_look = -float(LONG_LOOK_SECONDS)
+        self._settings_time: float | None = None
+
+    def look(self, now: float) -> None:
+        settings = stores.settings()
+        since = now - settings["kept_days"] * 86400
+        long_look = time.monotonic() - self._last_long_look >= LONG_LOOK_SECONDS
+        clips = sources.all_clips(since)
+        found = sources.clip_signals(clips, settings)
+        found += sources.wifi_signals(since, now)
+        found += sources.protection_signals(since)
+        try:
+            found += sources.bluetooth_signals(since)
+        except sqlite3.Error as error:
+            logger.warning("Could not read the Bluetooth log: %s", error)
+        found += self._ask_frigate(settings, clips, long_look, now)
+        touched = self.store.add(found, now)
+        self._rate_again_after_changes(now)
+        for incident in sorted(touched):
+            self.alert(incident, now)
+        if long_look:
+            self.store.delete_old(now, settings["kept_days"])
+            self._last_long_look = time.monotonic()
+
+    def _ask_frigate(
+        self,
+        settings: dict[str, Any],
+        clips: dict[str, list[dict[str, Any]]],
+        long_look: bool,
+        now: float,
+    ) -> list[Signal]:
+        if settings["all"]["mode"] == "lite":
+            self.store.put("frigate", "not used")
+            self.store.put("frigate_clock", None)
+            return []
+        kept = settings["kept_days"] * 86400
+        back = min(LONG_LOOK_BACK_SECONDS, kept) if long_look else RECENT_SECONDS
+        try:
+            events = self.frigate.events(now - back)
+            if long_look:
+                self.store.put("frigate_clock", self.frigate.clock_error(now))
+            self.store.put("cameras", self._cameras(events))
+            self.store.put("frigate", "running")
+        except sources.SignInError as error:
+            self.store.put("frigate", str(error))
+            return []
+        except (OSError, ValueError, KeyError) as error:
+            logger.info("Frigate did not answer: %s", error)
+            self.store.put("frigate", "not reachable")
+            return []
+        return sources.event_signals(events, clips, settings, now)
+
+    def _cameras(self, events: list[dict[str, Any]]) -> list[str]:
+        """Cameras seen so far, so the page can offer them for naming."""
+        return sorted({*self.store.get("cameras", []), *(e["camera"] for e in events)})
+
+    def _rate_again_after_changes(self, now: float) -> None:
+        try:
+            changed = files.SETTINGS.stat().st_mtime
+        except FileNotFoundError:
+            changed = 0.0
+        if self._settings_time not in (None, changed):
+            self.store.rate_all(now)
+        self._settings_time = changed
+
+    # Alerts
+
+    def alert(self, incident: int, now: float) -> None:
+        """Send one alert when an incident first matters, and one if it gets worse."""
+        row = self.store.incident(incident)
+        level = LEVELS[row["level"]]
+        if level <= row["alerted"]:
+            return
+        if row["level"] == "check" and not row["night"]:
+            return  # by day this is only listed
+        self.store.database.execute(
+            "UPDATE incidents SET alerted = ? WHERE id = ?", (level, incident)
+        )
+        signals = [s for s in self.store.signals(incident, now) if s.opens]
+        if now - row["end"] > ALERT_SECONDS:
+            return
+        # The sensors send their own alert for what only they noticed.
+        if row["level"] == "check" and all(
+            s.source in ("wifi", "bluetooth") for s in signals
+        ):
+            return
+        if silent and silent.get():
+            return
+        try:
+            files.WAKE.write_text(str(now))
+        except OSError as error:
+            logger.warning("Could not wake the screen: %s", error)
+        if alerts:
+            alerts.send(*message(row, signals, now), urgent=row["level"] == "high")
+
+
+def message(row: sqlite3.Row, signals: list[Signal], now: float) -> tuple[str, str]:
+    """The phone alert. It names no people, because it leaves the farm."""
+    places = list(dict.fromkeys(s.place for s in signals if s.place))
+    where = f" at {', '.join(places[:3])}" if places else ""
+    heading = f"{row['title']}{where}"
+    if row["level"] == "high":
+        heading = f"HIGH: {heading}"
+    started = time.strftime("%H:%M", time.localtime(row["start"]))
+    text = f"Started {started}. Score {row['score']} of 100."
+    if now - row["end"] > LATE_SECONDS:
+        text += " This arrived late. They may have left."
+    reasons = [r["text"] for r in json.loads(row["reasons"]) if r["points"] > 0]
+    text += (
+        f"\n{'. '.join(reasons)}.\nCheck the cameras. Call the police, do not go out."
+    )
+    return heading, text
+
+
+# Keeping the files of saved incidents
+
+
+def folder_of(incident: int) -> Path:
+    return stores.FOLDER / "evidence" / str(incident)
+
+
+def wanted_files(signals: list[Signal]) -> dict[str, tuple[str, str]]:
+    """File name: (signal, where it comes from) for everything worth keeping."""
+    wanted: dict[str, tuple[str, str]] = {}
+    for signal in signals:
+        if signal.known:
+            continue
+        data = signal.data
+        # A clip on this computer is better than Frigate's recording of its replay.
+        if clip := data.get("clip"):
+            wanted.setdefault(
+                f"{signal.camera}-{clip}", (signal.key, f"tapo/{signal.camera}/{clip}")
+            )
+        if signal.source != "camera" or signal.end is None:
+            continue
+        event = data["event"]
+        if data.get("snapshot"):
+            wanted[f"{signal.camera}-{event}.webp"] = (
+                signal.key,
+                f"events/{event}/snapshot-clean.webp",
+            )
+        if data.get("video") and not clip:
+            wanted[f"{signal.camera}-{event}.mp4"] = (
+                signal.key,
+                f"events/{event}/clip.mp4",
+            )
+    return wanted
+
+
+class Keeper:
+    """Copies the files of saved incidents, before the originals are deleted."""
+
+    def __init__(self, store: Store, frigate: sources.Frigate) -> None:
+        self.store = store
+        self.frigate = frigate
+
+    def keep(self, now: float) -> None:
+        database = self.store.database
+        saved = database.execute("SELECT id FROM incidents WHERE saved = 1").fetchall()
+        for row in saved:
+            wanted = wanted_files(self.store.signals(row["id"], now))
+            database.executemany(
+                "INSERT OR IGNORE INTO evidence (incident, file, signal, origin)"
+                " VALUES (?, ?, ?, ?)",
+                [(row["id"], name, *rest) for name, rest in wanted.items()],
+            )
+        waiting = database.execute(
+            "SELECT * FROM evidence WHERE copied IS NULL AND tries < ? AND next_try <= ?",
+            (MAX_TRIES, now),
+        ).fetchall()
+        for item in waiting:
+            self._copy(item, now)
+        self._delete_released({str(row["id"]) for row in saved})
+
+    def _copy(self, item: sqlite3.Row, now: float) -> None:
+        target = folder_of(item["incident"]) / item["file"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        problem = None
+        try:
+            if shutil.disk_usage(target.parent).free < FREE_BYTES:
+                raise OSError("this computer's storage is nearly full")
+            digest, size = hashlib.sha256(), 0
+            with self._open(item["origin"]) as original, partial.open("wb") as copy:
+                while chunk := original.read(1 << 18):
+                    copy.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+                copy.flush()
+                os.fsync(copy.fileno())
+            if not size:
+                raise OSError("the file was empty")
+            partial.replace(target)
+        except (OSError, ValueError) as error:
+            partial.unlink(missing_ok=True)
+            problem = str(error)
+        if problem is None:
+            change = "copied = ?, size = ?, sha256 = ?, problem = NULL"
+            values: tuple = (now, size, digest.hexdigest())
+        else:
+            logger.warning("Could not copy %s yet: %s", item["file"], problem)
+            change = "tries = tries + 1, next_try = ?, problem = ?"
+            values = (now + 60 * 2 ** item["tries"], problem)
+        self.store.database.execute(
+            f"UPDATE evidence SET {change} WHERE incident = ? AND file = ?",
+            (*values, item["incident"], item["file"]),
+        )
+
+    def _open(self, origin: str) -> Any:
+        if origin.startswith("tapo/"):
+            _, camera, name = origin.split("/")
+            return (files.CLIPS / camera / "played" / name).open("rb")
+        return self.frigate.open(origin)
+
+    def _delete_released(self, saved: set[str]) -> None:
+        """Remove the files of incidents that are no longer kept."""
+        for folder in (stores.FOLDER / "evidence").glob("*"):
+            if folder.name not in saved:
+                shutil.rmtree(folder)
+                self.store.database.execute(
+                    "DELETE FROM evidence WHERE incident = ?", (folder.name,)
+                )
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    with Store() as store:
+        joiner = Joiner(store)
+        keeper = Keeper(store, joiner.frigate)
+        while True:
+            try:
+                now = time.time()
+                joiner.look(now)
+                keeper.keep(now)
+            except (OSError, sqlite3.Error) as error:
+                logger.warning("Will try again: %s", error)
+            time.sleep(LOOK_SECONDS)
+
+
+if __name__ == "__main__":
+    main()

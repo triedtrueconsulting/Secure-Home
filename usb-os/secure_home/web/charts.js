@@ -13,10 +13,10 @@ const LOW_BATTERY = 25;
 const FULL_DISK = 90;
 const FAILED_CHECKS = 3;
 
-const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-const hourName = (hour) =>
+export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const hourName = (hour) =>
   new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: "numeric" });
-const between = (hour) => `${hourName(hour)} to ${hourName((hour + 1) % 24)}`;
+export const between = (hour) => `${hourName(hour)} to ${hourName((hour + 1) % 24)}`;
 
 function isNight(hour, night) {
   const from = Number(night.from.slice(0, 2));
@@ -25,7 +25,7 @@ function isNight(hour, night) {
 }
 
 /** A panel whose line of text changes to the numbers under the pointer. */
-function panel(title, summary, ...children) {
+export function panel(title, summary, ...children) {
   const line = make("p", { className: "readout", textContent: summary });
   const box = make("section", { className: "panel" }, make("h2", { textContent: title }), line, ...children);
   box.addEventListener("pointerover", (event) => {
@@ -35,7 +35,7 @@ function panel(title, summary, ...children) {
   return box;
 }
 
-function say(node, text) {
+export function say(node, text) {
   node.dataset.say = text;
   return node;
 }

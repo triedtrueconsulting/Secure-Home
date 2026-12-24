@@ -247,8 +247,9 @@ def picture(clip: Path, large: bool = False) -> bytes | None:
     """A still from a clip, made once and then kept as long as the clip."""
     if not clip.exists():
         return None
-    camera = clip.parts[-3]
-    folder = files.DATA / "pictures" / camera
+    # The camera's name, or the number of the incident that keeps this clip
+    owner = clip.parts[-3] if clip.parent.name == "played" else clip.parent.name
+    folder = files.DATA / "pictures" / owner
     width = LARGE_WIDTH if large else PICTURE_WIDTH
     saved = folder / f"{clip.stem}{'.large' if large else ''}.jpg"
     with _making_picture:
@@ -270,14 +271,20 @@ def picture(clip: Path, large: bool = False) -> bytes | None:
 
 def _still(clip: Path, second: int, width: int) -> bytes:
     command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1"]
-    command += ["-ss", str(second), "-i", str(clip), "-frames:v", "1"]
+    command += ["-ss", str(second), "-i", "fd:", "-frames:v", "1"]
     command += ["-vf", f"scale={width}:-2", "-q:v", "5"]
     command += ["-f", "image2pipe", "-c:v", "mjpeg", "-"]
     try:
-        # The video comes from a camera, so it is not opened with administrator rights.
-        result = subprocess.run(
-            command, capture_output=True, timeout=30, user="secure-home"
-        )
+        # The video comes from a camera, so it is not opened with administrator
+        # rights. Kept clips are private, so ffmpeg gets only this one file.
+        with clip.open("rb") as video:
+            result = subprocess.run(
+                command,
+                stdin=video,
+                capture_output=True,
+                timeout=30,
+                user="secure-home",
+            )
     except (OSError, subprocess.SubprocessError) as error:
         logger.warning("No picture from %s: %s", clip.name, error)
         return b""

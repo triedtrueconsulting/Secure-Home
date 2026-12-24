@@ -1,0 +1,29 @@
+[Unit]
+Description=Join the sensors' signals into incidents
+After=local-fs.target
+
+[Service]
+ExecCondition=/usr/local/sbin/secure-home-mode full lite screen
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.incidents
+Restart=always
+RestartSec=30
+Nice=10
+MemoryMax=128M
+UMask=0077
+
+StateDirectory=secure-home-incidents
+StateDirectoryMode=0700
+
+# The logs belong to different users. This may read them all and change none.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Writing here turns the screen on for an alert.
+ReadWritePaths=/run/secure-home
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
