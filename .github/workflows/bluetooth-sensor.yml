@@ -1,7 +1,8 @@
 name: Bluetooth sensor
+# Only started by hand. scripts/check.sh runs the sensor tests without GitHub,
+# but not the firmware build.
 on:
-  pull_request:
-    paths: ["usb-os/**", ".github/workflows/bluetooth-sensor.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
