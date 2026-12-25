@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 MAX_WAIT_SECONDS = 50
+# Numbers further ahead than this are from before the clock was set back.
+AHEAD_MILLISECONDS = 60_000
 
 
 @dataclass(frozen=True)
@@ -23,8 +25,12 @@ class MotionBoard:
 
     def post(self, camera: str, reason: str | None) -> None:
         with self._changed:
+            now = int(time.time() * 1000)
             newest = self._notices[-1].id if self._notices else 0
-            number = max(int(time.time() * 1000), newest + 1)
+            if newest > now + AHEAD_MILLISECONDS:
+                self._notices.clear()
+                newest = 0
+            number = max(now, newest + 1)
             self._notices.append(Notice(number, camera, reason is None, reason))
             del self._notices[:-20]
             self._changed.notify_all()
@@ -33,7 +39,8 @@ class MotionBoard:
         """Notices newer than this one, waiting for the next if there are none."""
 
         def newer() -> list[dict]:
-            return [asdict(one) for one in self._notices if one.id > number]
+            ahead = time.time() * 1000 + AHEAD_MILLISECONDS
+            return [asdict(one) for one in self._notices if number < one.id <= ahead]
 
         with self._changed:
             return self._changed.wait_for(newer, min(wait, MAX_WAIT_SECONDS)) or []

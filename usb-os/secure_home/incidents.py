@@ -134,10 +134,7 @@ class Joiner:
             return
         if silent and silent.get():
             return
-        try:
-            files.WAKE.write_text(str(now))
-        except OSError as error:
-            logger.warning("Could not wake the screen: %s", error)
+        files.wake(now)
         if alerts:
             alerts.send(
                 *message(row, signals, now),
@@ -286,6 +283,9 @@ def main() -> None:
                 keeper.keep(now)
             except (OSError, sqlite3.Error) as error:
                 logger.warning("Will try again: %s", error)
+            # One unreadable record must not stop everything else from being joined.
+            except Exception:
+                logger.exception("Will try again")
             time.sleep(LOOK_SECONDS)
 
 

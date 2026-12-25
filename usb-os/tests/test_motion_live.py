@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.client import IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -90,6 +91,28 @@ class MotionLiveTest(unittest.TestCase):
         self.motion._offer = {"id": int((time.time() - 60) * 1000), "camera": "yard"}
         self.assertIsNone(self.motion.offer())
         self.assertIsNone(self.motion.next_offer(0, 0.1))
+
+    def test_an_answer_that_breaks_off_does_not_end_the_alerts(self):
+        notice = {"id": 1, "camera": "yard", "recording": True, "reason": None}
+        answers = [IncompleteRead(b""), [notice], KeyboardInterrupt()]
+        ask = mock.patch.object(self.motion, "_ask_bridge", side_effect=answers)
+        with ask, mock.patch.object(motion_live, "RETRY_SECONDS", 0):
+            with self.assertLogs(motion_live.logger, "ERROR"):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.motion.run()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_clock_set_back_does_not_silence_the_alerts(self):
+        self.move(later=5 * 3600)
+        self.move()
+        self.assertEqual([text[2] for text in self.sent], [False, False])
+
+        self.motion._newest = int((time.time() + 5 * 3600) * 1000)
+        with mock.patch.object(motion_live.urllib.request, "urlopen") as ask:
+            ask.return_value.__enter__.return_value.read.return_value = b"[]"
+            self.motion._ask_bridge()
+        asked = int(ask.call_args[0][0].split("after=")[1].split("&")[0])
+        self.assertAlmostEqual(asked / 1000, time.time(), delta=5)
 
 
 class NobodyAskedTest(unittest.TestCase):

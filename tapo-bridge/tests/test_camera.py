@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pytapo.media_stream.session import HttpMediaSession
+
 from tapo_bridge.camera import CameraBusyError, TapoCamera, find_value
 from tapo_bridge.clips import Clip
 
@@ -158,6 +160,14 @@ class TestTapoCamera(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(probe.stdout.strip().strip(","), expected)
+
+    def test_live_video_does_not_use_the_sound_reader_of_pytapo(self):
+        # It raises "TODO IMPLEMENT" on some streams, which ended the recording.
+        session = FakeSession([reply("video/mp2t", b"video")])
+        self.camera._tapo.getMediaSession = lambda stream_type: session
+        self.camera.live(lambda chunk: None, 5)
+        self.assertIsNone(session._find_audio(None, b""))
+        self.assertTrue(hasattr(HttpMediaSession, "_find_audio"))
 
     def test_busy_camera(self):
         busy = {"type": "response", "params": {"error_code": -52405}}

@@ -4,11 +4,15 @@ The folders are the queue, so a restart neither loses nor skips a clip.
 """
 
 import json
+import logging
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, order=True)
@@ -37,6 +41,8 @@ class Clip:
 
 # Shorter gaps are left alone. The times compared are off by a second or two.
 MIN_PIECE_SECONDS = 3
+# Played clips make way when the drive has less room than this.
+MIN_FREE_BYTES = 500_000_000
 
 
 class ClipStore:
@@ -54,8 +60,9 @@ class ClipStore:
         """Start time of the newest recording that has been dealt with."""
         try:
             return int(self._cursor_file.read_text())
-        except FileNotFoundError:
-            # First run: only take clips recorded from now on.
+        except (FileNotFoundError, ValueError):
+            # First run, or a power cut spoiled the file: only take clips recorded
+            # from now on.
             self.cursor = int(time.time())
             return self.cursor
 
@@ -66,6 +73,9 @@ class ClipStore:
         os.replace(temporary, self._cursor_file)
 
     def add(self, downloaded: Path, clip: Clip) -> None:
+        # Otherwise a power cut soon after can leave an empty file in its place.
+        with downloaded.open("rb") as file:
+            os.fsync(file.fileno())
         os.replace(downloaded, self.pending / clip.filename)
 
     def pending_clips(self) -> list[Clip]:
@@ -98,12 +108,26 @@ class ClipStore:
         }
         if clip.clock_error is not None:
             entry["clock_error"] = clip.clock_error
-        with self._history_file.open("a") as history:
-            history.write(json.dumps(entry) + "\n")
+        try:
+            self._note(json.dumps(entry).encode())
+        except OSError as error:
+            # Keep going, or this clip would be played again and again.
+            logger.error("Could not note when %s was played: %s", clip.filename, error)
         os.replace(self.pending / clip.filename, self.played / clip.filename)
+
+    def _note(self, line: bytes) -> None:
+        with self._history_file.open("a+b") as history:
+            # A power cut or a full drive can leave half a line at the end.
+            if history.tell():
+                history.seek(-1, os.SEEK_END)
+                if history.read(1) != b"\n":
+                    line = b"\n" + line
+            history.write(line + b"\n")
 
     def make_room(self, max_bytes: int) -> bool:
         """Keep the clips within a size, by deleting the oldest played ones.
+
+        The same goes when the drive itself is nearly full.
 
         Clips that Frigate has not seen are never deleted. Returns False when
         those alone fill the space.
@@ -112,11 +136,13 @@ class ClipStore:
         played = [(path, path.stat().st_size) for path in self.played.glob("*.mp4")]
         used += sum(size for _, size in played)
         played.sort(key=lambda item: Clip.from_file(item[0]))
+        free = shutil.disk_usage(self.played).free
         for path, size in played:
-            if used < max_bytes:
+            if used < max_bytes and free >= MIN_FREE_BYTES:
                 break
             path.unlink()
             used -= size
+            free += size
         return used < max_bytes
 
     def delete_older_than(self, days: int) -> None:
@@ -128,9 +154,17 @@ class ClipStore:
 
         if not self._history_file.exists():
             return
-        lines = self._history_file.read_text().splitlines()
-        kept = [line for line in lines if json.loads(line)["recorded_end"] >= limit]
+        lines = self._history_file.read_text(errors="replace").splitlines()
+        kept = [line for line in lines if _recorded_end(line) >= limit]
         if len(kept) != len(lines):
             temporary = self._history_file.with_suffix(".tmp")
             temporary.write_text("".join(f"{line}\n" for line in kept))
             os.replace(temporary, self._history_file)
+
+
+def _recorded_end(line: str) -> float:
+    """When a clip in the history ended, or 0 if a power cut spoiled the line."""
+    try:
+        return json.loads(line)["recorded_end"]
+    except (ValueError, KeyError, TypeError):
+        return 0

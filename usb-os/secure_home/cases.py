@@ -175,13 +175,8 @@ def act(action: str, body: dict[str, Any]) -> None:
         if action == "copy":  # can take minutes, and must not hold up new incidents
             _copy(store, body)
             return
-        store.database.execute("BEGIN IMMEDIATE")
-        try:
+        with store.changing():
             actions[action](store, body)
-            store.database.execute("COMMIT")
-        except BaseException:
-            store.database.execute("ROLLBACK")
-            raise
         if action in ("open", "save", "close", "delete"):
             store.rate_all(time.time())  # its plate may count now, or no longer
 

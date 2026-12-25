@@ -31,6 +31,8 @@ OFFER_SECONDS = 25
 # An animal that stays around must not make the phone ring all night. Movement within
 # this time is still recorded, shown and listed on the phone, but without a sound.
 QUIET_SECONDS = 600
+# A number further ahead than this is from before the clock was set back.
+AHEAD_MILLISECONDS = 60_000
 
 
 class MotionLive:
@@ -46,13 +48,20 @@ class MotionLive:
                 for notice in self._ask_bridge():
                     self._newest = notice["id"]
                     self.noticed(notice, time.time())
-            except (OSError, ValueError, KeyError) as error:
+            except OSError as error:
                 # Normal while there are no cameras, or the bridge restarts.
                 logger.debug("The Tapo bridge did not answer: %s", error)
+                time.sleep(RETRY_SECONDS)
+            # An answer that breaks off, for one, must not end the night alerts.
+            except Exception:
+                logger.exception("Could not pass on movement")
                 time.sleep(RETRY_SECONDS)
 
     def _ask_bridge(self) -> list[dict[str, Any]]:
         """New movement. The bridge answers when there is some, so this is quick."""
+        now = int(time.time() * 1000)
+        if self._newest > now + AHEAD_MILLISECONDS:
+            self._newest = now
         address = f"{live.BRIDGE}/motion?after={self._newest}&wait={WAIT_SECONDS}"
         with urllib.request.urlopen(address, timeout=WAIT_SECONDS + 10) as answer:
             return json.load(answer)
@@ -66,20 +75,17 @@ class MotionLive:
             with self._changed:
                 self._offer = {"id": notice["id"], "camera": camera}
                 self._changed.notify_all()
-        quiet = now - self._told.get(camera, 0) < QUIET_SECONDS
+        quiet = 0 <= now - self._told.get(camera, 0) < QUIET_SECONDS
         if not quiet:
             self._told[camera] = now
-            try:
-                files.WAKE.write_text(str(now))
-            except OSError as error:
-                logger.warning("Could not wake the screen: %s", error)
+            files.wake(now)
         if alerts:
             alerts.send(*message(notice, now), quiet=quiet, camera=camera)
 
     def offer(self) -> dict[str, Any] | None:
         """The camera to show now, or None."""
         offer = self._offer
-        if offer and time.time() - offer["id"] / 1000 < OFFER_SECONDS:
+        if offer and abs(time.time() - offer["id"] / 1000) < OFFER_SECONDS:
             return offer
         return None
 

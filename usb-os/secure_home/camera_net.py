@@ -157,7 +157,10 @@ def connected() -> list[dict[str, str]]:
     except FileNotFoundError:
         return []
     for line in lines:
-        _expires, hardware, address, name, *_ = line.split()
+        words = line.split()
+        if len(words) < 4:  # cut short by a full drive or a power cut
+            continue
+        _expires, hardware, address, name, *_ = words
         found.append(
             {
                 "hardware": hardware,

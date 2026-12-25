@@ -164,6 +164,9 @@ class TapoCamera:
         }
         received = False
         session.set_window_size(50)
+        # pytapo takes the sound out of every piece, which nobody uses here. Its
+        # reader also gives up on some streams, and that would end the recording.
+        session._find_audio = lambda reader, data: None
         try:
             async with asyncio.timeout(seconds), session:
                 async for reply in session.transceive(json.dumps(payload)):

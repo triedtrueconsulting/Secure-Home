@@ -275,13 +275,16 @@ def picture(clip: Path, large: bool = False) -> bytes | None:
         image = _still(clip, 1, width) or _still(clip, 0, width)
         if not image:
             return None
-        folder.mkdir(parents=True, exist_ok=True)
-        for old in folder.glob("*.jpg"):
-            if not clip.with_name(f"{old.name.split('.')[0]}.mp4").exists():
-                old.unlink()
-        temporary = saved.with_suffix(".tmp")
-        temporary.write_bytes(image)
-        temporary.replace(saved)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            for old in folder.glob("*.jpg"):
+                if not clip.with_name(f"{old.name.split('.')[0]}.mp4").exists():
+                    old.unlink()
+            temporary = saved.with_suffix(".tmp")
+            temporary.write_bytes(image)
+            temporary.replace(saved)
+        except OSError as error:  # it can still be shown
+            logger.warning("Could not keep a picture: %s", error)
         return image
 
 

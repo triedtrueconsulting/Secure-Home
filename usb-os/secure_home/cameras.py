@@ -105,6 +105,9 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
         ipaddress.IPv4Address(host)
     except ValueError:
         raise CameraError("The address should look like 192.168.1.50") from None
+    for other, address in cameras.items():
+        if address == host:  # two connections would keep pushing each other out
+            raise CameraError(f"That address already belongs to {other}")
     if not password and not files.TAPO_PASSWORD.exists():
         raise CameraError("Enter the password of your Tapo account")
     if "\n" in password:

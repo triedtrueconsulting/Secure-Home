@@ -5,11 +5,13 @@ which passes on a few requests from connected phones and nothing else.
 """
 
 import contextlib
+import errno
 import json
 import logging
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import threading
 import time
@@ -215,6 +217,14 @@ def dismiss_alert(_body: dict[str, Any]) -> None:
     files.write_json(files.WIFI_SEEN, time.time())
 
 
+def incident_alert() -> dict[str, Any] | None:
+    try:
+        return incidents_view.alert()
+    except sqlite3.Error as error:  # the other alerts must still be shown
+        logger.warning("Could not read the incidents: %s", error)
+        return None
+
+
 def status() -> dict[str, Any]:
     settings = files.load_settings()
     disk = shutil.disk_usage(files.DATA)
@@ -225,7 +235,7 @@ def status() -> dict[str, Any]:
         "camera": watch.camera_alert(settings) if frigate == "running" else None,
         "wifi": wifi_alert(wifi),
         "bluetooth": bluetooth.get("alert"),
-        "incident": incidents_view.alert(),
+        "incident": incident_alert(),
         "protection": protection_alert(),
         "power": mains_watch.alert(),
     }
@@ -480,6 +490,12 @@ class Handler(BaseHTTPRequestHandler):
             action(body)
         except ValueError as error:  # includes unreadable JSON
             self._send_json(400, {"error": str(error)})
+        except (OSError, sqlite3.Error, subprocess.SubprocessError) as error:
+            logger.exception("Could not carry out %s", self.path)
+            text = "That did not work. Try again in a minute"
+            if getattr(error, "errno", None) == errno.ENOSPC:
+                text = "This computer's storage is full. Delete something first"
+            self._send_json(500, {"error": text})
         else:
             self._send_json(200, {})
 
