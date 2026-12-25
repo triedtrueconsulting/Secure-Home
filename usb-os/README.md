@@ -212,6 +212,8 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
 | First start | All questions, and the system grows to fill the stick |
 | Install on a drive | From the `.iso`, on an empty drive and on one with Windows partitions. A memory card in the same computer was not offered. The dashboard opened afterwards without the stick |
+| Update | From the version of 24 December, started from the stick, with older BIOS and with 64-bit UEFI and Secure Boot. Then from the dashboard, with the `.iso` copied on a FAT32 stick. Clips, cameras, phone and passwords were kept |
+| Update that fails | A faked and a damaged one were refused. After losing power during the installation, losing power during the first start and a version that could not start, the old one came back |
 | The computer's own drive | Unchanged after running from the stick |
 | Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
 | Clips | H.264 and H.265 clips play in the dashboard |
@@ -225,5 +227,6 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Sound | The virtual machine has no sound card |
+| Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |
