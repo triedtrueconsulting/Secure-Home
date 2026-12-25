@@ -1,0 +1,11 @@
+# Leave out what this system never uses. Applies to updates too.
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+path-exclude=/usr/share/icons/*
+path-exclude=/usr/share/sounds/*
+# Drawing on a screen. Windows does that.
+path-exclude=/usr/lib/x86_64-linux-gnu/libLLVM*
+path-exclude=/usr/lib/x86_64-linux-gnu/libgallium*

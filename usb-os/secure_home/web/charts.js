@@ -170,9 +170,11 @@ function checks(status, overview, cameras) {
   if (status.mode !== "lite") {
     rows.push({ name: "Frigate", good: status.frigate === "running" ? true : null, text: capital(status.frigate) });
   }
-  const [wifiGood, wifiText] = WIFI[overview.wifi] ?? [false, capital(overview.wifi.replace(/_/g, " "))];
-  rows.push({ name: "Wi-Fi watch", good: wifiGood, text: wifiText });
-  if (overview.bluetooth) {
+  if (!status.windows) {
+    const [wifiGood, wifiText] = WIFI[overview.wifi] ?? [false, capital(overview.wifi.replace(/_/g, " "))];
+    rows.push({ name: "Wi-Fi watch", good: wifiGood, text: wifiText });
+  }
+  if (overview.bluetooth && !status.windows) {
     const { state, problem, learned } = overview.bluetooth;
     const [good, text] = problem ? [false, "Has a problem, see Nearby"]
       : state === "learning" ? [null, `Learning, ${Math.floor(learned * 100)}% done`]
@@ -186,7 +188,10 @@ function checks(status, overview, cameras) {
     rows.push({ name: "TrueNAS copies", good: !problem, text });
   }
   const used = status.disk_used_percent;
-  rows.push({ name: "Storage", good: used < FULL_DISK, text: `${status.disk_free_gb} GB free`, level: used, unit: "used" });
+  rows.push(status.disk_missing
+    ? { name: "Storage", good: false, text: "The drive is missing" }
+    // The Windows app makes room by deleting the oldest recordings.
+    : { name: "Storage", good: status.windows || used < FULL_DISK, text: `${status.disk_free_gb} GB free`, level: used, unit: "used" });
   if (status.battery) {
     const { percent, charging } = status.battery;
     rows.push({ name: "This computer", good: charging, text: charging ? "Plugged in" : "On battery", level: percent, unit: "battery" });

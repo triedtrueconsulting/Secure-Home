@@ -3,7 +3,7 @@ import logging
 import os
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from peewee import DoesNotExist
 from peewee_migrate import Router
@@ -138,6 +138,37 @@ class TestHttp(unittest.TestCase):
         assert storage.camera_storage_stats == {
             "front_door": {"bandwidth": 0, "needs_refresh": True},
         }
+
+    def test_storage_limits_of_a_shared_computer(self):
+        """Ensure recordings stay in the space they were given."""
+        storage = StorageMaintainer(FrigateConfig(**self.minimal_config), MagicMock())
+        start = datetime.datetime.now().timestamp()
+        for number in range(2):
+            _insert_mock_recording(
+                f"{number}.frontdoor",
+                os.path.join(self.test_dir, f"{number}.tmp"),
+                start + 10 * number,
+                start + 10 * number + 10,
+                seg_size=300,
+            )
+        storage.calculate_camera_bandwidth()  # 10000 MB in an hour, the most it counts
+        gb = 1e9 / pow(2, 20)
+        disk = MagicMock(free=500e9)
+        for most, keep_free, left, full in (
+            (0, 0, 500 * gb, False),
+            (0, 495, 5 * gb, True),
+            (200, 40, 200 * gb - 600, False),
+            (10, 40, 10 * gb - 600, True),
+        ):
+            with (
+                self.subTest(most=most, keep_free=keep_free),
+                patch("frigate.storage.shutil.disk_usage", return_value=disk),
+                patch("frigate.storage.RECORD_DIR", self.test_dir),
+                patch("frigate.storage.MAX_RECORDINGS_GB", most),
+                patch("frigate.storage.KEEP_FREE_GB", keep_free),
+            ):
+                self.assertAlmostEqual(storage.remaining_storage(), left, places=0)
+                self.assertEqual(storage.check_storage_needs_cleanup(), full)
 
     def test_storage_cleanup(self):
         """Ensure that all recordings are cleaned up when necessary."""

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Started by the Windows program. See secure_home/windows_link.py.
+cd /usr/lib/secure-home || exit 1
+exec python3 -m secure_home.windows_link

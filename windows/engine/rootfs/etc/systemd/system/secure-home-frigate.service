@@ -1,0 +1,16 @@
+[Unit]
+Description=Frigate camera system
+After=network.target docker.service
+Wants=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecCondition=/usr/local/sbin/secure-home-mode full
+ExecStart=/usr/local/sbin/secure-home-frigate
+# The first start downloads Frigate, so keep trying until the internet works.
+Restart=always
+RestartSec=15
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

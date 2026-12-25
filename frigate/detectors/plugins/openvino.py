@@ -12,6 +12,7 @@ from frigate.util.model import (
     post_process_dfine,
     post_process_rfdetr,
     post_process_yolo,
+    post_process_yolox,
 )
 
 logger = logging.getLogger(__name__)
@@ -212,29 +213,8 @@ class OvDetector(DetectionApi):
         elif self.ov_model_type == ModelTypeEnum.yologeneric:
             return post_process_yolo(outputs, self.w, self.h)
         elif self.ov_model_type == ModelTypeEnum.yolox:
-            # [x, y, h, w, box_score, class_no_1, ..., class_no_80],
-            results = outputs[0]
-            results[..., :2] = (results[..., :2] + self.grids) * self.expanded_strides
-            results[..., 2:4] = np.exp(results[..., 2:4]) * self.expanded_strides
-            image_pred = results[0, ...]
-
-            class_conf = np.max(
-                image_pred[:, 5 : 5 + self.num_classes], axis=1, keepdims=True
+            # Drops the copies of each box. They would fill all 20 places, so that one
+            # vehicle could hide the people around it.
+            return post_process_yolox(
+                outputs[0], self.w, self.h, self.grids, self.expanded_strides
             )
-            class_pred = np.argmax(image_pred[:, 5 : 5 + self.num_classes], axis=1)
-            class_pred = np.expand_dims(class_pred, axis=1)
-
-            conf_mask = (image_pred[:, 4] * class_conf.squeeze() >= 0.3).squeeze()
-            # Detections ordered as (x1, y1, x2, y2, obj_conf, class_conf, class_pred)
-            predictions = np.concatenate(
-                (image_pred[:, :5], class_conf, class_pred), axis=1
-            )
-            predictions = predictions[conf_mask]
-
-            ordered = predictions[predictions[:, 5].argsort()[::-1]][:20]
-
-            for i, object_detected in enumerate(ordered):
-                detections[i] = self.process_yolo(
-                    object_detected[6], object_detected[5], object_detected[:4]
-                )
-            return detections

@@ -10,8 +10,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import cameras, silent
+from . import cameras, files, silent
 from .live import BRIDGE
+from .windows_speaker import WindowsSpeaker
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ class ThisSpeaker:
         )
 
 
-speaker = ThisSpeaker()
+speaker = WindowsSpeaker() if files.on_windows() else ThisSpeaker()
 
 
 def view() -> dict[str, Any]:

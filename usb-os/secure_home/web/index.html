@@ -15,7 +15,7 @@
     <button data-tab="vehicles" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" /></svg>Vehicles</button>
     <button data-tab="incidents"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18v-6a5 5 0 1 1 10 0v6" /><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" /><path d="M21 12h1" /><path d="M18.5 4.5 18 5" /><path d="M2 12h1" /><path d="M12 2v1" /><path d="m4.929 4.929.707.707" /><path d="M12 12v6" /></svg>Incidents</button>
     <button data-tab="cases"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1" /><path d="m21 21-1.9-1.9" /><circle cx="17" cy="17" r="3" /></svg>Cases</button>
-    <button data-tab="nearby"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></svg>Nearby</button>
+    <button data-tab="nearby" data-on="linux"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></svg>Nearby</button>
     <button data-tab="sounds"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></svg>Sounds</button>
     <button data-tab="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 17H5" /><path d="M19 7h-9" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></svg>System</button>
   </nav>
@@ -101,7 +101,8 @@
   <section>
     <h2>This computer</h2>
     <dl id="facts"></dl>
-    <p class="actions">
+    <p class="actions" data-on="windows" hidden><button class="quiet" id="app-settings">Storage and app settings</button></p>
+    <p class="actions" data-on="linux">
       <button class="quiet" data-power="reboot">Restart</button>
       <button class="quiet" data-power="poweroff">Shut down</button>
       <button class="quiet" data-power="setup">Run setup again</button>
@@ -110,7 +111,17 @@
     <p class="error" id="power-error"></p>
     <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The IBM Plex typefaces are used under the SIL Open Font License, and the Lucide icons under the ISC License.</p>
   </section>
-  <section id="updates">
+  <section id="ai" data-on="windows" hidden>
+    <h2>What the AI does</h2>
+    <p>People and vehicles are always looked for. A change restarts recording, which takes about a minute.</p>
+    <div><label class="check"><input type="checkbox" name="plates"> Read license plates</label></div>
+    <div><label class="check"><input type="checkbox" name="faces"> Name people you have added</label></div>
+    <p class="hint">Add a person on the Recordings page, in Frigate's face library, only when they know and agree. Everyone else stays unknown.</p>
+    <div><label class="check"><input type="checkbox" name="vehicles"> Describe vehicles: color, make and model</label></div>
+    <p class="hint">Needs 16 GB of memory in this PC and downloads several GB once. The pictures stay on this PC. Treat the answer as a guess.</p>
+    <p class="error"></p>
+  </section>
+  <section id="updates" data-on="linux">
     <h2>Updates</h2>
     <p id="update-version"></p>
     <p id="update-last" hidden></p>
@@ -130,7 +141,7 @@
   </section>
   <section id="phones">
     <h2>Phone app</h2>
-    <p>Alerts and video on an Android phone. It works only while the phone is on this computer's Wi-Fi.</p>
+    <p>Alerts and video on an Android phone. It works only while the phone is on the same network as this computer.</p>
     <table><tbody id="phone-list"></tbody></table>
     <button id="phone-code">Connect a phone</button>
     <div id="phone-waiting" hidden>
@@ -143,14 +154,14 @@
     </div>
     <p class="error"></p>
   </section>
-  <section data-mode="full">
+  <section data-on="linux"><div data-mode="full">
     <h2>Open Frigate on a phone</h2>
     <ol>
       <li>On the Recordings page, open Frigate's Settings, then Users, and set a password for "admin".</li>
       <li>On a phone on the same Wi-Fi, open <b id="phone-address"></b></li>
       <li>The phone warns about the certificate, because Frigate makes its own. Continue, and sign in as admin.</li>
     </ol>
-  </section>
+  </div></section>
   <section id="camera-network" hidden>
     <h2>Camera network</h2>
     <p id="network-state"></p>
@@ -166,6 +177,12 @@
   <section>
     <h2>Tapo cameras</h2>
     <table><tbody id="tapo"></tbody></table>
+    <div data-on="windows" hidden>
+      <button id="find-cameras" class="quiet">Find cameras</button>
+      <p class="hint">Looks for Tapo cameras on the same network as this PC.</p>
+      <p class="error" id="find-error"></p>
+      <table><tbody id="found-cameras"></tbody></table>
+    </div>
     <div data-mode="screen">
       <p>TrueNAS app: write <b id="own-address"></b> after NETBOOK= in settings.env on the NAS, then stop and start the app. Do the same after adding a camera.</p>
       <p>Other Frigate computers: add each camera there with its address below.</p>
@@ -183,6 +200,7 @@
       <button>Add camera</button>
       <p class="error"></p>
     </form>
+    <p class="hint" data-on="windows" hidden>Reserve the camera's address in your router, so that it stays the same. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
   <section id="copies">
     <h2>Copies on a TrueNAS</h2>
