@@ -217,7 +217,7 @@ table inet secure_home_cameras {{
   chain forward {{
     type filter hook forward priority filter;
     ct state established,related accept
-    iifname @cameras oifname "secure-home" accept comment "Frigate's sign-in page"
+    iifname @cameras oifname "secure-home" tcp dport 8971 accept comment "Frigate's sign-in page"
     iifname @cameras ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }} reject comment "Other computers on the property"
     iifname @cameras {outside}
     oifname @cameras iifname != "secure-home" drop

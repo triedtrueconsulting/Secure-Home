@@ -146,6 +146,7 @@ The bridge, the camera's login and its microSD recording are all local, and TP-L
 docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.urlopen('http://localhost:8710/status').read().decode())"
 ```
 
+- **"The camera did not offer the safe login":** the bridge only uses the newer login, because the old one gives a hash of your password to whatever answers at the camera's address. Update the camera in the Tapo app.
 - **Login fails:** check the password, then the Third-Party Compatibility setting from step 1. The bridge waits longer after each failure because repeated bad logins lock the camera.
 - **Checks fail now and then:** connect only one program to each camera. Don't run this bridge and the Home Assistant Tapo integration on the same one.
 - **Live view gives an error:** 503 means the camera is busy, or a battery limit was reached. 502 means the camera did not answer.

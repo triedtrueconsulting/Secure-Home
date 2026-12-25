@@ -14,6 +14,7 @@ from typing import Any
 from pytapo import Tapo
 from pytapo.media_stream._utils import StreamType
 from pytapo.media_stream.downloader import Downloader
+from pytapo.transport.pytapo.pytapo import pyTapo
 
 from .clips import Clip
 
@@ -32,6 +33,32 @@ class DownloadError(Exception):
 
 class CameraBusyError(Exception):
     """The camera is serving another viewer, such as the Tapo app."""
+
+
+class OldLoginError(Exception):
+    """Something at the camera's address asked for the login that gives away too much."""
+
+
+_offers_safe_login = pyTapo._isSecureConnection
+
+
+def _insist_on_safe_login(transport: pyTapo) -> bool:
+    """Never fall back to the old login.
+
+    It sends an unsalted hash of the Tapo account's password to whatever answers at
+    the camera's address, which can be another device on the Wi-Fi. With the newer
+    login, the camera has to show first that it knows the password.
+    """
+    if not _offers_safe_login(transport):
+        transport.isSecureConnectionCached = None  # ask again next time
+        raise OldLoginError(
+            "The camera did not offer the safe login, so no password was sent. "
+            "If this keeps happening, update the camera in the Tapo app"
+        )
+    return True
+
+
+pyTapo._isSecureConnection = _insist_on_safe_login
 
 
 def find_value(data: Any, key: str) -> Any:
