@@ -78,7 +78,7 @@ class TestSharedCamera(unittest.TestCase):
         self.shared = SharedCamera(lambda: self.camera, Caretaker("barn", {}))
 
     def test_live_video_and_clips_are_measured(self):
-        def live(write, seconds):
+        def live(write, seconds, small=False):
             write(b"12345")
             raise ConnectionError
 
