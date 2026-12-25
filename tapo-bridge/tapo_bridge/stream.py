@@ -19,6 +19,8 @@ class LiveStream:
         self.ended_at: float | None = None
         self.error: Exception | None = None
         self.done = False
+        # Whether this is the camera's smaller picture
+        self.small = False
         # Set while Frigate's player shows this video as it comes in
         self.taken: threading.Event | None = None
         self.played_at: float | None = None

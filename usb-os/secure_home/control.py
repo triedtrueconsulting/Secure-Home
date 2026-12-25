@@ -399,6 +399,35 @@ def add_camera(body: dict[str, Any]) -> None:
     )
 
 
+def quality() -> dict[str, Any]:
+    """Picture quality of each Tapo camera, and what its last recording was like."""
+    settings = files.load_settings()
+    health = overview.camera_health()
+    can_lighten = cameras.can_lighten(settings["mode"])
+    return {
+        "cameras": {
+            name: {
+                "quality": chosen,
+                "recording": health.get(name, {}).get("recording"),
+            }
+            for name, chosen in cameras.qualities().items()
+        },
+        "light_video": settings["light_video"] if can_lighten else None,
+    }
+
+
+def set_quality(body: dict[str, Any]) -> None:
+    cameras.set_quality(
+        str(body.get("name")), str(body.get("quality")), files.load_settings()["mode"]
+    )
+
+
+def set_light_video(body: dict[str, Any]) -> None:
+    if type(body.get("enabled")) is not bool:
+        raise RequestError("Choose on or off")
+    cameras.set_light_video(body["enabled"])
+
+
 def camera_network() -> dict[str, Any]:
     settings = camera_net.load()
     if settings is None:
@@ -462,6 +491,7 @@ READ = {
     "/api/health": health_watch.view,
     "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
+    "/api/cameras/quality": quality,
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
@@ -486,6 +516,8 @@ CHANGE = {
     "/api/watch/seen": watch.dismiss_camera_alerts,
     "/api/cameras/add": add_camera,
     "/api/cameras/remove": remove_camera,
+    "/api/cameras/quality": set_quality,
+    "/api/cameras/light-video": set_light_video,
     "/api/camera-network/internet": set_camera_internet,
     "/api/motion-live": set_motion_live,
     "/api/phones/code": phones.make_code,

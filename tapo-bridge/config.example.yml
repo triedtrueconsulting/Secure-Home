@@ -2,6 +2,10 @@
 cameras:
   barn: # letters, numbers and _ only; use the same name in Frigate
     host: 192.168.1.50 # reserve this address for the camera in your router
+    # Optional. Picture quality of recordings and live view. "low" takes the camera's
+    # smaller picture, which saves its battery, but plates and faces can't be read in
+    # it. "auto" does that only at 50% battery or less.
+    # quality: full                  # full, auto or low
     # Optional. The bridge keeps these as written here, and changes the camera
     # back if someone changes them in the Tapo app. Remove a line to leave that
     # setting alone.

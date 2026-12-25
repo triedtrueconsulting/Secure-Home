@@ -10,6 +10,11 @@ import yaml
 from .settings import check_settings
 
 
+# full: always the best picture. low: always the camera's smaller one, which saves its
+# battery. auto: the smaller one only while the battery is low.
+QUALITIES = ("full", "auto", "low")
+
+
 class ConfigError(ValueError):
     """The settings file has a mistake the user needs to fix."""
 
@@ -31,6 +36,8 @@ class Config:
     fps: int = 10
     # Wanted camera settings, by camera name.
     settings: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Picture quality of live video, by camera name
+    quality: dict[str, str] = field(default_factory=dict)
 
     @property
     def max_bytes_per_camera(self) -> int:
@@ -58,7 +65,9 @@ def load_config(path: Path) -> Config:
     if not isinstance(raw, dict):
         raise ConfigError("The settings file is empty or is not a list of settings")
 
-    unknown = raw.keys() - ({item.name for item in fields(Config)} - {"settings"})
+    unknown = raw.keys() - (
+        {item.name for item in fields(Config)} - {"settings", "quality"}
+    )
     if unknown:
         raise ConfigError(f"Unknown settings: {', '.join(sorted(map(str, unknown)))}")
 
@@ -66,7 +75,7 @@ def load_config(path: Path) -> Config:
     if not isinstance(cameras, dict) or not cameras:
         raise ConfigError("Add at least one camera under 'cameras'")
 
-    hosts, settings = {}, {}
+    hosts, settings, quality = {}, {}, {}
     for name, camera in cameras.items():
         if not re.fullmatch(r"[A-Za-z0-9_]+", str(name)):
             raise ConfigError(
@@ -74,13 +83,16 @@ def load_config(path: Path) -> Config:
             )
         if (
             not isinstance(camera, dict)
-            or not {"host"} <= camera.keys() <= {"host", "settings"}
+            or not {"host"} <= camera.keys() <= {"host", "settings", "quality"}
             or not isinstance(camera["host"], str)
         ):
             raise ConfigError(
-                f"Camera '{name}' needs a 'host', and can have 'settings'"
+                f"Camera '{name}' needs a 'host', and can have 'settings' and 'quality'"
             )
         hosts[str(name)] = camera["host"]
+        quality[str(name)] = camera.get("quality", "full")
+        if quality[str(name)] not in QUALITIES:
+            raise ConfigError(f"Camera '{name}': 'quality' must be full, auto or low")
         try:
             settings[str(name)] = check_settings(camera.get("settings", {}))
         except ValueError as error:
@@ -97,7 +109,13 @@ def load_config(path: Path) -> Config:
         if type(value) is not int or not low <= value <= high:
             raise ConfigError(f"'{name}' must be a whole number from {low} to {high}")
 
-    config = Config(cameras=hosts, settings=settings, frigate_url=frigate_url, **raw)
+    config = Config(
+        cameras=hosts,
+        settings=settings,
+        quality=quality,
+        frigate_url=frigate_url,
+        **raw,
+    )
     if config.max_poll_minutes < config.poll_minutes:
         raise ConfigError("'max_poll_minutes' cannot be below 'poll_minutes'")
     if config.width % 2 or config.height % 2:

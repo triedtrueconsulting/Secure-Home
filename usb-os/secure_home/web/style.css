@@ -300,6 +300,7 @@ main section.profile { display: grid; grid-template-columns: minmax(0, 2fr) minm
 .linked li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .linked img { width: 112px; height: 63px; object-fit: cover; flex: none; border-radius: 6px; }
 .linked div { flex: 1; min-width: 0; }
+#tapo .hint { margin: 2px 0 0; }
 #cases form { max-width: 620px; }
 #cases textarea { flex-basis: 100%; }
 

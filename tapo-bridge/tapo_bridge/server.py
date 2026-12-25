@@ -126,15 +126,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_status(self) -> None:
         caretakers, transfers = self.server.caretakers, self.server.transfers
+        live_views = self.server.live_views
         status = {
             name: {
                 "battery": collector.battery,
                 "clips_waiting": len(self.server.stores[name].pending_clips()),
                 "failed_checks_in_a_row": collector.failures,
-                "warnings": caretakers[name].warnings,
+                "warnings": caretakers[name].warnings
+                + (live_views[name].warnings() if name in live_views else []),
                 "camera": caretakers[name].state,
                 "camera_checked_minutes_ago": caretakers[name].minutes_since_check(),
                 "transfers": transfers[name].summary() if name in transfers else None,
+                "recording": live_views[name].last_recording
+                if name in live_views
+                else None,
             }
             for name, collector in self.server.collectors.items()
         }

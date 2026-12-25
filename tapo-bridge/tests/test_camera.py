@@ -171,6 +171,19 @@ class TestTapoCamera(unittest.TestCase):
                 )
                 self.assertEqual(probe.stdout.strip().strip(","), expected)
 
+    def test_asks_for_the_large_or_the_small_picture(self):
+        asked = []
+
+        class Session(FakeSession):
+            async def transceive(self, payload):
+                asked.append(json.loads(payload)["params"]["preview"]["resolutions"])
+                yield reply("video/mp2t", b"video")
+
+        self.camera._tapo.getMediaSession = lambda stream_type: Session([])
+        self.camera.live(lambda chunk: None, 5)
+        self.camera.live(lambda chunk: None, 5, small=True)
+        self.assertEqual(asked, [["HD"], ["VGA"]])
+
     def test_live_video_does_not_use_the_sound_reader_of_pytapo(self):
         # It raises "TODO IMPLEMENT" on some streams, which ended the recording.
         session = FakeSession([reply("video/mp2t", b"video")])
