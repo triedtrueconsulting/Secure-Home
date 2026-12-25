@@ -18,6 +18,8 @@ MAX_ATTEMPTS = 3
 MAX_FAILURE_WAIT_MINUTES = 60
 # While watching works, still look for clips this often in case one was missed.
 WATCHED_POLL_MINUTES = 60
+# While these checks find nothing, watching misses nothing, and each one wakes the camera.
+MAX_WATCHED_POLL_MINUTES = 240
 # The camera refuses to hand over a clip in the first minute after it ends.
 CLIP_SETTLE_SECONDS = 75
 # Without a card there is nothing to fetch, only the settings to look after.
@@ -128,7 +130,13 @@ class Collector(threading.Thread):
                 self._last_check + self._poll_minutes * 60,
             )
         if not watcher.in_motion:
-            minutes = max(WATCHED_POLL_MINUTES, self._max_poll_minutes)
+            minutes = max(
+                min(
+                    WATCHED_POLL_MINUTES * 2**self._quiet_checks,
+                    MAX_WATCHED_POLL_MINUTES,
+                ),
+                self._max_poll_minutes,
+            )
         return self._last_check + minutes * 60
 
     def wait_minutes(self) -> int:

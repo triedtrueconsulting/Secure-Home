@@ -32,6 +32,9 @@ else
 fi
 # Its settings may name a changed version of Frigate, whose old copy only takes space.
 docker image prune -f >/dev/null
+# Everything worth keeping is outside the container. Docker can start an old one without
+# its network after a failure, and then no camera reaches Frigate.
+docker rm -f frigate >/dev/null 2>&1 || true
 "${compose[@]}" up --no-log-prefix frigate &
 frigate=$!
 trap 'kill -TERM $frigate; wait $frigate' TERM INT

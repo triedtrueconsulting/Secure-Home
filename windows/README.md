@@ -32,7 +32,8 @@ The engine is the same code as on the laptop. What differs is in
 ## What setup does
 
 1. Checks the PC and asks which drive to use and how much of it.
-2. Turns on Virtual Machine Platform and installs Microsoft's WSL 2.6.3 if there is no
+2. Turns on Virtual Machine Platform, and on Windows 10 also Windows Subsystem for Linux,
+   which WSL 2 needs there. It installs Microsoft's WSL 2.6.3 if there is no
    newer version. Windows asks for permission once, and often wants a restart.
 3. Installs the engine as a WSL system named `SecureHome`.
 4. The engine downloads Frigate, several GB, and starts it.

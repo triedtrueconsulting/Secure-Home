@@ -36,7 +36,7 @@ The question was [worked out by the owner of a C460](https://github.com/JurajNyi
 
 The bridge finds the card by itself, within about an hour of the next recording or 12 hours at most. Restart it to look right away. It then compares the camera's clips with what it recorded, and copies only what is missing: the first seconds, and any gap from lost Wi-Fi. Nothing is saved twice.
 
-It does this about 75 seconds after the camera goes back to sleep, and at most every 10 minutes. When it is quiet, it checks once an hour. If noticing motion doesn't work on your camera, it checks every 10 to 30 minutes instead, and events reach Frigate up to about 35 minutes late.
+It does this about 75 seconds after the camera goes back to sleep, and at most every 10 minutes. When it is quiet, it checks after an hour, then after two, then every four, as long as these checks find nothing new. If noticing motion doesn't work on your camera, it checks every 10 to 30 minutes instead, and events reach Frigate up to about 35 minutes late.
 
 ## Motion alerts
 
@@ -48,7 +48,7 @@ Another program can learn of motion right away from `http://localhost:8710/motio
 
 ## Camera settings and health
 
-Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked about once an hour, or every 12 hours without a card, the values can be that old.
+Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked only every one to four hours, or every 12 hours without a card, the values can be that old.
 
 - **Settings:** add `settings` to a camera in `config.yml` to choose motion, person and vehicle detection, motion sensitivity, night vision, privacy mode and clip length. See `config.example.yml`. Restart the bridge after a change. It writes only what differs, at the next check.
 - **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state and clock error. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.

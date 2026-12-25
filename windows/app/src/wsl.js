@@ -2,14 +2,21 @@
 // Runs Windows' own Linux layer, WSL 2, which the engine lives in.
 
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const NAME = "SecureHome";
 // Without this, wsl.exe writes its own messages in another encoding.
 const OPTIONS = { windowsHide: true, env: { ...process.env, WSL_UTF8: "1" } };
 const OLDEST = [2, 0];
+// Where Microsoft's package puts it. The wsl.exe that came with Windows 10 may not know
+// about the package before Windows has all its updates.
+const PACKAGE = path.join(process.env.ProgramW6432 ?? "C:\\Program Files", "WSL", "wsl.exe");
+
+const program = () => (fs.existsSync(PACKAGE) ? PACKAGE : "wsl.exe");
 
 /** Run wsl.exe to its end. input can be a stream. Never throws for an exit code. */
-function run(args, { input = null, timeout = 0, command = "wsl.exe" } = {}) {
+function run(args, { input = null, timeout = 0, command = program() } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, OPTIONS);
     let output = "";
@@ -54,6 +61,7 @@ async function hasEngine() {
 
 const importEngine = (folder, file) => run(["--import", NAME, folder, file, "--version", "2"]);
 const stop = () => run(["--terminate", NAME], { timeout: 60_000 });
-const link = () => spawn("wsl.exe", inside("/usr/lib/secure-home/link"), OPTIONS);
+const remove = () => run(["--unregister", NAME], { timeout: 300_000 });
+const link = () => spawn(program(), inside("/usr/lib/secure-home/link"), OPTIONS);
 
-module.exports = { NAME, goodVersion, hasEngine, importEngine, inside, installed, link, run, stop };
+module.exports = { NAME, goodVersion, hasEngine, importEngine, inside, installed, link, remove, run, stop };
