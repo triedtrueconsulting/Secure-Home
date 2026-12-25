@@ -355,9 +355,9 @@ function showUpdate({ step, installed, last, problem, version, percent, doing })
     restarting: "The new version is ready. Restarting...",
   }[step] ?? "";
   const bar = $("#update-busy progress");
-  if (step === "installing") bar.value = percent;
-  else bar.removeAttribute("value");
-  if (problem) $("#updates .error").textContent = problem;
+  bar.hidden = step !== "installing";
+  bar.value = percent ?? 0;
+  if (problem || step !== "idle") $("#updates .error").textContent = problem ?? "";
 }
 
 function facts(selector, values) {
