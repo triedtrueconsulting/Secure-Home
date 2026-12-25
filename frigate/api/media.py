@@ -46,6 +46,7 @@ from frigate.models import Event, Previews, Recordings, Regions, ReviewSegment
 from frigate.output.preview import get_most_recent_preview_frame
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.file import (
+    get_event_plate_path,
     get_event_snapshot_bytes,
     get_event_snapshot_path,
     get_event_thumbnail_bytes,
@@ -1122,6 +1123,26 @@ def clear_region_grid(request: Request, camera_name: str):
     )
     return JSONResponse(
         content={"success": True, "message": "Region grid cleared"},
+    )
+
+
+@router.get("/events/{event_id}/plate.jpg")
+async def event_plate(request: Request, event_id: str):
+    """Return the close-up of the license plate that was read for an event."""
+    event = Event.get_or_none(Event.id == event_id)
+    if event is not None:
+        await require_camera_access(event.camera, request=request)
+        path = get_event_plate_path(event.camera, event.id)
+        if path.is_file():
+            return FileResponse(
+                path,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "private, max-age=31536000"},
+            )
+
+    return JSONResponse(
+        content={"success": False, "message": "License plate photo not found"},
+        status_code=404,
     )
 
 

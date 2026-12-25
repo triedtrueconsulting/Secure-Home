@@ -32,6 +32,11 @@ class ModelSizeEnum(str, Enum):
     large = "large"
 
 
+class PlateReaderEnum(str, Enum):
+    plate = "plate"
+    text = "text"
+
+
 class TriggerType(str, Enum):
     THUMBNAIL = "thumbnail"
     DESCRIPTION = "description"
@@ -346,6 +351,11 @@ class LicensePlateRecognitionConfig(FrigateBaseModel):
         title="Model size",
         description="Model size used for text detection/recognition. Most users should use 'small'.",
     )
+    reader: PlateReaderEnum = Field(
+        default=PlateReaderEnum.plate,
+        title="Plate reader",
+        description="'plate' uses models made for license plates, which read more plates with less processing. 'text' uses general text recognition, for plates with more than 10 characters or outside the Latin alphabet.",
+    )
     detection_threshold: float = Field(
         default=0.7,
         title="Detection threshold",
@@ -369,6 +379,11 @@ class LicensePlateRecognitionConfig(FrigateBaseModel):
         default=4,
         title="Min plate length",
         description="Minimum number of characters a recognized plate must contain to be considered valid.",
+    )
+    characters: str = Field(
+        default="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+        title="Plate characters",
+        description="Characters that the 'text' reader can find on a plate. Others are never read, which avoids misreads. Leave empty to read every character the model knows, for example on plates outside the Latin alphabet.",
     )
     format: str | None = Field(
         default=None,

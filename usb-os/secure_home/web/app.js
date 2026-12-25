@@ -1,5 +1,5 @@
 import { drawProtection } from "./protection.js";
-import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
+import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, newestAlert, readable } from "./watch.js";
 import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
 
 const REFRESH_SECONDS = 5;
@@ -26,6 +26,7 @@ let enrolling = null;
 let bluetoothShown = false;
 let incidents = null;
 let cases = null;
+let plates = null;
 let sounds = null;
 let drawHealth = null;
 let healthAt = 0;
@@ -144,9 +145,14 @@ async function openIncident(id) {
 async function showCases() {
   if (!cases) {
     const { mount } = await import("/cases.js");
-    cases = mount($("#cases"), { openIncident });
+    cases = mount($("#cases"), { openIncident, openPlate });
   }
   await cases.refresh();
+}
+
+async function openCases(change) {
+  await open("cases");
+  await change(cases);
 }
 
 async function showSounds() {
@@ -199,14 +205,35 @@ async function showWatch() {
   drawWatch($("#now"), $("#history"), status, watched.data, { seen: markSeen, playClip, openIncident });
 }
 
+async function mountPlates() {
+  const { mount } = await import("/plates.js");
+  plates ??= mount($("#vehicles"), {
+    openIncident,
+    openCase: (id) => openCases((page) => page.show(id)),
+    startCase: (values) => openCases((page) => page.start(values)),
+  });
+}
+
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
 async function showVehicles() {
-  if (status.mode !== "full" || status.frigate !== "running") return;
-  if (status.time - vehiclesAt < VEHICLES_SECONDS) return;
-  vehiclesAt = status.time;
-  const { available, vehicles } = await get("/api/vehicles");
-  $("[data-tab=vehicles]").hidden = !available;
-  if (available && changed("vehicles", vehicles)) drawVehicles($("#vehicles"), vehicles);
+  let vehicles;
+  if (status.mode === "full" && status.frigate === "running" && status.time - vehiclesAt >= VEHICLES_SECONDS) {
+    vehiclesAt = status.time;
+    const log = await get("/api/vehicles");
+    vehicles = log.vehicles;
+    // Saved plates can be looked at even without that build.
+    if (log.available || (await get("/api/plates")).plates.length) $("[data-tab=vehicles]").hidden = false;
+    if (!plates && log.available) await mountPlates();
+  }
+  if (tab === "vehicles") {
+    if (!plates) await mountPlates();
+    await plates.refresh(vehicles);
+  } else if (plates && vehicles) plates.keep(vehicles);
+}
+
+async function openPlate(text) {
+  await open("vehicles");
+  await plates.show(text);
 }
 
 async function showViews() {

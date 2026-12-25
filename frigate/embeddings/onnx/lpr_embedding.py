@@ -24,6 +24,13 @@ logger = logging.getLogger(__name__)
 
 LPR_EMBEDDING_SIZE = 256
 
+# Models made for license plates (MIT license), from
+# https://github.com/ankandrew/fast-plate-ocr. Two of them read each plate, because
+# they seldom make the same mistake.
+PLATE_READERS = ("cct_s_v2_global.onnx", "cct_xs_v2_global.onnx")
+PLATE_READER_SIZE = (128, 64)
+PLATE_READER_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+
 
 class PaddleOCRDetection(BaseEmbedding):
     def __init__(
@@ -306,3 +313,69 @@ class LicensePlateDetector(BaseEmbedding):
         frame = np.transpose(frame, (2, 0, 1))
         frame = np.expand_dims(frame, axis=0)
         return [{"images": frame}]
+
+
+class LicensePlateReader(BaseEmbedding):
+    """Reads the characters on a close-up of a license plate."""
+
+    def __init__(self, model_file: str, requestor: InterProcessRequestor):
+        GITHUB_ENDPOINT = os.environ.get("GITHUB_ENDPOINT", "https://github.com")
+        super().__init__(
+            model_name="fast-plate-ocr",
+            model_file=model_file,
+            download_urls={
+                model_file: f"{GITHUB_ENDPOINT}/ankandrew/fast-plate-ocr/releases/download/arg-plates/{model_file}"
+            },
+        )
+        self.requestor = requestor
+        self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
+        self.runner: BaseModelRunner | None = None
+        if os.path.exists(os.path.join(self.download_path, model_file)):
+            ModelDownloader.mark_files_state(
+                self.requestor,
+                self.model_name,
+                [model_file],
+                ModelStatusTypesEnum.downloaded,
+            )
+        else:
+            logger.debug(f"starting model download for {self.model_name}")
+            self.downloader = ModelDownloader(
+                model_name=self.model_name,
+                download_path=self.download_path,
+                file_names=[model_file],
+                download_func=self._download_model,
+            )
+            self.downloader.ensure_model_files()
+
+    def _load_model_and_utils(self):
+        if self.runner is None:
+            if self.downloader:
+                self.downloader.wait_for_download()
+
+            # takes milliseconds, so moving it to another device gains nothing
+            self.runner = get_optimized_runner(
+                os.path.join(self.download_path, self.model_file),
+                "CPU",
+                model_type=EnrichmentModelTypeEnum.plate_reader.value,
+            )
+
+    def _preprocess_inputs(self, raw_inputs):
+        image = cv2.resize(raw_inputs, PLATE_READER_SIZE)
+        return [{"input": self._bgr_to_rgb(image)[np.newaxis]}]
+
+    def read(self, image: np.ndarray) -> tuple[str, list[float]]:
+        """Read a plate.
+
+        Args:
+            image: Close-up of the plate, in BGR
+
+        Returns:
+            The characters, and how sure the model is of each
+        """
+        # one row for each place on the plate, with "_" where there is no character
+        places = self(image)[0]  # type: ignore[arg-type]
+        found = [
+            (PLATE_READER_CHARACTERS[row.argmax()], float(row.max())) for row in places
+        ]
+        found = [(char, confidence) for char, confidence in found if char != "_"]
+        return "".join(char for char, _ in found), [c for _, c in found]

@@ -28,10 +28,18 @@ def is_infrared(frame: np.ndarray) -> bool:
     )
 
 
+def _distance(one: str, other: str) -> int:
+    """Count the characters that differ between two plates."""
+    return Levenshtein.distance(*(re.sub(r"[ -]", "", p) for p in (one, other)))
+
+
 def match_known_plate(
     plate: str, known_plates: dict[str, list[str]] | None, match_distance: int
 ) -> str | None:
-    """Return the name for a plate, using the same rules as plate recognition."""
+    """Return the name for a plate, using the same rules as plate recognition.
+
+    Spaces and dashes don't count as a difference, because they are not always read.
+    """
     for name, patterns in (known_plates or {}).items():
         for pattern in patterns:
             try:
@@ -40,7 +48,7 @@ def match_known_plate(
             except re.error:
                 logger.error("Invalid regex in known plates for %s", name)
 
-            if Levenshtein.distance(pattern, plate) <= match_distance:
+            if _distance(pattern, plate) <= match_distance:
                 return name
 
     return None

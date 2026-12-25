@@ -1404,6 +1404,10 @@
       "label": "Model size",
       "description": "Model size used for text detection/recognition. Most users should use 'small'."
     },
+    "reader": {
+      "label": "Plate reader",
+      "description": "'plate' uses models made for license plates, which read more plates with less processing. 'text' uses general text recognition, for plates with more than 10 characters or outside the Latin alphabet."
+    },
     "detection_threshold": {
       "label": "Detection threshold",
       "description": "Detection confidence threshold to begin running OCR on a suspected plate."
@@ -1419,6 +1423,10 @@
     "min_plate_length": {
       "label": "Min plate length",
       "description": "Minimum number of characters a recognized plate must contain to be considered valid."
+    },
+    "characters": {
+      "label": "Plate characters",
+      "description": "Characters that the 'text' reader can find on a plate. Others are never read, which avoids misreads. Leave empty to read every character the model knows, for example on plates outside the Latin alphabet."
     },
     "format": {
       "label": "Plate format regex",

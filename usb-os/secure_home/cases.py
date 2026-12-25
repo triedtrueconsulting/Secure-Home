@@ -127,7 +127,7 @@ def _repeats(
     for incident, signal in store.unfamiliar_vehicles():
         plate = plain_plate(signal.data["plate"])
         visits.setdefault(plate, {}).setdefault(incident, signal)
-    watched = {plain_plate(c["plate"]): c["id"] for c in cases if c["plate"]}
+    watched = {store.joined_plate(c["plate"]): c["id"] for c in cases if c["plate"]}
     found = []
     for plate, by_incident in visits.items():
         signals: list[Signal] = []

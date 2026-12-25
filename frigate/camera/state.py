@@ -28,6 +28,10 @@ from frigate.util.image import (
 
 logger = logging.getLogger(__name__)
 
+# How often, and how many times, a moving vehicle is offered for reading its plate
+PLATE_LOOK_SECONDS = 0.4
+MAX_PLATE_LOOKS = 12
+
 
 class CameraState:
     def __init__(
@@ -449,9 +453,21 @@ class CameraState:
             # secondary face/LPR recognition that don't yet have a sub_label.
             obj_area = updated_obj.obj_data.get("area", 0)
             obj_label = updated_obj.obj_data.get("label")
-            publish_threshold = 5
+            publish_threshold: float = 5
+            plate_look = (
+                obj_label in self.lp_objects
+                and self.lpr_min_obj_area > 0
+                and obj_area >= self.lpr_min_obj_area
+                and not updated_obj.false_positive
+                and updated_obj.active
+                and updated_obj.plate_looks < MAX_PLATE_LOOKS
+            )
 
-            if (
+            if plate_look:
+                # A vehicle that drives past is only in view for a few seconds, and
+                # several looks at its plate are read far better than one.
+                publish_threshold = PLATE_LOOK_SECONDS
+            elif (
                 obj_label == "person"
                 and self.face_recognition_min_obj_area > 0
                 and obj_area >= self.face_recognition_min_obj_area
@@ -468,7 +484,10 @@ class CameraState:
             if (
                 (
                     frame_time - updated_obj.last_published > publish_threshold
-                    and updated_obj.last_updated > updated_obj.last_published
+                    and (
+                        plate_look
+                        or updated_obj.last_updated > updated_obj.last_published
+                    )
                 )
                 or significant_update
                 or path_update
@@ -477,6 +496,7 @@ class CameraState:
                 for c in self.callbacks["update"]:
                     c(self.name, updated_obj, frame_name)
                 updated_obj.last_published = frame_time
+                updated_obj.plate_looks += plate_look
 
             # send MQTT snapshot when object first enters a required zone,
             # since the initial snapshot at creation time is blocked before
