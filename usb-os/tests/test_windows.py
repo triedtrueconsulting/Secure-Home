@@ -247,6 +247,9 @@ class SettingsTest(WindowsCase):
         self.assertTrue(control.READ["/api/ai"]()["plates"])
         with self.assertRaises(control.RequestError):
             control.CHANGE["/api/ai"]({"part": "mqtt", "enabled": True})
+        with mock.patch.object(control.sounds, "speaker") as speaker:
+            control.CHANGE["/api/speaker/done"]({"id": 1})
+        speaker.done.assert_called_once_with({"id": 1})
         with self.assertRaises(control.RequestError):
             control.power({"action": "poweroff"})
         files.WINDOWS.unlink()

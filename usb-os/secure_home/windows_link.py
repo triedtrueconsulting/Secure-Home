@@ -116,7 +116,7 @@ def apply(told: dict[str, Any]) -> None:
     moved = old is not None and any(old[key] != new[key] for key in storage)
     if zone and old is not None:
         # Programs read the time zone when they start.
-        names = ["control", "phones", "incidents", "bridge"]
+        names = ["control", "phones", "incidents", "bridge", "copies"]
         _systemctl("try-restart", *(f"secure-home-{name}" for name in names))
     if moved or (zone and old is not None):
         _systemctl("restart", "secure-home-frigate")

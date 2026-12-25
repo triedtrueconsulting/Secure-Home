@@ -89,7 +89,7 @@ make_payload() {
   rm -r "$payload/etc/wsl.conf"
 
   local units=$repo/usb-os/rootfs/etc/systemd/system
-  for unit in control phones incidents bridge; do
+  for unit in control phones incidents bridge copies; do
     cp "$units/secure-home-$unit.service" "$payload/etc/systemd/system/"
   done
   # Started by secure-home.target here, once Windows has said what the PC looks like.

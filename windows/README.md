@@ -51,6 +51,7 @@ settings, phones, incidents and recordings.
 
 ## What it does not do
 
+- Update itself from the laptop's USB stick: a newer installer does that here.
 - Notice Wi-Fi jamming and Bluetooth devices: WSL can't use those adapters. The laptop can.
 - Use the graphics card. Detection runs on the processor.
 - Record before somebody has signed in to Windows.

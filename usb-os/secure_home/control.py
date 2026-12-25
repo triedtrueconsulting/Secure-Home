@@ -69,6 +69,7 @@ CLIP_PATH = re.compile(
     r"/clips/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?)\.(mp4|jpg|large\.jpg)"
 )
 LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?(motion=)?\d+)?")
+SPEAKER_PATH = re.compile(r"/api/speaker\?after=(\d{1,15})")
 MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
@@ -485,6 +486,7 @@ CHANGE = {
     "/api/ai": on_windows_only(windows.set_ai),
     "/api/sounds/play": sounds.play,
     "/api/sounds/stop": sounds.stop,
+    "/api/speaker/done": on_windows_only(lambda body: sounds.speaker.done(body)),
     "/api/update/look": updater.look,
     "/api/update/install": updater.install,
 }
@@ -529,6 +531,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_still(clip, large=match[3] == "large.jpg")
         elif match := LIVE_PATH.fullmatch(self.path):
             self._send_live(match[1], by_itself=bool(match[2]))
+        elif (match := SPEAKER_PATH.fullmatch(self.path)) and files.on_windows():
+            # Answers when the Windows app should play or stop a sound.
+            order = sounds.speaker.next(int(match[1]))
+            with contextlib.suppress(ConnectionError):  # the app was closed
+                self._send_json(200, order)
         elif match := MOTION_PATH.fullmatch(self.path):
             # Answers when a camera notices movement, so the page needs no hurry.
             offer = motion.next_offer(int(match[1]), WAIT_SECONDS)
