@@ -184,7 +184,6 @@ public final class AlertService extends Service {
                                 connection.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while (running && (line = lines.readLine()) != null) {
-                awake.acquire(10000); // long enough to show it and start the sound
                 heard();
                 take(new JSONObject(line));
             }
@@ -200,6 +199,9 @@ public final class AlertService extends Service {
         }
         JSONObject alert = message.optJSONObject("alert");
         if (alert != null) {
+            // Long enough to show it and start the sound. Not for the laptop's sign of life
+            // every minute, which would keep the phone awake for hours a day.
+            awake.acquire(10000);
             Notices.show(this, alert, message.optLong("age"));
             // After showing it, so that it comes again if the app is stopped here
             Laptop.saved(this).edit().putLong("newest", alert.getLong("id")).commit();

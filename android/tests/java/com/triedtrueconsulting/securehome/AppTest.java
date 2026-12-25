@@ -43,6 +43,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowPowerManager;
 
 /**
  * The app in a pretend Android, connected to the laptop's real programs (laptop.py). Only
@@ -195,6 +196,19 @@ public final class AppTest {
         order("alert {\"title\": \"Later\", \"text\": \"\"}");
         assertEquals(Notices.ALERT, alert("Later").getChannelId());
         assertEquals(6, alerts().size());
+    }
+
+    @Test
+    public void keepsThePhoneAwakeOnlyForAnAlert() throws Exception {
+        pair();
+        listen();
+        // The laptop's sign of life has the same form as this.
+        order("silent on");
+        until("silent", () -> AlertService.silent);
+        assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld());
+        order("alert {\"title\": \"Movement\", \"text\": \"\"}");
+        alert("Movement");
+        assertTrue(ShadowPowerManager.getLatestWakeLock().isHeld());
     }
 
     @Test
