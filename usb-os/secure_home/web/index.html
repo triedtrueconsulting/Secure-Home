@@ -164,6 +164,23 @@
       <p class="error"></p>
     </form>
   </section>
+  <section id="copies">
+    <h2>Copies on a TrueNAS</h2>
+    <div id="copies-on" hidden>
+      <p id="copies-state"></p>
+      <dl id="copies-facts"></dl>
+      <button class="quiet" id="copies-stop">Stop copying</button>
+      <p class="error"></p>
+    </div>
+    <form id="copies-connect">
+      <p>Each camera clip is copied to your TrueNAS a few seconds after it is saved. If this computer is stolen, the copies can't be deleted or watched with it.</p>
+      <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
+      <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
+      <p class="hint">Install the app "secure-home-copies" on the TrueNAS first. The code is the last line of its log.</p>
+      <button>Connect</button>
+      <p class="error"></p>
+    </form>
+  </section>
 </main>
 </div>
 

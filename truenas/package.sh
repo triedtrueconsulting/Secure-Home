@@ -29,6 +29,8 @@ mkdir -p "$folder/config" "$folder/recordings"
 cp "$here"/{README.md,compose.yaml,tapo.yaml,settings.env,tapo-cameras.yml,truenas-app.yaml} "$folder/"
 # The guide for the bridge is inside this folder, not next to it.
 sed -i "s,](../tapo-bridge/,](tapo-bridge/," "$folder/README.md"
+# That app is installed on its own, from its own text.
+sed -i "/](copies\/README.md)/,+1d" "$folder/README.md"
 cp -r "$here/app" "$repo/tapo-bridge" "$folder/"
 rm -rf "$folder/tapo-bridge/tests"
 cp -r "$repo/frigate" "$repo/migrations" "$folder/app/"

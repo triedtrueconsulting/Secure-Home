@@ -24,6 +24,7 @@ from . import (
     camera_net,
     cameras,
     cases,
+    copies,
     files,
     incidents_view,
     mains,
@@ -385,6 +386,7 @@ READ = {
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
+    "/api/copies": copies.view,
     "/api/cases": cases.view,
 }
 BLUETOOTH = "/api/bluetooth"
@@ -407,6 +409,8 @@ CHANGE = {
     "/api/motion-live": set_motion_live,
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
+    "/api/copies/connect": copies.connect,
+    "/api/copies/disconnect": copies.disconnect,
     "/api/power": power,
 }
 

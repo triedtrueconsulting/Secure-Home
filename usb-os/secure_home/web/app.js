@@ -320,6 +320,7 @@ async function showSystem() {
   $("#camera-network").hidden = network.kind === "none";
   if (network.kind !== "none") showNetwork(network);
   showPhones(await get("/api/phones"), network);
+  showCopies(await get("/api/copies"));
   const cameras = Object.entries(await get("/api/cameras"));
   fillTable("#tapo", cameras.map(([name, host]) => [
     name, host,
@@ -361,6 +362,24 @@ function showPhones({ phones, code, minutes_left: minutes }, network) {
   $("#laptop-address").textContent = network.kind === "none" ? status.address ?? "Not connected" : network.address;
   $("#one-time-code").textContent = code;
   $("#code-minutes").textContent = minutes > 1 ? `${minutes} more minutes` : "less than 2 more minutes";
+}
+
+function showCopies({ host, problem, waiting, copied_at: copiedAt, missed, refused, there }) {
+  $("#copies-on").hidden = !host;
+  $("#copies-connect").hidden = Boolean(host);
+  if (!host) return;
+  const state = $("#copies-state");
+  state.className = problem ? "error" : "";
+  state.textContent = problem ? `${problem}.` : waiting ? "Copying." : waiting === 0 ? "Every clip has been copied." : "Starting.";
+  const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
+  facts("#copies-facts", {
+    TrueNAS: host,
+    "Waiting to be copied": waiting ? String(waiting) : null,
+    "Last copied": copiedAt ? dayAndTime(copiedAt) : null,
+    "Copies there": there ? `${there.clips}, ${gigabytes(there.bytes)} of ${gigabytes(there.limit)} GB` : null,
+    "Deleted here before they were copied": missed ? String(missed) : null,
+    "Refused or unreadable": refused ? String(refused) : null,
+  });
 }
 
 function showNetwork(network) {
@@ -511,6 +530,20 @@ $("#network-internet").addEventListener("change", async (event) => {
 onSubmit($("#add-camera"), async ({ name, host, password }) => {
   await post("/api/cameras/add", { name: name.value, host: host.value, password: password.value });
   $("#add-camera").reset();
+});
+onSubmit($("#copies-connect"), async ({ host, code }) => {
+  await post("/api/copies/connect", { host: host.value, code: code.value });
+  $("#copies-connect").reset();
+});
+$("#copies-stop").addEventListener("click", async () => {
+  const error = $("#copies-on .error:last-child");
+  error.textContent = "";
+  try {
+    await post("/api/copies/disconnect", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
 });
 for (const item of document.querySelectorAll("[data-power]")) {
   item.addEventListener("click", () => {
