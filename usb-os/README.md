@@ -257,14 +257,15 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
 | Losing power | With a simulated battery and plug, the phone alert was ready 14 seconds after unplugging |
 | Restart after a freeze | With a simulated Intel chipset, after a full freeze and after a kernel crash |
-| Copies on a TrueNAS | With the real app in Docker on an ordinary computer, including an outage in the middle of a clip |
+| Copies on a TrueNAS | With the real app in Docker on an ordinary computer, including an outage in the middle of a clip. On the installed system, the copying starts once the TrueNAS app is connected, and a clip arrived there unchanged |
+| Sounds page | On the installed system with a simulated sound card, whose recording was not silent |
 | Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
 
 | Not tested | Why |
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Copies with TrueNAS itself | None was available |
-| Sound, including the Sounds page | The virtual machine has no sound card. FFmpeg passed a whole sound to a stand-in for one |
+| Sound from a real laptop's speaker | Needs the real equipment |
 | Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment. The Health page was only tried with pretend cameras and temperatures |
