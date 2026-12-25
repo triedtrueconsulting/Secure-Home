@@ -32,6 +32,7 @@ from . import (
     mains,
     overview,
     phones,
+    plates_view,
     sounds,
     update,
     watch,
@@ -63,6 +64,7 @@ PAGES = {
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
+    "/plates.js": ("plates.js", "text/javascript"),
     "/incidents.js": ("incidents.js", "text/javascript"),
 }
 CLIP_PATH = re.compile(
@@ -457,10 +459,12 @@ READ = {
     "/api/phones": phones.view,
     "/api/copies": copies.view,
     "/api/cases": cases.view,
+    "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
     "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
+PLATES = "/api/plates"
 INCIDENTS = "/api/incidents"
 CASES = "/api/cases"
 CHANGE = {
@@ -516,6 +520,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, answer)
         elif self.path == BLUETOOTH and bluetooth_view:
             self._send_json(200, bluetooth_view.view())
+        elif self.path.startswith(f"{PLATES}/"):
+            if found := plates_view.detail(self.path.removeprefix(f"{PLATES}/")):
+                self._send_json(200, found)
+            else:
+                self._send_json(404, {"error": "Nothing is saved about this plate"})
+        elif photo := plates_view.file(self.path):
+            if photo.exists():
+                self._send(200, photo.read_bytes(), "image/jpeg", keep=True)
+            else:
+                self._send_json(404, {"error": "No picture"})
         elif self.path.startswith(f"{INCIDENTS}/"):
             self._send_incident(self.path.removeprefix(f"{INCIDENTS}/"))
         elif path := incidents_view.file(self.path.removesuffix(".jpg")):
@@ -564,6 +578,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith(f"{INCIDENTS}/"):
             name = self.path.removeprefix(f"{INCIDENTS}/")
             action = partial(incidents_view.act, name)
+        if self.path.startswith(f"{PLATES}/"):
+            action = partial(plates_view.act, self.path.removeprefix(f"{PLATES}/"))
         if self.path.startswith(f"{CASES}/"):
             action = partial(cases.act, self.path.removeprefix(f"{CASES}/"))
         if action is None:
