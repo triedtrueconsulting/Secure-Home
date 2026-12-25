@@ -1,0 +1,35 @@
+[Unit]
+Description=Copy camera clips to the TrueNAS
+ConditionPathExists=/etc/secure-home/copies.json
+After=network.target secure-home-setup.service
+
+[Service]
+OOMScoreAdjust=-300
+User=secure-home
+Group=secure-home
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.copies
+Restart=always
+RestartSec=10
+# Cameras and the dashboard go first.
+Nice=10
+MemoryMax=128M
+UMask=0077
+
+StateDirectory=secure-home-copies
+StateDirectoryMode=0700
+RuntimeDirectory=secure-home-copies
+RuntimeDirectoryMode=0700
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Leaves warnings for the phone app here.
+ReadWritePaths=/run/secure-home/alerts
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

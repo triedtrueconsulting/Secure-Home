@@ -132,6 +132,18 @@ Names and addresses of other people's networks are compared in memory and never 
 
 For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 
+## Copies on a TrueNAS
+
+If this computer is stolen or breaks, its clips are gone with it. A small app on a TrueNAS can keep a second copy. [Install it there first](../truenas/copies/README.md), then enter the address of the TrueNAS and the code from the app's log on the System page.
+
+- **When.** Each Tapo clip is copied a few seconds after it is saved. Clips that are already here are copied too.
+- **After an outage** of the TrueNAS or the network, copying catches up by itself, with the newest clip first.
+- **When it fails**, the System and Watch pages say so at once. After an hour a phone alert follows, but not at night or in silent mode.
+- **What a thief can do with this computer.** Its key can only add clips. It can't show, change or delete the copies. After a theft, stop the app on the TrueNAS, so that nothing can be added either.
+- **Not copied:** Frigate's own recordings in Full mode, incidents, cases and the sensors' logs.
+
+This computer needs to reach the TrueNAS over your own network, normally by cable, because the built-in Wi-Fi is used by the cameras. An internet connection through a phone doesn't reach it.
+
 ## Incidents
 
 The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
@@ -208,11 +220,13 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
 | Losing power | With a simulated battery and plug, the phone alert was ready 14 seconds after unplugging |
 | Restart after a freeze | With a simulated Intel chipset, after a full freeze and after a kernel crash |
+| Copies on a TrueNAS | With the real app in Docker on an ordinary computer, including an outage in the middle of a clip |
 | Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
 
 | Not tested | Why |
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Sound | The virtual machine has no sound card |
+| Copies with TrueNAS itself | None was available |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |
