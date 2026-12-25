@@ -19,3 +19,5 @@ mount -o bind "/whole$system" "$rootmnt" || panic "The updated system is missing
 mount -o bind /whole/srv "$rootmnt/srv" || panic "The clips are missing."
 mount -o bind /whole "$rootmnt/disk" || panic "The updated system is damaged."
 umount /whole
+# Without this, Ubuntu would open a command prompt and wait there.
+[ -x "$rootmnt/usr/lib/systemd/systemd" ] || panic "The updated system is damaged."
