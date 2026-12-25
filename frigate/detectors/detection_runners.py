@@ -32,10 +32,21 @@ def get_ort_session_options(model_type: str | None = None) -> ort.SessionOptions
         model_type: Model being loaded, used to pin its graph optimization level.
 
     Returns:
-        SessionOptions with a pinned optimization level, or None for default settings.
+        SessionOptions with settings for this model, or None for default settings.
     """
     # Import here to avoid circular imports
     from frigate.embeddings.types import EnrichmentModelTypeEnum
+
+    sess_options = ort.SessionOptions()
+
+    if model_type in (
+        EnrichmentModelTypeEnum.yolov9_license_plate.value,
+        EnrichmentModelTypeEnum.plate_reader.value,
+    ):
+        # These models are so small that more threads mostly wait for each other. On
+        # four cores that took five times the processor time to finish 7 ms sooner.
+        sess_options.intra_op_num_threads = 1
+        return sess_options
 
     if model_type == EnrichmentModelTypeEnum.jina_v2.value:
         # below EXTENDED the CUDA EP returns an identical vector for every image,
@@ -47,7 +58,6 @@ def get_ort_session_options(model_type: str | None = None) -> ort.SessionOptions
     else:
         return None
 
-    sess_options = ort.SessionOptions()
     sess_options.graph_optimization_level = level
     return sess_options
 

@@ -173,6 +173,37 @@ Signals are joined because they are close in time. That doesn't prove they are c
 
 In Control screen mode, Frigate on the other computer asks for an account. Make one there with the viewer role and enter it under **Settings**. Tapo cameras need the same name in both places, or the times of their replayed clips can't be corrected.
 
+## Vehicles
+
+In Full mode, with this repository's own build of Frigate and plate reading turned on, each license plate has its own page. It gathers everything that was saved about that plate: every visit with the time, camera, picture, close-up of the plate and video, the color, make and model, and the incidents and cases it is in.
+
+- **Name and notes.** Write who it is, such as a worker or a feed delivery. Tick **I know this vehicle**, and it no longer starts an incident. A copied plate would pass too, so check the pictures now and then.
+- **Misread plates.** The page shows how sure each reading was, and offers plates that look alike side by side. Join a wrong reading to the right page, and later readings with the same mistake go there too. One visit can also be corrected on its own. Joining and correcting can be undone, and a copy for the police says what the camera read.
+- **The past.** The first start after the update brings in the visits that Frigate and the incidents still have.
+- **Kept for 90 days.** **Settings** changes that, from 1 day to 2 years. Names and notes stay until you delete them, and visits in an incident or case you keep stay as long as it does.
+- **Only your own cameras.** Nothing is looked up, and no owner of a plate is searched for. Leave out cameras that face a public road.
+
+How well plates are read, measured with 1,040 short clips made from photos of real US plates, sent through the same video compression as a Tapo camera at 2 Mbps. Night, blur and angles were simulated, and no real camera was used. Plate widths are for the full 2560 pixel picture, and the distances are estimates for the wide Tapo C425.
+
+| Plate in the picture               | Read right before | Read right now | Wrong now |
+| ---------------------------------- | ----------------- | -------------- | --------- |
+| 110 pixels (about 10 ft), day      | 72%               | 92%            | 4%        |
+| 80 pixels (about 14 ft), day       | 58%               | 86%            | 4%        |
+| 60 pixels (about 18 ft), day       | 44%               | 74%            | 16%       |
+| 45 pixels (about 24 ft), day       | 0%                | 16%            | 14%       |
+| 110 pixels, night                  | 40%               | 62%            | 8%        |
+| 80 pixels, night                   | 14%               | 40%            | 4%        |
+| 80 pixels, turned 40 degrees       | 45%               | 78%            | 10%       |
+| 80 pixels, turned 55 degrees       | 8%                | 45%            | 8%        |
+| 80 pixels, slightly blurred        | 42%               | 82%            | 8%        |
+| 80 pixels, blurred by speed        | 0%                | 2%             | 12%       |
+| 80 pixels, video at 500 kbps       | 30%               | 65%            | 5%        |
+| 80 pixels, 720p video at 500 kbps  | 18%               | 50%            | 18%       |
+
+The plate models are trained by others on many photos, possibly including some of these, so new plates may be read a little less well. On plates with their characters reordered, which no model has seen, the new models still read clearly more than the old ones.
+
+Nearly every wrong reading differs by one character. To read plates of moving vehicles, or from farther away, use a camera zoomed in on one gate, with a fast shutter and its own infrared light.
+
 ## Cases
 
 The Cases page is for vehicles and people that keep coming back. It charts the hours, nights and places where incidents start.

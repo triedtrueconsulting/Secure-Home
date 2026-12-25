@@ -9,13 +9,14 @@ import os
 import random
 import re
 import string
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 from pyclipper import ET_CLOSEDPOLYGON, JT_ROUND, PyclipperOffset
-from rapidfuzz.distance import JaroWinkler, Levenshtein
+from rapidfuzz.distance import JaroWinkler
 from shapely.geometry import Polygon
 
 from frigate.comms.event_metadata_updater import (
@@ -33,12 +34,84 @@ from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.file import get_event_plate_path
 from frigate.util.image import area
+from frigate.util.vehicle import match_known_plate
 
 from ...types import DataProcessorMetrics
 
 logger = logging.getLogger(__name__)
 
 WRITE_DEBUG_IMAGES = False
+
+
+@dataclass(frozen=True)
+class Margins:
+    """How far from recognition_threshold a plate may be, chosen by measuring."""
+
+    vote: float  # for one reading to have a vote
+    single: float  # for the votes together, while a plate was read once
+    agreed: float  # for the votes together, once looks agree
+
+
+# A model made for plates is confident sooner, so one look has to be clearer
+PLATE_READER_MARGINS = Margins(vote=-0.1, single=0.05, agreed=-0.05)
+TEXT_READER_MARGINS = Margins(vote=-0.2, single=0.0, agreed=-0.1)
+MAX_THRESHOLD = 0.99
+# Looks that agree before a vehicle is left alone, which saves processor time
+ENOUGH_LOOKS = 3
+
+
+def _reading_weight(confidence: float) -> float:
+    """Let a clear look count for much more than a doubtful one."""
+    return confidence**2
+
+
+def _vote_plate(readings: list[dict[str, Any]]) -> tuple[str, float, list[float]]:
+    """Combine several looks at one plate, character by character.
+
+    A misread character seldom repeats while the vehicle moves, so the looks together
+    are right more often than the most confident one.
+
+    Args:
+        readings: Looks at the same plate, with plate, conf and char_confidences
+
+    Returns:
+        The plate, its confidence, and the confidence of each character. Looks that
+        disagree lower the confidence.
+    """
+    lengths: dict[int, float] = {}
+    for reading in readings:
+        length = len(reading["plate"])
+        weight = _reading_weight(reading["conf"])
+        lengths[length] = lengths.get(length, 0.0) + weight
+
+    length = max(lengths, key=lambda key: lengths[key])
+    plate = ""
+    char_confidences = []
+
+    for position in range(length):
+        votes: dict[str, float] = {}
+        clearest: dict[str, float] = {}
+        for reading in readings:
+            if len(reading["plate"]) != length:
+                continue
+
+            confidences = reading["char_confidences"]
+            # joined lines and replace rules can change the number of characters
+            confidence = (
+                confidences[position] if len(confidences) == length else reading["conf"]
+            )
+            char = reading["plate"][position]
+            votes[char] = votes.get(char, 0.0) + _reading_weight(confidence)
+            clearest[char] = max(clearest.get(char, 0.0), confidence)
+
+        winner = max(votes, key=lambda char: votes[char])
+        share = votes[winner] / (sum(votes.values()) or 1.0)
+        plate += winner
+        char_confidences.append(clearest[winner] * share)
+
+    same_length = math.sqrt(lengths[length] / (sum(lengths.values()) or 1.0))
+    confidence = sum(char_confidences) / max(1, length) * same_length
+    return plate, confidence, char_confidences
 
 
 class LicensePlateProcessingMixin:
@@ -203,7 +276,83 @@ class LicensePlateProcessingMixin:
             logger.warning(f"Error running LPR recognition model: {e}")
             return [], []
 
-        return self.ctc_decoder(outputs)
+        return self.ctc_decoder(outputs, self.lpr_config.characters)
+
+    @property
+    def _margins(self) -> Margins:
+        if self.model_runner.plate_readers:
+            return PLATE_READER_MARGINS
+        return TEXT_READER_MARGINS
+
+    def _apply_replace_rules(self, camera: str, plate: str) -> str:
+        """Apply the configured replace rules to a plate."""
+        original = plate
+        for rule in self.lpr_config.replace_rules or []:
+            try:
+                pattern = getattr(rule, "pattern", "")
+                replacement = getattr(rule, "replacement", "")
+                if pattern:
+                    plate = re.sub(pattern, replacement, plate)
+                    logger.debug(
+                        f"{camera}: Processing replace rule: '{pattern}' -> '{replacement}', result: '{plate}'"
+                    )
+            except re.error as e:
+                logger.warning(
+                    f"{camera}: Invalid regex in replace_rules '{pattern}': {e}"
+                )
+
+        if plate != original:
+            logger.debug(f"{camera}: All rules applied: '{original}' -> '{plate}'")
+
+        return plate
+
+    def _read_plate(
+        self, camera: str, id: str, image: np.ndarray, debug_frame_id: int
+    ) -> list[dict[str, Any]]:
+        """Read a close-up of a plate.
+
+        Args:
+            camera: Camera identifier
+            id: Event identifier
+            image: Close-up of the plate
+            debug_frame_id: Shared id for the debug images of this look
+
+        Returns:
+            The readings, most confident first: one from each plate reader, or the
+            largest text that the text reader found
+        """
+        if not self.model_runner.plate_readers:
+            plates, confidences, areas = self._process_license_plate(
+                camera, id, image, debug_frame_id
+            )
+            found = list(zip(plates, confidences, areas))[:1]
+        else:
+            if self.config.lpr.debug_save_plates:
+                folder = Path(CLIPS_DIR) / "lpr" / camera / id
+                folder.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(folder / f"{debug_frame_id}.jpg"), image)
+
+            found = []
+            for reader in self.model_runner.plate_readers:
+                try:
+                    plate, char_confidences = reader.read(image)
+                except Exception as e:
+                    logger.warning(f"Error running license plate reader: {e}")
+                    continue
+                plate = self._apply_replace_rules(camera, plate)
+                found.append((plate, char_confidences, image.shape[0] * image.shape[1]))
+
+        readings = [
+            {
+                "plate": plate,
+                "conf": sum(chars) / len(chars),
+                "char_confidences": chars,
+                "area": text_area,
+            }
+            for plate, chars, text_area in found
+            if plate and chars
+        ]
+        return sorted(readings, key=lambda reading: -reading["conf"])
 
     def _process_license_plate(
         self, camera: str, id: str, image: np.ndarray, debug_frame_id: int
@@ -306,7 +455,10 @@ class LicensePlateProcessingMixin:
         all_areas = []
         processed_indices = set()
 
-        recognition_threshold = self.lpr_config.recognition_threshold
+        # doubtful readings are kept, because several looks are combined later
+        recognition_threshold = (
+            self.lpr_config.recognition_threshold + self._margins.vote
+        )
 
         for group in initial_groups:
             # Sort group by y-coordinate (top to bottom)
@@ -383,29 +535,7 @@ class LicensePlateProcessingMixin:
                 conf for conf_list in qualifying_confidences for conf in conf_list
             ]
 
-            # Apply replace rules to combined_plate if configured
-            original_combined = combined_plate
-            if self.lpr_config.replace_rules:
-                for rule in self.lpr_config.replace_rules:
-                    try:
-                        pattern = getattr(rule, "pattern", "")
-                        replacement = getattr(rule, "replacement", "")
-                        if pattern:
-                            combined_plate = re.sub(
-                                pattern, replacement, combined_plate
-                            )
-                            logger.debug(
-                                f"{camera}: Processing replace rule: '{pattern}' -> '{replacement}', result: '{combined_plate}'"
-                            )
-                    except re.error as e:
-                        logger.warning(
-                            f"{camera}: Invalid regex in replace_rules '{pattern}': {e}"
-                        )
-
-            if combined_plate != original_combined:
-                logger.debug(
-                    f"{camera}: All rules applied: '{original_combined}' -> '{combined_plate}'"
-                )
+            combined_plate = self._apply_replace_rules(camera, combined_plate)
 
             # Compute the combined area for qualifying boxes
             qualifying_boxes = [boxes[i] for i in qualifying_indices]
@@ -1150,29 +1280,34 @@ class LicensePlateProcessingMixin:
                 f"  Cluster {j + 1}: size {cluster_size}, max conf {max_conf:.3f}, variants: {sample_variants}{'...' if cluster_size > 3 else ''}"
             )
 
-        # Best cluster: largest size, tiebroken by max conf
-        def cluster_score(c: list[dict[str, Any]]) -> tuple[int, float]:
-            return (len(c), max(v["conf"] for v in c))
-
-        best_cluster_idx = max(
-            range(len(clusters)), key=lambda j: cluster_score(clusters[j])
+        # Best cluster: the most confidence over all its readings
+        best_cluster = max(
+            clusters, key=lambda c: sum(_reading_weight(v["conf"]) for v in c)
         )
-        best_cluster = clusters[best_cluster_idx]
-        best_size, best_max_conf = cluster_score(best_cluster)
-        logger.debug(
-            f"  Selected best cluster {best_cluster_idx + 1}: size {best_size}, max conf {best_max_conf:.3f}"
-        )
+        voted, conf, char_confidences = _vote_plate(best_cluster)
+        logger.debug(f"  Voted plate: '{voted}' (conf: {conf:.3f})")
 
-        # Rep: highest conf in best cluster
+        # the area of the clearest reading stands for the whole cluster
         rep = max(best_cluster, key=lambda v: v["conf"])
-        logger.debug(
-            f"  Selected rep from best cluster: '{rep['plate']}' (conf: {rep['conf']:.3f})"
-        )
-        logger.debug(
-            f"  Final clustered plate: '{rep['plate']}' (conf: {rep['conf']:.3f})"
-        )
+        return voted, conf, char_confidences, rep["area"]
 
-        return rep["plate"], rep["conf"], rep["char_confidences"], rep["area"]
+    def _confident_enough(
+        self, plates: list[dict[str, Any]], plate: str, confidence: float
+    ) -> bool:
+        """Check a plate against the threshold, which is lower once looks agree."""
+        looks_agree = self._votes(plates, plate) >= 2 * self._votes_per_look
+        margin = self._margins.agreed if looks_agree else self._margins.single
+        threshold = self.lpr_config.recognition_threshold + margin
+        return confidence >= min(threshold, MAX_THRESHOLD)
+
+    @property
+    def _votes_per_look(self) -> int:
+        return len(self.model_runner.plate_readers) or 1
+
+    @staticmethod
+    def _votes(plates: list[dict[str, Any]], plate: str) -> int:
+        """Count the readings that are exactly this plate."""
+        return sum(v["plate"] == plate for v in plates)
 
     def _passes_plate_filters(self, camera: str, plate: str) -> bool:
         """Check a plate against the configured length and format filters."""
@@ -1285,6 +1420,10 @@ class LicensePlateProcessingMixin:
 
         else:
             id = obj_data["id"]
+
+            if self.detected_license_plates.get(id, {}).get("settled"):
+                logger.debug(f"{camera}: The plate of {id} is already certain.")
+                return
 
             # don't run for non car/motorcycle or non license plate (dedicated lpr with frigate+) objects
             if (
@@ -1488,44 +1627,29 @@ class LicensePlateProcessingMixin:
         logger.debug(f"{camera}: Found license plate. Bounding box: {list(plate_box)}")
         logger.debug(f"{camera}: Running plate recognition for id: {id}.")
 
-        # run detection, returns results sorted by confidence, best first
         start = datetime.datetime.now().timestamp()
-        license_plates, confidences, areas = self._process_license_plate(
-            camera, id, license_plate_frame, debug_frame_id
-        )
+        readings = self._read_plate(camera, id, license_plate_frame, debug_frame_id)
         self.plates_rec_second.update()
         self.plate_rec_speed.update(datetime.datetime.now().timestamp() - start)
 
-        if license_plates:
-            for plate, confidence, text_area in zip(license_plates, confidences, areas):
-                avg_confidence = (
-                    (sum(confidence) / len(confidence)) if confidence else 0
-                )
-
-                logger.debug(
-                    f"{camera}: Detected text: {plate} (average confidence: {avg_confidence:.2f}, area: {text_area} pixels)"
-                )
-        else:
-            logger.debug(f"{camera}: No text detected")
-            return
-
-        top_plate, top_char_confidences, top_area = (
-            license_plates[0],
-            confidences[0],
-            areas[0],
-        )
-        avg_confidence = (
-            (sum(top_char_confidences) / len(top_char_confidences))
-            if top_char_confidences
-            else 0
-        )
-
-        # Check against minimum confidence threshold
-        if avg_confidence < self.lpr_config.recognition_threshold:
+        for reading in readings:
             logger.debug(
-                f"{camera}: Average character confidence {avg_confidence} is less than recognition_threshold ({self.lpr_config.recognition_threshold})"
+                f"{camera}: Detected text: {reading['plate']} (average confidence: {reading['conf']:.2f}, area: {reading['area']} pixels)"
             )
+
+        # Keep the readings that are clear enough to have a vote. A dedicated camera
+        # starts an event with the first reading, so that one has to be clear.
+        minimum = self.lpr_config.recognition_threshold + (
+            0 if dedicated_lpr else self._margins.vote
+        )
+        readings = [reading for reading in readings if reading["conf"] >= minimum]
+
+        if not readings:
+            logger.debug(f"{camera}: No text detected with a confidence of {minimum}")
             return
+
+        top_plate = readings[0]["plate"]
+        avg_confidence = readings[0]["conf"]
 
         # For dedicated LPR cameras, match or assign plate ID using Jaro-Winkler distance
         if (
@@ -1570,20 +1694,11 @@ class LicensePlateProcessingMixin:
 
             id = plate_id
 
-        is_new = id not in self.detected_license_plates
-
-        # Collect variant
-        variant = {
-            "plate": top_plate,
-            "conf": avg_confidence,
-            "char_confidences": top_char_confidences,
-            "area": top_area,
-            "timestamp": current_time,
-        }
-
         # Initialize or append to plates
         self.detected_license_plates.setdefault(id, {"plates": [], "camera": camera})
-        self.detected_license_plates[id]["plates"].append(variant)
+        self.detected_license_plates[id]["plates"].extend(
+            reading | {"timestamp": current_time} for reading in readings
+        )
 
         if avg_confidence > self.detected_license_plates[id].get("photo_conf", 0):
             self.detected_license_plates[id].update(
@@ -1607,6 +1722,14 @@ class LicensePlateProcessingMixin:
                 f"{camera}: Clustering changed top plate '{top_plate}' (conf: {avg_confidence:.3f}) to rep '{rep_plate}' (conf: {rep_conf:.3f})"
             )
 
+        if not dedicated_lpr and not self._confident_enough(
+            plates, rep_plate, rep_conf
+        ):
+            logger.debug(
+                f"{camera}: Not sure enough of '{rep_plate}' yet (conf: {rep_conf:.3f}, looks: {len(plates)})"
+            )
+            return
+
         # filter the clustered representative rather than individual OCR
         # readings, so noisy variants still contribute to clustering even
         # when they don't pass on their own
@@ -1625,33 +1748,17 @@ class LicensePlateProcessingMixin:
 
         if not dedicated_lpr:
             self.detected_license_plates[id]["obj_data"] = obj_data
+            self.detected_license_plates[id]["settled"] = (
+                self._votes(plates, rep_plate) >= ENOUGH_LOOKS * self._votes_per_look
+            )
 
-        if is_new:
-            if camera not in self.camera_current_cars:
-                self.camera_current_cars[camera] = []
+        if id not in self.camera_current_cars.setdefault(camera, []):
             self.camera_current_cars[camera].append(id)
 
-        # Determine subLabel based on known plates, use regex matching
-        # Default to the detected plate, use label name if there's a match
-        sub_label = None
-        try:
-            sub_label = next(
-                (
-                    label
-                    for label, plates_list in self.lpr_config.known_plates.items()  # type: ignore[union-attr]
-                    if any(
-                        re.match(f"^{plate}$", rep_plate)
-                        or Levenshtein.distance(plate, rep_plate)
-                        <= self.lpr_config.match_distance
-                        for plate in plates_list
-                    )
-                ),
-                None,
-            )
-        except re.error:
-            logger.error(
-                f"{camera}: Invalid regex in known plates configuration: {self.lpr_config.known_plates}"
-            )
+        # Use the label of a known plate when there's a match
+        sub_label = match_known_plate(
+            rep_plate, self.lpr_config.known_plates, self.lpr_config.match_distance
+        )
 
         # If it's a known plate, publish to sub_label
         if sub_label is not None:
@@ -1849,9 +1956,21 @@ class CTCDecoder:
             ]
 
         self.char_map = {i: char for i, char in enumerate(self.characters)}
+        self._other_chars: tuple[str, list[int]] = ("", [])
+
+    def _not_in(self, allowed: str) -> list[int]:
+        """Positions of the characters a plate can't have."""
+        if self._other_chars[0] != allowed:
+            others = [
+                i
+                for i, char in enumerate(self.characters)
+                if i != 0 and (char == "" or char not in allowed)
+            ]
+            self._other_chars = (allowed, others)
+        return self._other_chars[1]
 
     def __call__(
-        self, outputs: list[np.ndarray]
+        self, outputs: list[np.ndarray], allowed: str = ""
     ) -> tuple[list[str], list[list[float]]]:
         """
         Decode a batch of model outputs into character sequences and their confidence scores.
@@ -1863,6 +1982,7 @@ class CTCDecoder:
         Args:
             outputs (List[np.ndarray]): A list of model outputs, where each element is
                                         a probability distribution for each time step.
+            allowed (str): The characters to choose from. Empty means all of them.
 
         Returns:
             Tuple[List[str], List[List[float]]]: A tuple of decoded character sequences
@@ -1871,6 +1991,9 @@ class CTCDecoder:
         results = []
         confidences = []
         for output in outputs:
+            if allowed:
+                output = output.copy()
+                output[:, self._not_in(allowed)] = 0.0
             seq_log_probs = np.log(output + 1e-8)
             best_path = np.argmax(seq_log_probs, axis=1)
 

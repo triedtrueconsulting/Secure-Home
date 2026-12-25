@@ -35,6 +35,16 @@ class TestGetOrtSessionOptions(unittest.TestCase):
             ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
         )
 
+    def test_small_plate_models_use_one_thread(self):
+        for model_type in [
+            EnrichmentModelTypeEnum.yolov9_license_plate.value,
+            EnrichmentModelTypeEnum.plate_reader.value,
+        ]:
+            with self.subTest(model_type=model_type):
+                options = get_ort_session_options(model_type)
+                assert options is not None
+                self.assertEqual(options.intra_op_num_threads, 1)
+
     def test_other_models_use_defaults(self):
         for model_type in [
             None,
