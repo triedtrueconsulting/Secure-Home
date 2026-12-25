@@ -470,11 +470,13 @@ class Places:
             strangers = sum(
                 count for one, count in self._open.items() if one not in self._known
             )
-            if (
-                self._open.total() >= MAX_CONNECTIONS
-                or self._open[address] >= MAX_PER_ADDRESS
+            # From this computer itself come only connections that another program
+            # passes on, and that one applies the limits per address.
+            limited = address != "127.0.0.1" and (
+                self._open[address] >= MAX_PER_ADDRESS
                 or (address not in self._known and strangers >= MAX_STRANGERS)
-            ):
+            )
+            if limited or self._open.total() >= MAX_CONNECTIONS:
                 return False
             self._open[address] += 1
             return True

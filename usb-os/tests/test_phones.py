@@ -254,14 +254,17 @@ class PhonesTest(unittest.TestCase):
 
     def test_a_silent_stranger_does_not_keep_phones_out(self):
         for _ in range(phones.MAX_CONNECTIONS):
-            silent = socket.create_connection(("127.0.0.1", self.server.server_port))
+            silent = socket.create_connection(
+                ("127.0.0.1", self.server.server_port),
+                source_address=("127.0.0.2", 0),
+            )
             self.addCleanup(silent.close)
         places = self.server.places
         for _ in range(100):
-            if places._open["127.0.0.1"] == phones.MAX_PER_ADDRESS:
+            if places._open["127.0.0.2"] == phones.MAX_PER_ADDRESS:
                 break
             time.sleep(0.02)
-        self.assertFalse(places.take("127.0.0.1"))
+        self.assertFalse(places.take("127.0.0.2"))
         self.assertTrue(places.take("10.42.0.60"))
 
     def test_strangers_leave_places_for_connected_phones(self):
@@ -273,6 +276,11 @@ class PhonesTest(unittest.TestCase):
         self.assertTrue(places.take("10.42.0.60"))
         places.leave(strangers[0])
         self.assertTrue(places.take(strangers[-1]))
+
+    def test_a_program_on_this_computer_may_pass_on_many(self):
+        places = phones.Places()
+        taken = [places.take("127.0.0.1") for _ in range(phones.MAX_CONNECTIONS + 1)]
+        self.assertEqual(taken, [True] * phones.MAX_CONNECTIONS + [False])
 
     def test_refuses_a_body_without_an_honest_length(self):
         for length in ("-1", "99999999", "4097", "x"):
