@@ -60,6 +60,9 @@ deb http://security.ubuntu.com/ubuntu $SUITE-security main restricted universe
 EOF
   # Must be in place before the packages, because it decides which files they unpack.
   cp -r "$here/rootfs/etc/dpkg" "$root/etc/"
+  # A package's setup fails without this file, which that list leaves out.
+  mkdir -p "$root/usr/share/sounds/sf2"
+  touch "$root/usr/share/sounds/sf2/TimGM6mb.sf2"
   mount_all
   # Stops packages from starting their services inside the build.
   printf '#!/bin/sh\nexit 101\n' >"$root/usr/sbin/policy-rc.d"
