@@ -40,6 +40,7 @@ class UpdateTest(unittest.TestCase):
         write(self.disk / "var/lib/secure-home-copies/list", "copies")
         write(self.disk / "srv/secure-home/clips/a.mp4", "clip")
         self.menu = update.StartMenu(self.disk)
+        self.real_whole_disk = update.whole_disk
 
         @contextlib.contextmanager
         def mounted(device, name, *options):
@@ -146,6 +147,18 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(list((self.disk / "systems").iterdir()), [])
         self.assertEqual(self.menu.trial(), ("", False))
         self.assertEqual((self.disk / "boot/grub/grub.cfg").read_text(), "menu of 1")
+
+    def test_cleans_up_after_a_power_cut(self):
+        write(self.disk / "systems/new/etc/half", "")
+        write(self.disk / "systems/system.squashfs", "half")
+        update.check()
+        self.assertEqual(list((self.disk / "systems").iterdir()), [])
+
+    def test_uses_the_whole_drive_in_a_system_from_an_update(self):
+        whole_disk = self.real_whole_disk
+        self.assertEqual(whole_disk(), Path("/"))
+        self.running = "/systems/2"
+        self.assertEqual(whole_disk(), update.DISK)
 
     def test_refuses_the_same_version(self):
         with self.assertRaisesRegex(UpdateError, "already installed"):

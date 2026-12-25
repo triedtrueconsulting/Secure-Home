@@ -147,7 +147,7 @@ def running_system() -> str:
 
 
 def whole_disk() -> Path:
-    return DISK if os.path.ismount(DISK) else Path("/")
+    return DISK if running_system() else Path("/")
 
 
 def folder(disk: Path, system: str) -> Path:
@@ -323,6 +323,12 @@ def remove_system(disk: Path, system: str) -> None:
             path.unlink()
 
 
+def remove_unfinished(disk: Path) -> None:
+    """What an update leaves behind when the power fails halfway."""
+    (disk / "systems" / "system.squashfs").unlink(missing_ok=True)
+    shutil.rmtree(disk / "systems" / "new", ignore_errors=True)
+
+
 def _make_room(disk: Path, current: str) -> None:
     """Remove every system except the one that works."""
     menu = StartMenu(disk)
@@ -333,6 +339,7 @@ def _make_room(disk: Path, current: str) -> None:
         remove_system(disk, previous)
     systems = disk / "systems"
     systems.mkdir(mode=0o755, exist_ok=True)
+    remove_unfinished(disk)
     for path in systems.iterdir():
         if path.is_dir() and path != folder(disk, current):
             shutil.rmtree(path, ignore_errors=True)
@@ -414,8 +421,7 @@ def install(
         logger.warning("The update stopped: %s", error)
         raise UpdateError("The new version could not be written to the drive") from None
     finally:
-        image.unlink(missing_ok=True)
-        shutil.rmtree(new, ignore_errors=True)
+        remove_unfinished(disk)
     progress(100, "Restarting")
 
 
@@ -474,6 +480,7 @@ def check() -> None:
     """At every start: judge a new system, or note that it failed."""
     disk = whole_disk()
     menu = StartMenu(disk)
+    remove_unfinished(disk)
     trial, _tried = menu.trial()
     if not trial:
         return

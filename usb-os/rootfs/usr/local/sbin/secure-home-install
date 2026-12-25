@@ -182,7 +182,7 @@ offer_update() {
   else
     stop "The update was not installed. Secure-Home works as before.
 
-$(tail -n 3 "$log" | cut -c 1-66)"
+$(tail -n 1 "$log")"
   fi
   sleep infinity
 }
