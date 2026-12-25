@@ -92,7 +92,9 @@ class SharedCamera:
         with self._lock:
             return self._awake().download(clip, folder)
 
-    def live(self, write: Callable[[bytes], object], seconds: float) -> None:
+    def live(
+        self, write: Callable[[bytes], object], seconds: float, small: bool = False
+    ) -> None:
         if not self._lock.acquire(timeout=LIVE_WAIT_SECONDS):
             raise CameraBusyError("The camera is in use, try again in a minute")
         self._viewing = True
@@ -102,7 +104,7 @@ class SharedCamera:
             write(chunk)
 
         try:
-            self._awake().live(pass_on, seconds)
+            self._awake().live(pass_on, seconds, small)
             self._sleep()
         except CameraBusyError:
             self._sleep()

@@ -59,6 +59,7 @@ def set_up_camera(
         config.max_bytes_per_camera,
         camera.check_after_recording,
         partial(board.post, name),
+        config.quality[name],
     )
 
     def battery_seen(level: int) -> None:

@@ -32,6 +32,18 @@ The question was [worked out by the owner of a C460](https://github.com/JurajNyi
 - **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. If animals woke the camera without a break for ten hours, that could use roughly a quarter of a charge in a night (an estimate). The solar panel comes on top of that.
 - **Sound** is not recorded.
 
+### Lower quality to save battery
+
+Add `quality` to a camera in `config.yml`:
+
+- `full` (default): the best picture.
+- `auto`: the camera's smaller live picture while the battery is at 50% or less, and the best one otherwise.
+- `low`: always the smaller picture.
+
+TP-Link [recommends a lower resolution](https://www.tp-link.com/uk/support/faq/3598) for a longer battery life, but gives no numbers, and how much this saves on a C425 has not been measured. Faces and plates can't be expected to be readable in the smaller picture, and people far away are easier to miss. `recording` on the status page shows the picture size and megabytes per minute of the last recording. If a camera doesn't send the smaller picture, the bridge records in full quality instead, says so in the warnings, and tries again a day later.
+
+Clips from a microSD card keep the camera's own quality. Shorter recordings (`record_seconds`) save battery too, without a worse picture.
+
 ### With a microSD card
 
 The bridge finds the card by itself, within about an hour of the next recording or 12 hours at most. Restart it to look right away. It then compares the camera's clips with what it recorded, and copies only what is missing: the first seconds, and any gap from lost Wi-Fi. Nothing is saved twice.
@@ -53,7 +65,7 @@ Each time the bridge has a camera awake for a check, it also reads the camera's 
 - **Settings:** add `settings` to a camera in `config.yml` to choose motion, person and vehicle detection, motion sensitivity, night vision, privacy mode and clip length. See `config.example.yml`. Restart the bridge after a change. It writes only what differs, at the next check.
 - **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state and clock error. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.
 
-Picture resolution can't be changed here, because the camera library has no command for it.
+The bridge can't change the camera's own picture resolution, which its microSD card uses too. That is in the Tapo app, under **Video & Display > Video Quality**.
 
 ## Live view
 

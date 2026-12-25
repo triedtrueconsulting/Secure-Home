@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from tapo_bridge import live, traffic
 from tapo_bridge import player as player_module
-from tapo_bridge.camera import CameraBusyError
+from tapo_bridge.camera import CameraBusyError, DownloadError
 from tapo_bridge.clips import Clip, ClipStore
 from tapo_bridge.collector import NO_CARD_POLL_MINUTES, Collector
 from tapo_bridge.discovery import Status
@@ -25,6 +25,7 @@ from tapo_bridge.server import BridgeServer
 from tapo_bridge.settings import Caretaker
 from tapo_bridge.shared import SharedCamera
 from tapo_bridge.stream import LiveStream
+from tapo_bridge.video import describe
 from tapo_bridge.watcher import Watcher
 
 ASLEEP, AWAKE = Status(True, 80), Status(False, 80)
@@ -64,9 +65,14 @@ class FakeCamera:
         self._parts = [video[i : i + 1880] for i in range(0, len(video), 1880)]
         self._pause = seconds / len(self._parts)
         self.error = None
+        self.asked_small = []
+        self.refuses_small = None
 
-    def live(self, write, seconds) -> None:
+    def live(self, write, seconds, small=False) -> None:
         self.calls += 1
+        self.asked_small.append(small)
+        if small and self.refuses_small:
+            raise self.refuses_small
         if self.error:
             raise self.error
         for part in self._parts:
@@ -126,6 +132,67 @@ class RecordingTest(unittest.TestCase):
         )
         self.assertEqual(picture.stderr, b"")
 
+    def record_with(self, quality, battery):
+        self.camera.battery = battery
+        self.view._quality = quality
+        done = len(self.store.pending_clips())
+        self.assertIsNone(self.view.record())
+        self.wait_until(lambda: len(self.store.pending_clips()) > done)
+        self.wait_until(lambda: self.view._stream is None)
+        asked, self.camera.asked_small = self.camera.asked_small, []
+        return asked
+
+    def test_quality_follows_the_choice_and_the_battery(self):
+        for quality, battery, small in (
+            ("full", 25, False),
+            ("auto", 51, False),
+            ("auto", None, False),
+            ("auto", 50, True),
+            ("low", 90, True),
+        ):
+            with self.subTest(quality=quality, battery=battery):
+                self.camera.battery = battery
+                self.view._quality = quality
+                self.assertEqual(self.view._wants_small(), small)
+        self.assertEqual(self.record_with("low", 90), [True])
+        last = self.view.last_recording
+        self.assertEqual(
+            (last["width"], last["height"], last["small"]), (320, 180, True)
+        )
+        self.assertGreater(last["mb_per_minute"], 0)
+
+    def test_an_unreadable_video_has_no_description(self):
+        broken = self.store.incoming / "broken.mp4"
+        broken.write_bytes(b"not a video")
+        self.assertIsNone(describe(broken))
+        with patch("tapo_bridge.video.subprocess.run", side_effect=FileNotFoundError):
+            self.assertIsNone(describe(broken))
+
+    def test_a_refused_smaller_picture_is_recorded_in_full(self):
+        self.camera.refuses_small = DownloadError("The camera sent no live video")
+        self.assertEqual(self.record_with("low", 90), [True, False])
+        self.assertFalse(self.view.last_recording["small"])
+        self.assertIn("full quality", self.view.warnings()[0])
+        self.assertEqual(self.failed, [])
+        # The next one doesn't lose time by asking again, until a day later.
+        self.assertFalse(self.view._wants_small())
+        self.view._refused_at -= live.REFUSED_SECONDS
+        self.assertTrue(self.view._wants_small())
+        self.assertEqual(self.view.warnings(), [])
+
+    def test_a_bad_connection_is_not_taken_for_a_refusal(self):
+        self.camera.refuses_small = ConnectionError("broke off")
+        self.assertEqual(self.record_with("low", 90), [True, False])
+        self.assertEqual(self.view.warnings(), [])
+        self.assertTrue(self.view._wants_small())
+
+    def test_a_viewer_also_gets_full_quality_after_a_refusal(self):
+        self.camera.refuses_small = DownloadError("refused")
+        self.view._quality = "low"
+        seen = []
+        self.view.watch(seen.append)
+        self.assertGreater(len(b"".join(seen)), len(self.video) * 0.9)
+
     def test_the_dashboard_can_join_without_waking_the_camera(self):
         with self.assertRaises(LiveRefusedError):
             self.view.watch_recording(lambda chunk: None)
@@ -146,14 +213,14 @@ class RecordingTest(unittest.TestCase):
         """The first connections end like this, and later ones work."""
         left, send = list(errors), self.camera.live
 
-        def answer(write, seconds):
+        def answer(write, seconds, small=False):
             if left:
                 error, parts = left.pop(0)
                 self.camera.calls += 1
                 for part in self.camera._parts[:parts]:
                     write(part)
                 raise error
-            send(write, seconds)
+            send(write, seconds, small)
 
         self.camera.live = answer
 

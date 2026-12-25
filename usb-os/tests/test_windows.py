@@ -243,6 +243,25 @@ class SettingsTest(WindowsCase):
         self.assertEqual(camera["detect"]["width"], 1920)
         self.assertEqual(camera["record"]["continuous"]["days"], 0)
 
+    def test_a_smaller_video_and_back(self):
+        self.patch(cameras, "core_count", lambda: 8)
+        files.save_settings(files.load_settings() | {"mode": "full"})
+        cameras.add_camera("driveway", "192.168.1.50", "secret", "full")
+        cameras.add_camera("gate", "192.168.1.51", "", "full")
+        chosen = self.saved()
+        chosen["cameras"]["gate"]["detect"] |= {"width": 960, "height": 540}
+        files.FRIGATE_CONFIG.write_text(yaml.safe_dump(chosen))
+        for enabled, video, detect in ((True, 1280, 1280), (False, 2560, 1920)):
+            control.CHANGE["/api/cameras/light-video"]({"enabled": enabled})
+            self.assertIs(control.quality()["light_video"], enabled)
+            bridge = yaml.safe_load(files.TAPO_CONFIG.read_text())
+            self.assertEqual(bridge["width"], video)
+            self.assertEqual(bridge["max_gb"], windows.CLIPS_GB)
+            found = self.saved()["cameras"]
+            self.assertEqual(found["driveway"]["detect"]["width"], detect)
+            # Chosen by the owner
+            self.assertEqual(found["gate"]["detect"]["width"], 960)
+
     def test_requests_exist_only_inside_the_app(self):
         self.assertTrue(control.READ["/api/ai"]()["plates"])
         with self.assertRaises(control.RequestError):

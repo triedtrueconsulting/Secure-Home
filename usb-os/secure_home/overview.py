@@ -71,6 +71,7 @@ def camera_health() -> dict[str, dict[str, Any]]:
             "battery": camera.get("battery"),
             "failures": camera.get("failed_checks_in_a_row", 0),
             "warnings": camera.get("warnings") or [],
+            "recording": camera.get("recording"),
         }
         for name, camera in bridge.items()
     }

@@ -333,19 +333,76 @@ async function showSystem() {
   showCopies(await get("/api/copies"));
   if (!status.windows) showUpdate(await get("/api/update"));
   const cameras = Object.entries(await get("/api/cameras"));
-  fillTable("#tapo", cameras.map(([name, host]) => [
-    name, host,
-    button("Remove", async () => {
-      await post("/api/cameras/remove", { name });
-      await refresh();
-    }),
-  ]), "No Tapo cameras yet.");
+  showTapo(cameras, await get("/api/cameras/quality"));
   $("#own-address").textContent = status.address ?? "secure-home.local";
   $("#streams").replaceChildren(...cameras.map(([name]) => {
     const item = document.createElement("li");
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
     return item;
   }));
+}
+
+const QUALITIES = {
+  full: "Best quality",
+  auto: "Lower on low battery",
+  low: "Always lower",
+};
+
+function showTapo(cameras, { cameras: quality, light_video: light }) {
+  $("#quality-hint").hidden = !cameras.length;
+  $("#light-video").hidden = light === null;
+  const box = $("#light-video input");
+  if (!box.disabled) box.checked = Boolean(light);
+  // Drawing the table again would close a list that is open.
+  if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
+  if (!changed("tapo", cameras, quality)) return;
+  fillTable("#tapo", cameras.map(([name, host]) => [
+    cameraName(name, host), qualityChoice(name, quality[name] ?? { quality: "full" }),
+    button("Remove", async () => {
+      await post("/api/cameras/remove", { name });
+      await refresh();
+    }),
+  ]), "No Tapo cameras yet.");
+}
+
+function cameraName(name, host) {
+  const cell = document.createElement("div");
+  const address = document.createElement("p");
+  address.className = "hint";
+  address.textContent = host;
+  cell.append(name, address);
+  return cell;
+}
+
+/** The list to choose a camera's quality from, and what its last recording was like. */
+function qualityChoice(name, { quality, recording }) {
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Recording quality of ${readable(name)}`);
+  select.append(...Object.entries(QUALITIES).map(([value, label]) => new Option(label, value)));
+  select.value = quality;
+  select.addEventListener("change", async () => {
+    const error = $("#quality-error");
+    error.textContent = "";
+    select.disabled = true;
+    try {
+      await post("/api/cameras/quality", { name, quality: select.value });
+    } catch (problem) {
+      select.value = quality;
+      error.textContent = problem.message;
+    }
+    select.disabled = false;
+    select.blur();
+    await refresh();
+  });
+  const cell = document.createElement("div");
+  cell.append(select);
+  if (recording) {
+    const last = document.createElement("p");
+    last.className = "hint";
+    last.textContent = `Last recording: ${recording.width} x ${recording.height}, ${recording.mb_per_minute} MB a minute`;
+    cell.append(last);
+  }
+  return cell;
 }
 
 /** The switches that only the Windows app has. */
@@ -664,6 +721,18 @@ $("#motion-live input").addEventListener("change", async (event) => {
   } catch (problem) {
     error.textContent = problem.message;
   }
+});
+$("#light-video input").addEventListener("change", async ({ target: box }) => {
+  const error = $("#light-video .error");
+  error.textContent = "";
+  box.disabled = true;
+  try {
+    await post("/api/cameras/light-video", { enabled: box.checked });
+  } catch (problem) {
+    box.checked = !box.checked;
+    error.textContent = problem.message;
+  }
+  box.disabled = false;
 });
 for (const box of document.querySelectorAll("#ai input")) {
   box.addEventListener("change", async () => {
