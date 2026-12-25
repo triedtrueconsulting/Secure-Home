@@ -201,7 +201,12 @@ export function drawByCamera(root, status, { cameras, activity, overview }) {
 
 const STATUSES = { known: null, unfamiliar: "Unfamiliar", no_plate: "Unknown" };
 
-export function drawVehicles(root, vehicles) {
+export function drawVehicles(root, vehicles, openPlate) {
+  const plateButton = (text) => {
+    const open = make("button", { type: "button", className: "plate", textContent: text, title: "Everything about this plate" });
+    open.addEventListener("click", () => openPlate(text));
+    return open;
+  };
   const row = (vehicle) => {
     const looks = [vehicle.color, vehicle.make, vehicle.model].filter(Boolean).map(readable).join(" ");
     const kind = [
@@ -213,14 +218,14 @@ export function drawVehicles(root, vehicles) {
     who.className = vehicle.status === "unfamiliar" ? "who unfamiliar" : "who";
     return make("tr", {},
       make("td", {}, image(vehicle.picture, "", "No photo")),
-      make("td", {}, vehicle.plate ? plate(vehicle.plate) : "Not readable"),
+      make("td", {}, vehicle.plate ? plateButton(vehicle.plate) : "Not readable"),
       make("td", {}, capital(looks || readable(vehicle.type ?? vehicle.label)), make("small", { textContent: capital(looks ? kind : kind.replace(readable(vehicle.type ?? ""), "").replace(/^, /, "")) })),
       make("td", {}, new Date(vehicle.start_time * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }),
         make("small", { textContent: capital(readable(vehicle.camera)) })),
       who);
   };
   const head = ["Photo", "Plate", "Vehicle", "Seen", "Who"].map((text) => make("th", { scope: "col", textContent: text }));
-  root.replaceChildren(make("h1", { textContent: "Vehicles" }), vehicles.length
+  root.replaceChildren(make("h2", { textContent: "Latest vehicles" }), vehicles.length
     ? make("table", { className: "vehicles" }, make("thead", {}, make("tr", {}, ...head)), make("tbody", {}, ...vehicles.map(row)))
     : make("p", { className: "hint", textContent: "No vehicles logged yet." }));
 }
