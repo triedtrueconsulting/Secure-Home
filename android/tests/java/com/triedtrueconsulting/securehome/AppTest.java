@@ -233,14 +233,22 @@ public final class AppTest {
         pair();
         listen();
         NotificationManager manager = app.getSystemService(NotificationManager.class);
-        assertEquals(
-                app.getString(R.string.status_connected),
-                title(shadowOf(manager).getNotification(Notices.STATUS_ID)));
+        // The service changes its state just before the notification.
+        until(
+                "connected notification",
+                () ->
+                        app.getString(R.string.status_connected)
+                                .equals(
+                                        title(
+                                                shadowOf(manager)
+                                                        .getNotification(Notices.STATUS_ID))));
         laptop.destroy();
         until("lost", () -> AlertService.state == AlertService.State.LOST);
-        assertTrue(
-                title(shadowOf(manager).getNotification(Notices.STATUS_ID))
-                        .startsWith("Lost the laptop"));
+        until(
+                "lost notification",
+                () ->
+                        title(shadowOf(manager).getNotification(Notices.STATUS_ID))
+                                .startsWith("Lost the laptop"));
         // A short gap makes no noise. After three minutes the person hears about it.
         service.startCommand(0, 2);
         assertNull(shadowOf(manager).getNotification(2));
