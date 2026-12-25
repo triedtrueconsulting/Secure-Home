@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep a new version only if it works
+ConditionPathExists=|/boot/grub/grubenv
+ConditionPathExists=|/disk/boot/grub/grubenv
+After=secure-home-control.service
+
+[Service]
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.update check
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

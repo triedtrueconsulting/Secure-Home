@@ -23,6 +23,17 @@ This erases the computer's own drive, Windows included. Copy anything you want t
 
 There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `SecureHome-Cameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
 
+## Update it
+
+An update keeps the clips, cameras, connected phones, passwords, logs and settings. It needs no internet, because it comes on a USB stick.
+
+- **From the dashboard:** put the new `secure-home.iso` on a stick, with Rufus or by copying the file. Plug it into the running computer. On the System page, press **Look for an update on a USB stick**, then **Install**. The cameras keep recording until the restart.
+- **From the stick:** start the computer from it, as for a new installation, and choose **Update it, and keep the clips and settings**. Use this for versions older than 25 December 2026, which don't have the button yet.
+
+Only versions signed with Secure-Home's own key are accepted, and each file is checked while it is copied. The dashboard refuses older versions.
+
+The new version is written next to the old one, which stays as it is. If the new one doesn't open the dashboard and start everything that ran before, or the power fails halfway, the computer goes back to the old one by itself. The start menu also offers the version before the last update, with the settings from before the update. An update needs about 2.5 GB of free space, and in Full mode it downloads Docker and Frigate again.
+
 ## Run it from a stick instead
 
 This leaves the computer's own drive alone. It uses the other file, `secure-home.img.xz`, and a stick of 32 GB or more. Write it with Rufus or [balenaEtcher](https://etcher.balena.io). You do not need to unpack it.
@@ -188,7 +199,9 @@ sudo ./build.sh
 
 The results are `build/secure-home.iso`, the installer, and `build/secure-home.img.xz`, which runs from the stick. Set `ISO_ONLY=1` for the installer only. The build only writes to its own folder.
 
-Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
+Set `SIGNING_KEY` to the private key file to make an `.iso` that can also update installed computers. The key belongs to `secure_home/update-key.pem` and must never be in this repository. Without it, the `.iso` can still install Secure-Home. See `secure_home/signed.py` for how a version is checked, and `secure_home/update.py` for how it is put on the drive.
+
+Tests: `pip install pyyaml ruamel.yaml cryptography`, then `python3 -m unittest discover -s tests` in this folder.
 
 ## What has been tested
 

@@ -29,6 +29,7 @@ from . import (
     mains,
     overview,
     phones,
+    update,
     watch,
 )
 from .live import LiveError, LiveProxy
@@ -69,6 +70,7 @@ CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
 mains_watch = mains.PowerWatch()
+updater = update.Updater()
 
 
 class RequestError(ValueError):
@@ -386,6 +388,7 @@ READ = {
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
     "/api/cases": cases.view,
+    "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
 INCIDENTS = "/api/incidents"
@@ -408,6 +411,8 @@ CHANGE = {
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
     "/api/power": power,
+    "/api/update/look": updater.look,
+    "/api/update/install": updater.install,
 }
 
 
