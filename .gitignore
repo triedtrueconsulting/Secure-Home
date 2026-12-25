@@ -28,3 +28,9 @@ core
 docs/src/components/DockerComposeGenerator/config/devices.ts
 docs/src/components/DockerComposeGenerator/config/hardware.ts
 docs/src/components/DockerComposeGenerator/config/ports.ts
+
+windows/engine/build
+windows/app/node_modules
+windows/app/engine
+windows/app/dist
+windows/app/assets/generated

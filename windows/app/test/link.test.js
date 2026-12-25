@@ -1,0 +1,129 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
+const test = require("node:test");
+
+const { Alerts } = require("../src/alerts");
+const { Link } = require("../src/link");
+
+const settle = () => new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
+
+function start(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_800_000_000_000 });
+  const children = [];
+  const wsl = {
+    stopped: 0,
+    link() {
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), said: "" });
+      child.stdin.on("data", (chunk) => { child.said += chunk; });
+      child.kill = () => child.emit("close", null);
+      children.push(child);
+      return child;
+    },
+    async stop() { this.stopped += 1; },
+  };
+  const door = { place: null, up: true, alive: async () => door.up };
+  const pc = { address: "192.168.1.20" };
+  const link = new Link(wsl, door, () => ({ ...pc }), () => {});
+  const events = [];
+  for (const name of ["ready", "lost", "problem"]) link.on(name, () => events.push(name));
+  link.start();
+  return { children, wsl, door, pc, link, events };
+}
+const READY = '{"event":"ready","address":"172.20.0.2","port":18790,"key":"k"}\n';
+
+test("tells the engine about the PC and remembers the way in", async (t) => {
+  const { children, door, pc, link, events } = start(t);
+  children[0].stdout.write(`noise\n${READY}`);
+  await settle();
+  assert.deepEqual(door.place, { address: "172.20.0.2", port: 18790, key: "k" });
+  assert.deepEqual(events, ["ready"]);
+  link.update(); // nothing changed
+  pc.address = "192.168.1.21";
+  link.update();
+  await settle();
+  const told = children[0].said.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(told.map(({ address }) => address), ["192.168.1.20", "192.168.1.21"]);
+});
+
+test("connects again, waiting longer each time", async (t) => {
+  const { children, door, events } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  children[0].emit("close", 1);
+  assert.equal(door.place, null);
+  t.mock.timers.tick(3999);
+  assert.equal(children.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(children.length, 2);
+  children[1].emit("error", new Error("no wsl.exe"));
+  children[1].emit("close", -1); // counts once
+  t.mock.timers.tick(8000);
+  assert.equal(children.length, 3);
+  assert.deepEqual(events, ["ready", "lost", "lost"]);
+});
+
+test("restarts an engine that stopped answering", async (t) => {
+  const { children, wsl, door } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  door.up = false;
+  for (let look = 0; look < 5; look += 1) { t.mock.timers.tick(15_000); await settle(); }
+  assert.equal(wsl.stopped, 0);
+  t.mock.timers.tick(15_000);
+  await settle();
+  assert.equal(wsl.stopped, 1);
+  t.mock.timers.tick(30_000);
+  assert.equal(children.length, 2);
+});
+
+test("restarts an engine that never got ready", async (t) => {
+  const { wsl } = start(t);
+  t.mock.timers.tick(180_000);
+  await settle();
+  assert.equal(wsl.stopped, 1);
+});
+
+test("stays stopped after quitting", async (t) => {
+  const { children, link, wsl } = start(t);
+  await link.stop();
+  t.mock.timers.tick(600_000);
+  assert.equal(children.length, 1);
+  assert.equal(wsl.stopped, 1);
+});
+
+function alerts() {
+  const raised = [];
+  const watch = new Alerts(null, (alert) => raised.push(alert));
+  const look = (seconds, status) => watch.look({ wake: 0, silent: false, newest_alert: null, ...status }, seconds * 1000);
+  return { raised, look };
+}
+const PERSON = { id: 5, title: "Unknown person at Driveway", text: "Look first", urgent: true };
+
+test("old alerts stay quiet and new ones are raised once", () => {
+  const { raised, look } = alerts();
+  look(100, { newest_alert: { ...PERSON, id: 4 } });
+  look(102, { newest_alert: PERSON });
+  look(104, { newest_alert: PERSON });
+  assert.deepEqual(raised, [{ title: PERSON.title, text: PERSON.text, urgent: true, repeated: false }]);
+});
+
+test("the screen and the message for one alert sound once", () => {
+  const { raised, look } = alerts();
+  look(100, {});
+  look(102, { wake: 50 });
+  look(104, { wake: 50, newest_alert: PERSON });
+  look(106, { wake: 60, newest_alert: PERSON });
+  assert.deepEqual(raised.map(({ repeated }) => repeated), [false, true]);
+  look(200, { wake: 70, newest_alert: PERSON });
+  assert.equal(raised.length, 3);
+});
+
+test("silent mode raises nothing, then or later", () => {
+  const { raised, look } = alerts();
+  look(100, {});
+  look(102, { silent: true, wake: 50, newest_alert: PERSON });
+  look(104, { wake: 50, newest_alert: PERSON });
+  assert.deepEqual(raised, []);
+});

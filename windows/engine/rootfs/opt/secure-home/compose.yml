@@ -1,0 +1,55 @@
+name: secure-home
+services:
+  frigate:
+    container_name: frigate
+    # Keep the version the same as VERSION in the Makefile. This repository's own code
+    # is laid over the official image, as on TrueNAS. Changes to docker/ are not included.
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+    shm_size: 512mb
+    stop_grace_period: 30s
+    environment:
+      FRIGATE_MAX_RECORDINGS_GB: ${MAX_GB}
+      FRIGATE_KEEP_FREE_GB: ${KEEP_FREE_GB}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /opt/secure-home/frigate-app/frigate:/opt/frigate/frigate:ro
+      - /opt/secure-home/frigate-app/migrations:/opt/frigate/migrations:ro
+      - /opt/secure-home/frigate-app/web:/opt/frigate/web:ro
+      - /opt/secure-home/models:/secure-home-models:ro
+      - /srv/secure-home/frigate:/config
+      # A folder on a Windows drive. Without the drive this must fail, and not fill
+      # this system's own disk.
+      - type: bind
+        source: ${RECORDINGS}
+        target: /media/frigate
+        bind:
+          create_host_path: false
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      # This page has no password, so nothing outside this system may open it.
+      - 127.0.0.1:5000:5000
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks: [cameras]
+
+  # Describes vehicles, if that is turned on
+  ollama:
+    container_name: ollama
+    image: ollama/ollama:latest
+    profiles: [vision]
+    restart: unless-stopped
+    # Watching the cameras comes first.
+    cpu_shares: 128
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - /srv/secure-home/ollama:/root/.ollama
+    networks: [cameras]
+
+networks:
+  cameras:
+    driver_opts:
+      com.docker.network.bridge.name: secure-home

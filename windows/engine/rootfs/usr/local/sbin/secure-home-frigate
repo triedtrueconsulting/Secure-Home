@@ -1,0 +1,38 @@
+#!/bin/bash
+# Start Frigate in Docker, downloading it the first time.
+set -euo pipefail
+export PYTHONPATH=/usr/lib/secure-home
+progress=/run/secure-home/download.json
+trap 'rm -f "$progress"' EXIT
+cd /opt/secure-home
+
+recordings=$(python3 -c '
+from secure_home import windows
+folder = windows.host()["storage"]
+if not windows.valid_storage(folder):
+    raise SystemExit(f"The drive for the recordings is not there: {folder}")
+print(folder)')
+mkdir -p "$recordings"
+python3 -c 'from secure_home.cameras import ensure_frigate_config as f; f()'
+
+image=$(sed -n 's/^    image: \(ghcr.*\)/\1/p' compose.yml)
+if [ -z "$(docker image ls -q "$image")" ]; then
+  docker pull "$image" | python3 -m secure_home.windows_download "$progress"
+fi
+rm -f "$progress"
+
+compose=(docker compose --progress quiet --env-file /etc/secure-home/frigate.env)
+if python3 -c 'import sys; from secure_home import windows; sys.exit(not windows.ai()["vehicles"])'; then
+  model=$(python3 -c 'from secure_home.windows import VISION_MODEL; print(VISION_MODEL)')
+  # Recording must not wait for this download.
+  ("${compose[@]}" --profile vision up -d ollama && docker exec ollama ollama pull "$model" >/dev/null) ||
+    echo "The model that describes vehicles could not be downloaded" &
+else
+  docker rm -f ollama >/dev/null 2>&1 || true
+fi
+# Its settings may name a changed version of Frigate, whose old copy only takes space.
+docker image prune -f >/dev/null
+"${compose[@]}" up --no-log-prefix frigate &
+frigate=$!
+trap 'kill -TERM $frigate; wait $frigate' TERM INT
+wait $frigate

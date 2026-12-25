@@ -1,7 +1,7 @@
 // The Cases page: vehicles that came back, the owner's case files, and when and where it happens.
 // The owner decides what belongs to a case. Only license plates are matched automatically.
 import { between, hourName, panel, plural, say } from "./charts.js";
-import { button, day, doing } from "./incidents.js";
+import { button, copiedTo, day, doing } from "./incidents.js";
 import { capital, clockTime, make, plate, readable } from "./watch.js";
 
 const KINDS = { vehicle: "Vehicle", person: "Unknown person", other: "Other" };
@@ -224,13 +224,13 @@ export function mount(root, { openIncident }) {
     const done = make("p", { role: "status" });
     const drive = make("select", {}, ...page.drives.map((stick) => make("option", { value: stick.id, textContent: stick.name })));
     const names = make("input", { type: "checkbox" });
-    const copy = make("form", {}, make("label", {}, "USB stick", drive),
+    const copy = make("form", {}, make("label", {}, "Copy to", drive),
       make("label", { className: "check" }, names, "Include names of workers and known vehicles"),
       make("button", { textContent: "Copy the case" }), problem, done);
     copy.addEventListener("submit", doing(problem, async () => {
       done.textContent = "";
       await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
-      done.textContent = "Copied. You can take the USB stick out.";
+      done.textContent = copiedTo(drive);
     }, "Copying"));
     return copy;
   }

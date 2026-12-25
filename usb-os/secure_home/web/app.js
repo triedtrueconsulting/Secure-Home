@@ -210,13 +210,13 @@ function showRecordings() {
   $("#frigate").hidden = lite || !ready;
   $("#frigate-wait").hidden = lite || ready;
   const waiting = {
-    downloading: "Downloading Frigate. This happens once and can take a long time on a slow connection.",
+    downloading: `Downloading Frigate. This happens once and can take a long time on a slow connection.${status.download_percent ? ` ${status.download_percent}% done.` : ""}`,
     starting: "Frigate is starting. This can take a few minutes on a small computer.",
     "not reachable": `Cannot reach Frigate at ${status.server}. Check that the other computer is on and on this network.`,
   };
   $("#frigate-wait p").textContent = waiting[status.frigate] ?? "";
   // Load the page only while someone can see it.
-  const wanted = !lite && ready && tab === "recordings" && $("#asleep").hidden;
+  const wanted = !lite && ready && tab === "recordings" && $("#asleep").hidden && !document.hidden;
   const frame = $("#frigate");
   if (wanted && !frame.src) frame.src = FRIGATE;
   if (!wanted && frame.src) frame.removeAttribute("src");
@@ -320,8 +320,9 @@ async function showSystem() {
     Mode: MODES[status.mode],
     Frigate: status.mode === "lite" ? null : status.frigate,
     "Network address": status.address ?? "Not connected",
-    Storage: `${status.disk_free_gb} GB free, ${status.disk_used_percent}% used`,
+    Storage: status.disk_missing ? "The drive for the recordings is missing" : `${status.disk_free_gb} GB free, ${status.disk_used_percent}% used`,
   });
+  if (status.windows) await showAi();
   $("#phone-address").textContent = `https://${status.address ?? "secure-home.local"}:8971`;
   $("#motion-live").hidden = status.motion_live_enabled === undefined;
   $("#motion-live input").checked = Boolean(status.motion_live_enabled);
@@ -330,7 +331,7 @@ async function showSystem() {
   if (network.kind !== "none") showNetwork(network);
   showPhones(await get("/api/phones"), network);
   showCopies(await get("/api/copies"));
-  showUpdate(await get("/api/update"));
+  if (!status.windows) showUpdate(await get("/api/update"));
   const cameras = Object.entries(await get("/api/cameras"));
   fillTable("#tapo", cameras.map(([name, host]) => [
     name, host,
@@ -345,6 +346,45 @@ async function showSystem() {
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
     return item;
   }));
+}
+
+/** The switches that only the Windows app has. */
+async function showAi() {
+  let parts;
+  try {
+    parts = await get("/api/ai");
+  } catch {
+    return; // Frigate has no settings yet
+  }
+  for (const box of document.querySelectorAll("#ai input")) {
+    if (!box.disabled) box.checked = parts[box.name];
+  }
+}
+
+async function findCameras() {
+  const search = $("#find-cameras");
+  search.disabled = true;
+  search.textContent = "Searching";
+  $("#find-error").textContent = "";
+  try {
+    const response = await fetch("/api/find-cameras");
+    const found = await response.json();
+    if (!response.ok) throw new Error(found.error);
+    const used = Object.values(await get("/api/cameras"));
+    fillTable("#found-cameras", found.map(({ address, model }) => [
+      model ?? "Tapo camera",
+      address,
+      used.includes(address) ? "Already added" : button("Use this address", () => {
+        const { host, name } = $("#add-camera").elements;
+        host.value = address;
+        name.focus();
+      }),
+    ]), "No Tapo camera answered. Check that it is on the same network as this PC, or type its address below.");
+  } catch (problem) {
+    $("#find-error").textContent = problem.message;
+  }
+  search.disabled = false;
+  search.textContent = "Find cameras";
 }
 
 function showUpdate({ step, installed, last, problem, version, percent, doing }) {
@@ -451,6 +491,9 @@ async function refresh() {
   status = await get("/api/status");
   for (const element of document.querySelectorAll("[data-mode]")) {
     element.hidden = !element.dataset.mode.split(" ").includes(status.mode);
+  }
+  for (const element of document.querySelectorAll("[data-on]")) {
+    element.hidden = (element.dataset.on === "windows") !== Boolean(status.windows);
   }
   sleepOrWake();
   showHeader();
@@ -622,6 +665,22 @@ $("#motion-live input").addEventListener("change", async (event) => {
     error.textContent = problem.message;
   }
 });
+for (const box of document.querySelectorAll("#ai input")) {
+  box.addEventListener("change", async () => {
+    const error = $("#ai .error");
+    error.textContent = "";
+    box.disabled = true;
+    try {
+      await post("/api/ai", { part: box.name, enabled: box.checked });
+    } catch (problem) {
+      box.checked = !box.checked;
+      error.textContent = problem.message;
+    }
+    box.disabled = false;
+  });
+}
+$("#find-cameras").addEventListener("click", findCameras);
+$("#app-settings").addEventListener("click", () => window.secureHome?.openSettings());
 $("#alert").addEventListener("click", () => open("watch"));
 $("#go-silent").addEventListener("click", () => setSilent(true).catch(console.error));
 $("#end-silent").addEventListener("click", () => setSilent(false).catch(console.error));
@@ -642,6 +701,15 @@ for (const kind of ["keydown", "mousemove", "mousedown", "touchstart"]) {
     $("#asleep").hidden = true;
   });
 }
+
+window.secureHome?.onOpen((page) => open(page).catch(console.error));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    pauseVideos();
+    closeLive();
+  }
+  if (status) refresh().catch(console.error);
+});
 
 open("watch");
 keepRefreshing();

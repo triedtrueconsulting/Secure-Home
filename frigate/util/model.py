@@ -292,6 +292,8 @@ def post_process_yolox(
     indices = cv2.dnn.NMSBoxes(
         xyxy_to_xywh_for_nms(boxes_xyxy), scores, score_threshold=0.4, nms_threshold=0.4
     )
+    # Without any box this is an empty tuple, which would select every row below.
+    indices = np.array(indices, dtype=int).flatten()
 
     detections = np.zeros((20, 6), np.float32)
     for i, (bbox, confidence, class_id) in enumerate(

@@ -145,9 +145,9 @@ def code_problem(
     code: dict[str, Any], known: list[dict[str, Any]], now: float
 ) -> str | None:
     if not code or now > code["expires"] or now < code["created"] - 60:
-        return "Make a new code on the laptop's System page"
+        return f"Make a new code on the {files.computer()}'s System page"
     if any(phone["code_made"] == code["created"] for phone in known):
-        return "That code was already used. Make a new one on the laptop"
+        return f"That code was already used. Make a new one on the {files.computer()}"
     return None
 
 
@@ -171,7 +171,9 @@ class Pairing:
                 raise PairingError(problem)
             tried = self._attempts.get(code["created"], 0)
             if tried >= MAX_ATTEMPTS:
-                raise PairingError("Too many wrong codes. Make a new one on the laptop")
+                raise PairingError(
+                    f"Too many wrong codes. Make a new one on the {files.computer()}"
+                )
             self._attempts = {code["created"]: tried + 1}
             key = _key(code["code"], nonce)
             wanted = proof(key, "phone", nonce, self._fingerprint)
@@ -375,7 +377,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200, home(self.server.board))
             except (OSError, ValueError, http.client.HTTPException) as error:
                 logger.warning("The control center did not answer: %s", error)
-                self._send_json(503, {"error": "The laptop is still starting"})
+                self._send_json(
+                    503, {"error": f"The {files.computer()} is still starting"}
+                )
         elif match := re.fullmatch(r"/v1/alerts\?after=(\d{1,15})", self.path):
             self._send_alerts(int(match[1]), phone)
         else:
@@ -435,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, http.client.HTTPException) as error:
             logger.warning("Nothing to pass on from %s: %s", path, error)
             source.close()
-            self._send_json(503, {"error": "The laptop is still starting"})
+            self._send_json(503, {"error": f"The {files.computer()} is still starting"})
             return
         try:
             self.send_response(answer.status)
