@@ -443,9 +443,8 @@ def _runs(service: str) -> bool:
 
 
 def _screen_works() -> bool:
-    # Written every few seconds while the dashboard is open.
     with contextlib.suppress(OSError):
-        return time.time() - files.IDLE.stat().st_mtime < 60
+        return time.time() - files.DASHBOARD.stat().st_mtime < 60
     return False
 
 
@@ -457,7 +456,7 @@ def what_works() -> list[str]:
 def _answers() -> bool:
     connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=20)
     try:
-        connection.request("GET", "/api/status")
+        connection.request("GET", "/api/overview")
         return connection.getresponse().status == 200
     except (OSError, http.client.HTTPException):
         return False

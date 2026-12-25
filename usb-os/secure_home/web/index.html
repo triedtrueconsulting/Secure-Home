@@ -187,6 +187,7 @@
 
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
 <div id="starting"><img src="logo.svg" alt=""><h1>Secure Home</h1><p>Starting</p></div>
-<script src="app.js" type="module"></script>
+<!-- The control center can be restarting while this loads. -->
+<script src="app.js" type="module" onerror="setTimeout(() => location.reload(), 3000)"></script>
 </body>
 </html>

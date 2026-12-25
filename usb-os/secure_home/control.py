@@ -218,6 +218,7 @@ def dismiss_alert(_body: dict[str, Any]) -> None:
 
 
 def status() -> dict[str, Any]:
+    files.DASHBOARD.touch()
     settings = files.load_settings()
     disk = shutil.disk_usage(files.DATA)
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})

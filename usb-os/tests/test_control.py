@@ -38,6 +38,7 @@ class ControlTest(unittest.TestCase):
             "WAKE": base / "wake",
             "IDLE": base / "idle",
             "POWER": base / "power.json",
+            "DASHBOARD": base / "dashboard",
             "PROTECTION_NOW": base / "protection.json",
             "PROTECTION_SEEN": base / "protection-seen.json",
         }
