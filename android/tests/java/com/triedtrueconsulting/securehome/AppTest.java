@@ -320,6 +320,41 @@ public final class AppTest {
     }
 
     @Test
+    public void playsSoundsAtTheLaptopAndSaysWhyACameraCannot() throws Exception {
+        pair();
+        MainActivity main = Robolectric.buildActivity(MainActivity.class).setup().get();
+        View open = main.findViewById(R.id.play_sounds);
+        until("sound button", () -> open.getVisibility() == View.VISIBLE);
+        open.performClick();
+        Intent intent = shadowOf(main).getNextStartedActivity();
+        SoundsActivity sounds =
+                Robolectric.buildActivity(SoundsActivity.class, intent).setup().get();
+        TextView state = sounds.findViewById(R.id.sound_state);
+        android.widget.RadioGroup places = sounds.findViewById(R.id.places);
+        assertEquals(4, places.getChildCount());
+        ArrayList<View> found = new ArrayList<>();
+        sounds.findViewById(R.id.board)
+                .findViewsWithText(found, "Siren", View.FIND_VIEWS_WITH_TEXT);
+        picture(sounds, "sounds");
+
+        found.get(0).performClick();
+        assertEquals("Playing Siren", state.getText().toString());
+        until("the end", () -> state.getText().length() == 0);
+
+        places.getChildAt(1).performClick();
+        found.get(0).performClick();
+        assertTrue(state.getText().toString().contains("to Driveway"));
+        until("reason", () -> state.getText().toString().startsWith("The battery is at 12%"));
+
+        order("silent on");
+        places.getChildAt(0).performClick();
+        found.get(0).performClick();
+        until("silent", () -> state.getText().toString().startsWith("Silent mode is on"));
+        sounds.findViewById(R.id.sound_stop).performClick();
+        until("stopped", () -> state.getText().toString().equals("Stopped"));
+    }
+
+    @Test
     public void anAlertOpensItsCamera() throws Exception {
         pair();
         Intent tapped = new Intent(app, MainActivity.class).putExtra(MainActivity.CAMERA, "north_gate");

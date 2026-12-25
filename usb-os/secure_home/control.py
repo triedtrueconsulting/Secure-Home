@@ -29,6 +29,7 @@ from . import (
     mains,
     overview,
     phones,
+    sounds,
     watch,
 )
 from .live import LiveError, LiveProxy
@@ -53,6 +54,7 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/sounds.js": ("sounds.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
@@ -386,6 +388,7 @@ READ = {
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
     "/api/cases": cases.view,
+    "/api/sounds": sounds.view,
 }
 BLUETOOTH = "/api/bluetooth"
 INCIDENTS = "/api/incidents"
@@ -408,6 +411,8 @@ CHANGE = {
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
     "/api/power": power,
+    "/api/sounds/play": sounds.play,
+    "/api/sounds/stop": sounds.stop,
 }
 
 

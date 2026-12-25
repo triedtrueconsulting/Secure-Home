@@ -52,6 +52,7 @@ It opens on **Watch**: the newest open alert, every camera, the last 24 hours an
 - **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's Wi-Fi there is no live video.
 - **Losing power** turns the screen on, plays the sound and sends an urgent phone alert, day or night, about 15 seconds after the plug is pulled or the power goes out. There is another at 20% battery, and a normal one when the power is back. It needs a computer with a working battery. An ntfy address doesn't help if your internet router loses power too.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
+- **Sounds** has buttons that play a siren, a spoken warning or a joke, on this computer or on a Tapo camera's own speaker. The Android app has the same buttons. A new sound replaces the one that is playing in the same place, and **Stop** ends them all. A sleeping camera wakes up first, which takes a moment and some battery, and below `min_battery` it plays nothing. Nothing plays in silent mode. For a loud sound outdoors, plug a powered speaker into this computer. `make-sounds.py` makes the sounds.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
 - **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
@@ -211,6 +212,6 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Not tested | Why |
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
-| Sound | The virtual machine has no sound card |
+| Sound, including the Sounds page | The virtual machine has no sound card. FFmpeg passed a whole sound to a stand-in for one |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |

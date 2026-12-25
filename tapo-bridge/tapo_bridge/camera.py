@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -12,6 +13,7 @@ from typing import Any
 from pytapo import Tapo
 from pytapo.media_stream._utils import StreamType
 from pytapo.media_stream.downloader import Downloader
+from pytapo.media_stream.talk import Talk
 
 from .clips import Clip
 
@@ -21,6 +23,9 @@ logger = logging.getLogger(__name__)
 # further apart than this, so a clip is never taken twice because of it.
 SAME_CLIP_SECONDS = 10
 CLOCK_WARNING_SECONDS = 120
+# The speaker of a C425 swallows more than the first second, according to pytapo.
+SPEAKER_WARM_UP_SECONDS = 2
+STOP_CHECK_SECONDS = 0.1
 
 
 class DownloadError(Exception):
@@ -188,6 +193,31 @@ class TapoCamera:
             raise CameraBusyError("The camera is in use by another viewer")
         if code:
             raise DownloadError(f"The camera refused live view (error {code})")
+
+    def speak(
+        self, sound: Path, stop: threading.Event, on_open: Callable[[], object]
+    ) -> None:
+        """Play a sound file on the camera's speaker, until it ends or stop is set.
+
+        on_open is called once the speaker has its own connection. From then on the
+        login is free for other things.
+        """
+        asyncio.run(self._speak(sound, stop, on_open))
+
+    async def _speak(
+        self, sound: Path, stop: threading.Event, on_open: Callable[[], object]
+    ) -> None:
+        async def play() -> None:
+            async with Talk(self._tapo) as talk:
+                on_open()
+                await talk.play(str(sound), lead_in_seconds=SPEAKER_WARM_UP_SECONDS)
+
+        playing = asyncio.create_task(play())
+        while not (await asyncio.wait({playing}, timeout=STOP_CHECK_SECONDS))[0]:
+            if stop.is_set():
+                playing.cancel()
+        if not playing.cancelled():
+            playing.result()  # raises what went wrong, if anything
 
     def close(self) -> None:
         self._tapo.close()

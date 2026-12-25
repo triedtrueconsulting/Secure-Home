@@ -1,6 +1,10 @@
-"""Serve each camera's clips at /<name>.ts, live video at /live/<name>.ts, /status, and /motion."""
+"""Serve each camera's clips at /<name>.ts, live video at /live/<name>.ts, /status, and /motion.
+
+A sound file sent to /speak/<name> plays on that camera's speaker.
+"""
 
 import contextlib
+import ipaddress
 import json
 import logging
 import re
@@ -14,11 +18,13 @@ from .live import LiveRefusedError, LiveView
 from .motion import MotionBoard
 from .player import Player
 from .settings import Caretaker
+from .speaker import Speaker, SpeakerRefusedError
 
 logger = logging.getLogger(__name__)
 
 
 MOTION_PATH = re.compile(r"/motion\?after=(\d{1,15})&wait=(\d{1,2})")
+MAX_SOUND_BYTES = 2_000_000
 
 
 class BridgeServer(ThreadingHTTPServer):
@@ -33,6 +39,7 @@ class BridgeServer(ThreadingHTTPServer):
         caretakers: dict[str, Caretaker],
         live_views: dict[str, LiveView],
         board: MotionBoard | None = None,
+        speakers: dict[str, Speaker] | None = None,
     ) -> None:
         super().__init__(address, Handler)
         self.players = players
@@ -41,6 +48,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.caretakers = caretakers
         self.live_views = live_views
         self.board = board or MotionBoard()
+        self.speakers = speakers or {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,6 +79,47 @@ class Handler(BaseHTTPRequestHandler):
             self._send_video(player)
         else:
             self.send_error(404)
+
+    def do_POST(self) -> None:
+        """Answers when the sound has ended."""
+        length = int(self.headers.get("Content-Length") or 0)
+        if not (speaker := self._speaker()):
+            return
+        # A web page cannot send this type without asking first, and is refused then.
+        if self.headers.get("Content-Type") != "audio/ogg":
+            self.send_error(415)
+        elif not 0 < length <= MAX_SOUND_BYTES:
+            self.send_error(413)
+        else:
+            self._speak(speaker, self.rfile.read(length))
+
+    def do_DELETE(self) -> None:
+        if speaker := self._speaker():
+            speaker.stop()
+            self._send_json({})
+
+    def _speaker(self) -> Speaker | None:
+        speaker = self.server.speakers.get(self.path.removeprefix("/speak/"))
+        # Frigate on another computer may read the video, but not make noise.
+        if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+            self.send_error(403)
+        elif speaker is None or not self.path.startswith("/speak/"):
+            self.send_error(404)
+        else:
+            return speaker
+        return None
+
+    def _speak(self, speaker: Speaker, sound: bytes) -> None:
+        try:
+            speaker.play(sound)
+        except (CameraBusyError, SpeakerRefusedError) as error:
+            self.send_error(503, explain=str(error))
+        # pytapo raises plain Exception for most camera errors
+        except Exception as error:
+            logger.warning("Could not play a sound: %r", error)
+            self.send_error(502, explain="The camera did not play the sound")
+        else:
+            self._send_json({})
 
     def _send_status(self) -> None:
         caretakers = self.server.caretakers

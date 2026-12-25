@@ -25,6 +25,7 @@ let enrolling = null;
 let bluetoothShown = false;
 let incidents = null;
 let cases = null;
+let sounds = null;
 let powerAction = null;
 let motionShown = null;
 
@@ -143,6 +144,14 @@ async function showCases() {
     cases = mount($("#cases"), { openIncident });
   }
   await cases.refresh();
+}
+
+async function showSounds() {
+  if (!sounds) {
+    const { mount } = await import("/sounds.js");
+    sounds = mount($("#sounds"), { get, post });
+  }
+  await sounds.refresh();
 }
 
 async function loadWatch() {
@@ -411,6 +420,7 @@ async function refresh() {
   if (tab === "incidents") await showIncidents();
   if (tab === "cases") await showCases();
   if (tab === "nearby") await showNearby();
+  if (tab === "sounds") await showSounds();
   if (tab === "system") await showSystem();
 }
 

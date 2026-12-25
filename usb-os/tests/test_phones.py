@@ -55,6 +55,15 @@ class FakeControl(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.asked.append((self.path, self.headers["Content-Type"], body))
+        answer = b'{"error": "Silent mode is on"}'
+        self.send_response(400)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
     def log_message(self, *_):
         pass
 
@@ -254,6 +263,21 @@ class PhonesTest(unittest.TestCase):
     def test_sending_never_fails(self):
         with mock.patch.object(alerts, "APP", self.spool / "missing"):
             alerts.send("Title", "Text")
+
+    def test_sounds_need_a_connected_phone(self):
+        body = json.dumps({"sound": "siren", "place": "Here"})
+        for token, expected in (("wrong", 401), (self.paired(), 400)):
+            link = self.connect()
+            headers = {"Authorization": f"Bearer {token}"}
+            link.request("POST", "/v1/sounds/play", body, headers)
+            answer = link.getresponse()
+            self.assertEqual(answer.status, expected)
+            said = json.loads(answer.read())["error"]
+        self.assertEqual(said, "Silent mode is on")
+        self.assertEqual(
+            FakeControl.asked,
+            [("/api/sounds/play", "application/json", json.loads(body))],
+        )
 
 
 if __name__ == "__main__":
