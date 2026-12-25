@@ -18,7 +18,8 @@ D:\Secure-Home\Recordings and "For the police"   a drive of the PC
 
 The engine is the same code as on the laptop. What differs is in
 `usb-os/secure_home/windows.py`. The Windows app and the engine talk through
-`windows_link.py`.
+`windows_link.py`. The engine has no speaker, so the app plays the sound buttons:
+`windows_speaker.py` there and `windows/app/src/sounds.js` here.
 
 ## What it needs
 
