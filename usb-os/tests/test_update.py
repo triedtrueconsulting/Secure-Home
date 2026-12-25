@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from secure_home import update
+from secure_home import phones, update
 from secure_home.signed import UpdateError
 
 PASSWD = "kiosk:x:1000:1000::\nsecure-home:x:999:990::\nowner:x:1001:1001::\n"
@@ -159,6 +159,17 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(whole_disk(), Path("/"))
         self.running = "/systems/2"
         self.assertEqual(whole_disk(), update.DISK)
+
+    def test_a_removed_phone_is_gone_from_every_version(self):
+        phone = Path("/var/lib/secure-home-phones/phone-0123456789abcdef.json")
+        copies = [
+            self.disk / folder / phone.relative_to("/") for folder in ("", "systems/2")
+        ]
+        for copy in copies:
+            write(copy, "{}")
+        write(self.disk / "systems/update.json", "{}")
+        phones.remove({"id": "0123456789abcdef"})
+        self.assertFalse(any(copy.exists() for copy in copies))
 
     def test_refuses_the_same_version(self):
         with self.assertRaisesRegex(UpdateError, "already installed"):

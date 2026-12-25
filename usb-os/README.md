@@ -32,7 +32,7 @@ An update keeps the clips, cameras, connected phones, passwords, logs and settin
 
 Only versions signed with Secure-Home's own key are accepted, and each file is checked while it is copied. The dashboard refuses older versions.
 
-The new version is written next to the old one, which stays as it is. If the new one doesn't open the dashboard and start everything that ran before, or the power fails halfway, the computer goes back to the old one by itself. The start menu also offers the version before the last update, with the settings from before the update. An update needs about 2.5 GB of free space, and in Full mode it downloads Docker and Frigate again.
+The new version is written next to the old one, which stays as it is. If the new one doesn't open the dashboard and start everything that ran before, or the power fails halfway, the computer goes back to the old one by itself. The start menu also offers the version before the last update, with the settings and passwords from before the update. A phone that was removed stays removed. An update needs about 2.5 GB of free space, and in Full mode it downloads Docker and Frigate again.
 
 ## Run it from a stick instead
 
@@ -183,6 +183,7 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 - If the computer freezes, it restarts by itself, usually within a few minutes. A program that stops is started again within seconds.
 - If the battery runs empty, the computer stays off when the power returns, unless its BIOS has a setting such as "Restore on AC power loss". Many laptops don't have one.
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
+- An update brings the Ubuntu packages of the day it was built. Newer security updates then install again by themselves, which needs internet.
 - For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
 - Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
 - The stick holds camera and Wi-Fi passwords and is not encrypted.
@@ -199,7 +200,7 @@ sudo ./build.sh
 
 The results are `build/secure-home.iso`, the installer, and `build/secure-home.img.xz`, which runs from the stick. Set `ISO_ONLY=1` for the installer only. The build only writes to its own folder.
 
-Set `SIGNING_KEY` to the private key file to make an `.iso` that can also update installed computers. The key belongs to `secure_home/update-key.pem` and must never be in this repository. Without it, the `.iso` can still install Secure-Home. See `secure_home/signed.py` for how a version is checked, and `secure_home/update.py` for how it is put on the drive.
+Set `SIGNING_KEY` to the private key file to make an `.iso` that can also update installed computers. The key belongs to `secure_home/update-key.pem` and must never be in this repository. Without it, the `.iso` can still install Secure-Home. For a version that others will use, build in a new, empty folder, so that it gets the newest Ubuntu packages. See `secure_home/signed.py` for how a version is checked, and `secure_home/update.py` for how it is put on the drive.
 
 Tests: `pip install pyyaml ruamel.yaml cryptography`, then `python3 -m unittest discover -s tests` in this folder.
 

@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import files, overview
+from . import files, overview, update
 
 try:
     # Added by the Bluetooth sensor
@@ -131,7 +131,7 @@ def remove(body: dict[str, Any]) -> None:
     number = str(body.get("id"))
     if not re.fullmatch(r"[0-9a-f]{16}", number):
         raise ValueError("There is no phone like that")
-    (FOLDER / f"phone-{number}.json").unlink(missing_ok=True)
+    update.remove_everywhere(FOLDER / f"phone-{number}.json")
 
 
 def code_problem(

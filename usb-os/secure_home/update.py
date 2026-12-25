@@ -140,9 +140,11 @@ class StartMenu:
 
 
 def running_system() -> str:
-    found = re.search(
-        r"(?:^| )secure_home\.system=(\S+)", Path("/proc/cmdline").read_text()
-    )
+    try:
+        options = Path("/proc/cmdline").read_text()
+    except FileNotFoundError:  # not on Linux, where nothing is updated this way
+        return ""
+    found = re.search(r"(?:^| )secure_home\.system=(\S+)", options)
     return found[1] if found else ""
 
 
@@ -152,6 +154,14 @@ def whole_disk() -> Path:
 
 def folder(disk: Path, system: str) -> Path:
     return disk / system.lstrip("/")
+
+
+def remove_everywhere(path: Path) -> None:
+    """Remove a file from every version on the drive, so going back doesn't revive it."""
+    path.unlink(missing_ok=True)
+    disk = whole_disk()
+    for system in (disk, *disk.glob("systems/*/")):
+        (system / path.relative_to(path.anchor)).unlink(missing_ok=True)
 
 
 def version(system: Path) -> dict[str, Any]:
