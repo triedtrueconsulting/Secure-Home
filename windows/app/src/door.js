@@ -57,11 +57,21 @@ class Door {
     return false;
   }
 
-  getJson(path) {
+  getJson(path, timeout = 20_000) {
+    return this.#ask("GET", path, undefined, timeout);
+  }
+
+  postJson(path, body) {
+    return this.#ask("POST", path, JSON.stringify(body), 20_000);
+  }
+
+  #ask(method, path, body, timeout) {
     return new Promise((resolve, reject) => {
       const socket = this.open("control");
       if (!socket) return reject(new Error("The engine is not ready"));
-      const request = http.get({ path, headers: { Host: "127.0.0.1:8080" }, createConnection: () => socket, timeout: 20_000 }, (answer) => {
+      const headers = { Host: "127.0.0.1:8080" };
+      if (body !== undefined) Object.assign(headers, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
+      const request = http.request({ method, path, headers, createConnection: () => socket, timeout }, (answer) => {
         let text = "";
         answer.setEncoding("utf8").on("data", (chunk) => { text += chunk; });
         answer.on("error", reject);
@@ -76,6 +86,7 @@ class Door {
       });
       request.on("timeout", () => request.destroy(new Error(`${path}: no answer`)));
       request.on("error", reject);
+      request.end(body);
     });
   }
 }

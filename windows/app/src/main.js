@@ -13,6 +13,7 @@ const host = require("./host");
 const { Link } = require("./link");
 const { KEEP_FREE_GB, Settings, engineFolder, largestSize, storageProblem, suggestSize, suggestStorage } = require("./settings");
 const { Setup, SetupError } = require("./setup");
+const { Sounds } = require("./sounds");
 const wsl = require("./wsl");
 
 const HOME = "http://127.0.0.1:8080/";
@@ -182,6 +183,11 @@ function seen(status) {
 
 const alerts = new Alerts(door, raise, seen);
 
+const sounds = new Sounds(door, (name, id) => speaker?.webContents.send("button", name, id));
+ipcMain.on("sound-ended", (event, id, problem) => {
+  if (event.sender === speaker?.webContents) sounds.ended(id, problem);
+});
+
 // The tray
 
 function updateTray() {
@@ -210,6 +216,7 @@ async function quit(ask) {
   }
   quitting = true;
   alerts.stop();
+  sounds.stop();
   phones.close();
   tray?.destroy();
   if (link) await link.stop().catch((error) => log(`Stopping the engine: ${error.message}`));
@@ -258,6 +265,7 @@ function startEngine() {
   link.on("problem", (text) => { engineSaid = text; });
   link.start();
   alerts.start();
+  sounds.start();
   const network = () => {
     phones.listenOn(host.lanAddresses());
     link.update();

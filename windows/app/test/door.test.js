@@ -106,6 +106,7 @@ test("asks the engine for its state", async (t) => {
   const door = await engine(t, { control: pages((request, answer) => { answer.statusCode = request.url === "/good" ? 200 : 500; answer.end('{"wake":1}'); }) });
   assert.deepEqual(await door.getJson("/good"), { wake: 1 });
   await assert.rejects(door.getJson("/bad"), /500/);
+  await assert.rejects(door.postJson("/bad", {}), /500/);
   assert.equal(await door.alive(), true);
   door.place = null;
   assert.equal(await door.alive(), false);

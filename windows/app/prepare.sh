@@ -11,6 +11,7 @@ mkdir -p "$target/fonts"
 cp "$web/logo.svg" "$target/"
 cp "$web"/fonts/ibm-plex-sans-latin-{400,500}-normal.woff2 "$target/fonts/"
 cp "$sounds"/{notice,urgent}.ogg "$target/"
+cp -r ../../usb-os/secure_home/sounds "$target/"
 
 # The logo on a dark tile, so that it shows on light and dark taskbars
 {
