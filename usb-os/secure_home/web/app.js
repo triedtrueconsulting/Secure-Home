@@ -435,6 +435,12 @@ function qualityChoice(name, { quality, recording }) {
   });
   const cell = document.createElement("div");
   cell.append(select);
+  if (quality !== "full") {
+    const warning = document.createElement("p");
+    warning.className = "hint";
+    warning.textContent = "Plates may not be readable";
+    cell.append(warning);
+  }
   if (recording) {
     const last = document.createElement("p");
     last.className = "hint";
