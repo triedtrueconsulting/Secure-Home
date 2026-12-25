@@ -28,8 +28,10 @@ from frigate.config.classification import LicensePlateRecognitionConfig
 from frigate.const import CLIPS_DIR, MODEL_CACHE_DIR
 from frigate.data_processing.common.license_plate.model import LicensePlateModelRunner
 from frigate.embeddings.onnx.lpr_embedding import LPR_EMBEDDING_SIZE
+from frigate.models import Event
 from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
+from frigate.util.file import get_event_plate_path
 from frigate.util.image import area
 
 from ...types import DataProcessorMetrics
@@ -1583,6 +1585,11 @@ class LicensePlateProcessingMixin:
         self.detected_license_plates.setdefault(id, {"plates": [], "camera": camera})
         self.detected_license_plates[id]["plates"].append(variant)
 
+        if avg_confidence > self.detected_license_plates[id].get("photo_conf", 0):
+            self.detected_license_plates[id].update(
+                {"photo": license_plate_frame, "photo_conf": avg_confidence}
+            )
+
         # Prune old variants - this is probably higher than it needs to be
         # since we don't detect a plate every frame
         num_variants = self.config.cameras[camera].detect.fps * 5
@@ -1693,9 +1700,25 @@ class LicensePlateProcessingMixin:
     ) -> dict[str, Any] | None:
         return None
 
+    def _save_plate_photo(self, object_id: str, camera: str, photo: np.ndarray) -> None:
+        """Keep a close-up of the plate with the event, so a reading can be checked."""
+        if not Event.select().where(Event.id == object_id).exists():
+            return
+
+        path = get_event_plate_path(camera, object_id)
+        _, encoded = cv2.imencode(".jpg", photo, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(encoded.tobytes())
+        except OSError as err:
+            logger.warning("Unable to save license plate photo: %s", err)
+
     def lpr_expire(self, object_id: str, camera: str) -> None:
         if object_id in self.detected_license_plates:
-            self.detected_license_plates.pop(object_id)
+            photo = self.detected_license_plates.pop(object_id).get("photo")
+
+            if photo is not None:
+                self._save_plate_photo(object_id, camera, photo)
 
             if object_id in self.camera_current_cars.get(camera, []):
                 self.camera_current_cars[camera].remove(object_id)

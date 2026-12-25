@@ -24,6 +24,7 @@ KEEP_DAYS = 90
 MAX_PHOTO_TRIES = 5
 # So that a long list of old visits doesn't hold up new incidents
 PHOTOS_AT_ONCE = 5
+PHOTO_READY_SECONDS = 10  # Frigate writes the last picture just after the end
 FREE_BYTES = 1_000_000_000
 LOOKS = ("color", "make", "model", "type", "trailer")
 SIGNAL = "frigate:"
@@ -173,9 +174,9 @@ def keep_photos(store: Store, frigate: sources.Frigate, now: float) -> None:
     """Copy a small picture of each visit, because Frigate deletes its own sooner."""
     waiting = store.database.execute(
         "SELECT event, photo_tries FROM sightings WHERE photo = 0 AND reading != ''"
-        " AND end IS NOT NULL AND photo_tries < ? AND photo_next <= ?"
+        " AND end < ? AND photo_tries < ? AND photo_next <= ?"
         " ORDER BY start DESC LIMIT ?",
-        (MAX_PHOTO_TRIES, now, PHOTOS_AT_ONCE),
+        (now - PHOTO_READY_SECONDS, MAX_PHOTO_TRIES, now, PHOTOS_AT_ONCE),
     ).fetchall()
     if not waiting:
         return
