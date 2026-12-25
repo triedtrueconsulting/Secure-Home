@@ -211,6 +211,8 @@ class Copier:
         self._refused: set[str] = set()
         self._waiting: set[str] = set()
         self._there: dict[str, int] | None = None
+        # Megabits a second of the last clip that was sent
+        self._speed: float | None = None
         self._problem: str | None = None
         self._failing_since: float | None = None
         self._told = False
@@ -329,7 +331,10 @@ class Copier:
             address = f"/v1/clip?{query}"
             if not line.ask("POST", address, token=token).get("have"):
                 file.seek(0)
+                started = time.monotonic()
                 answer = line.ask("PUT", address, file, token, size)
+                seconds = max(time.monotonic() - started, 0.001)
+                self._speed = round(size * 8 / seconds / 1e6, 1)
                 if not answer.get("have"):
                     raise CopyError("The TrueNAS sent something unreadable")
         return True
@@ -387,6 +392,7 @@ class Copier:
             "missed": self._missed,
             "refused": len(self._refused),
             "there": self._there,
+            "mbps": self._speed,
         }
         written, last = self._written
         now = time.time()

@@ -43,6 +43,7 @@ READS = {
     "getLdc": {"image": {"name": ["common"]}},
     "getClipsConfig": {"clips": {"name": "config"}},
     "getClockStatus": {"system": {"name": "clock_status"}},
+    "getBatteryStatus": {"battery": {"name": "status"}},
 }
 
 
@@ -91,6 +92,13 @@ def is_on(value: Any) -> bool | None:
     return {"on": True, "off": False}.get(value) if isinstance(value, str) else None
 
 
+def yes_or_no(value: Any) -> bool | None:
+    """Firmwares write this as true, "YES" or "NO"."""
+    if isinstance(value, str):
+        return {"yes": True, "no": False}.get(value.lower())
+    return value if isinstance(value, bool) else None
+
+
 def level_name(percent: Any) -> str | None:
     number = to_int(percent)
     if number is None:
@@ -108,6 +116,7 @@ def read_state(replies: dict[str, dict]) -> dict[str, Any]:
     camera_time = to_int(
         dig(replies, "getClockStatus", "system", "clock_status", "seconds_from_1970")
     )
+    battery = dig(replies, "getBatteryStatus", "battery", "status")
     return {
         "motion_detection": is_on(dig(motion, "enabled")),
         "motion_sensitivity": level_name(dig(motion, "digital_sensitivity")),
@@ -148,6 +157,10 @@ def read_state(replies: dict[str, dict]) -> dict[str, Any]:
         "clock_error_seconds": (
             None if camera_time is None else round(camera_time - time.time())
         ),
+        # Measured inside the battery, in degrees Celsius
+        "battery_temperature": to_int(dig(battery, "battery_temperature")),
+        "battery_charging": yes_or_no(dig(battery, "battery_charging")),
+        "battery_overheated": yes_or_no(dig(battery, "battery_overheated")),
     }
 
 

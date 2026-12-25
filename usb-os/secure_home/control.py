@@ -28,6 +28,7 @@ from . import (
     cases,
     copies,
     files,
+    health,
     incidents_view,
     mains,
     overview,
@@ -59,6 +60,7 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/health.js": ("health.js", "text/javascript"),
     "/sounds.js": ("sounds.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
@@ -300,6 +302,13 @@ def status() -> dict[str, Any]:
     }
 
 
+health_watch = health.HealthWatch(overview.bridge_status, cameras.list_cameras, storage)
+
+
+def watch_charts() -> dict[str, Any]:
+    return overview.overview() | {"health": health_watch.problems()}
+
+
 def nearby() -> dict[str, Any]:
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
     enrolled = files.read_json(files.DEVICES, {})
@@ -449,7 +458,8 @@ READ = {
     "/api/protection": protection,
     "/api/clips": clips,
     "/api/watch": watch.summary,
-    "/api/overview": overview.overview,
+    "/api/overview": watch_charts,
+    "/api/health": health_watch.view,
     "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
     "/api/camera-network": camera_network,
@@ -685,6 +695,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
+    threading.Thread(target=health_watch.run, daemon=True).start()
     if not files.on_windows():
         threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()

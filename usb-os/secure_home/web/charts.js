@@ -28,7 +28,7 @@ function isNight(hour, night) {
 export function panel(title, summary, ...children) {
   const line = make("p", { className: "readout", textContent: summary });
   const box = make("section", { className: "panel" },
-    make("div", { className: "title" }, make("h2", { textContent: title }), line), ...children);
+    make("div", { className: "title" }, make("h2", { textContent: title }), line), ...children.filter(Boolean));
   box.addEventListener("pointerover", (event) => {
     line.textContent = event.target.closest("[data-say]")?.dataset.say ?? summary;
   });
@@ -156,7 +156,8 @@ const BLUETOOTH = { watching: [true, "Listening"], stopped: [false, "Not running
 
 /** Whether a camera is working. good is null when that is not known. */
 function checkCamera(camera, status, overview) {
-  const { battery = null, failures = 0, warnings = [] } = overview.cameras[camera.name] ?? {};
+  const { battery = null, failures = 0 } = overview.cameras[camera.name] ?? {};
+  const warnings = [...(overview.cameras[camera.name]?.warnings ?? []), ...(overview.health?.[camera.name] ?? [])];
   const low = battery !== null && battery <= LOW_BATTERY;
   const seen = camera.current ? "Sending" : camera.time ? `Picture ${ago(camera.time, status.time)}` : "No picture yet";
   const text = warnings[0] ?? (failures >= FAILED_CHECKS ? "Not answering" : low ? "Charge it soon" : seen);
@@ -192,6 +193,9 @@ function checks(status, overview, cameras) {
     ? { name: "Storage", good: false, text: "The drive is missing" }
     // The Windows app makes room by deleting the oldest recordings.
     : { name: "Storage", good: status.windows || used < FULL_DISK, text: `${status.disk_free_gb} GB free`, level: used, unit: "used" });
+  // Storage has its own line above.
+  const problem = overview.health?.[""]?.find((text) => !text.startsWith("Storage"));
+  if (problem) rows.push({ name: "Health", good: false, text: problem });
   if (status.battery) {
     const { percent, charging } = status.battery;
     rows.push({ name: "This computer", good: charging, text: charging ? "Plugged in" : "On battery", level: percent, unit: "battery" });
@@ -199,7 +203,7 @@ function checks(status, overview, cameras) {
   return rows;
 }
 
-const MARKS = { true: ["good", "Working", "M3 8.5 6.5 12 13 4"], false: ["bad", "Needs attention", "M8 3V9M8 11.5V13.5"], null: ["idle", "Waiting or off", "M4 8H12"] };
+const MARKS = { true: ["good", "Working", "M3 8.5 6.5 12 13 4"], false: ["bad", "Needs attention", "M8 3V9M8 11.5V13.5"], null: ["idle", "Waiting, off or worth knowing", "M4 8H12"] };
 
 function mark(good) {
   const [name, words, shape] = MARKS[good];
@@ -214,7 +218,7 @@ function mark(good) {
   return svg;
 }
 
-function checkList(rows) {
+export function checkList(rows) {
   return make("ul", { className: "checks" }, ...rows.map(({ name, good, text, level = null, unit }) => {
     const meter = make("span", { className: "meter" });
     if (level !== null) {

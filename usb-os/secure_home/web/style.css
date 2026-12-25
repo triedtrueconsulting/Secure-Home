@@ -318,6 +318,15 @@ main section.profile { display: grid; grid-template-columns: minmax(0, 2fr) minm
 .pads button { min-height: 72px; padding: 8px 12px; }
 .pads button.quiet[data-playing] { background: var(--text); color: var(--ground); }
 
+/* Health */
+.health { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 12px; align-items: start; }
+.health .panel { padding: 16px 0 0; }
+.health .panel h2 { font-size: 15px; }
+.health-chart { position: relative; }
+.health-chart > span { position: relative; }
+.health-chart .heat { position: absolute; left: 0; right: 0; min-height: 6px; border-radius: 2px; }
+.health-chart > b { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--edge); pointer-events: none; }
+
 /* Small laptops keep the icons and a short label. */
 @media (min-width: 701px) and (max-width: 1180px) {
   body { grid-template-columns: 88px minmax(0, 1fr); }

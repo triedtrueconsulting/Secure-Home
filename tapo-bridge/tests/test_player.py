@@ -169,6 +169,7 @@ class TestPlayer(unittest.TestCase):
                         "warnings": [],
                         "camera": {},
                         "camera_checked_minutes_ago": None,
+                        "transfers": None,
                     }
                 },
             )
