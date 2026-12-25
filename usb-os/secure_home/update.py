@@ -189,7 +189,13 @@ def mounted(device: Path, name: str, *options: str) -> Iterator[Path]:
 def sticks() -> list[Path]:
     """USB sticks and memory cards that are plugged in, except the one in use."""
     listed = subprocess.run(
-        ["lsblk", "--json", "--paths", "--output", "PATH,TYPE,TRAN,RM,MOUNTPOINTS"],
+        [
+            "lsblk",
+            "--json",
+            "--paths",
+            "--output",
+            "NAME,PATH,TYPE,TRAN,RM,MOUNTPOINTS",
+        ],
         capture_output=True,
         check=True,
         text=True,
