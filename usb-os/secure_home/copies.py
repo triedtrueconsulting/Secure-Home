@@ -56,8 +56,8 @@ def view() -> dict[str, Any]:
     age = time.time() - now.get("time", connection["since"])
     if age > 3 * clip_copies.STATUS_SECONDS + clip_copies.TIMEOUT_SECONDS:
         now["problem"] = "Copying has stopped. Restart this computer"
-    fields = ("problem", "waiting", "copied_at", "missed", "refused", "there")
-    return {"host": connection["host"]} | {name: now.get(name) for name in fields}
+    names = ("problem", "waiting", "copied_at", "missed", "refused", "there", "mbps")
+    return {"host": connection["host"]} | {name: now.get(name) for name in names}
 
 
 # The service itself

@@ -269,6 +269,8 @@ def _table(signals: list[Signal], evidence: list[sqlite3.Row], names: bool) -> s
     )
     for signal in signals:
         plate = signal.data.get("plate")
+        if plate and signal.data.get("read"):
+            plate += f" (the camera read {signal.data['read']})"
         if signal.known and not names:
             plate = None
         cells = [
@@ -318,7 +320,11 @@ def _report(
         told = [esc(describe(signal, names))]
         plate = signal.data.get("plate")
         if plate and (names or not signal.known):
-            told.append(f"<br>Plate as read by the camera: <b>{esc(plate)}</b>")
+            read = signal.data.get("read")
+            who = "Plate, corrected by hand" if read else "Plate as read by the camera"
+            told.append(f"<br>{who}: <b>{esc(plate)}</b>")
+            if read:
+                told.append(f" (the camera read {esc(read)})")
         for item in items:
             if not item["copied"]:
                 told.append(

@@ -10,7 +10,7 @@ import FaqItem from "@site/src/components/FaqItem";
 
 Frigate can recognize license plates on vehicles and automatically add the detected characters to the `recognized_license_plate` field or a [known](#matching) name as a `sub_label` to tracked objects of type `car`, `motorcycle`, `bus`, `truck`, `school_bus`, or `garbage_truck`, depending on which of those labels your model detects. A common use case may be to read the license plates of cars pulling into a driveway or cars passing by on a street.
 
-LPR works best when the license plate is clearly visible to the camera. For moving vehicles, Frigate continuously refines the recognition process, keeping the most confident result. When a vehicle becomes stationary, LPR continues to run for a short time after to attempt recognition.
+LPR works best when the license plate is clearly visible to the camera. For moving vehicles, Frigate looks at the plate up to 12 times, a few times a second, and lets the readings vote on each character. Once three looks agree, it stops, so a parked or slow vehicle does not keep the processor busy. When a vehicle becomes stationary, LPR continues to run for a short time after to attempt recognition.
 
 :::info
 
@@ -41,7 +41,7 @@ In the default mode, Frigate's LPR needs to first detect a vehicle before it can
 
 ## Minimum System Requirements
 
-License plate recognition works by running AI models locally on your system. The YOLOv9 plate detector model and the OCR models ([PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)) are relatively lightweight and can run on your CPU or GPU, depending on your configuration. At least 4GB of RAM and a CPU with AVX + AVX2 instructions is required.
+License plate recognition works by running AI models locally on your system. The YOLOv9 plate detector model and the plate reading models ([fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr), or [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) for the `text` reader) are lightweight. The plate reading models always run on your CPU, where they take about 20 ms. At least 4GB of RAM and a CPU with AVX + AVX2 instructions is required.
 
 ## Configuration
 
@@ -105,9 +105,12 @@ Navigate to <NavPath path="Settings > Enrichments > License plate recognition" /
   - Default: `0.7`
 - **Minimum plate area**: Minimum area (in pixels) a license plate must be before recognition runs. This is an _area_ measurement (length x width). For reference, 1000 pixels represents a ~32x32 pixel square in your camera image. Depending on the resolution of your camera's `detect` stream, you can increase this value to ignore small or distant plates.
   - Default: `1000` pixels
-- **Device**: Device to use to run license plate detection _and_ recognition models. Auto-selected by Frigate and can be `CPU`, `GPU`, or the GPU's device number. For users without a model that detects license plates natively, using a GPU may increase performance of the YOLOv9 license plate detector model. See the [Hardware Accelerated Enrichments](/configuration/hardware_acceleration_enrichments.md) documentation.
+- **Plate reader**: The models that read the characters.
+  - `plate` (default): models made for license plates, for Latin plates of up to 10 characters. They leave out spaces and dashes, and state names and slogans on the plate don't confuse them.
+  - `text`: general text recognition, which needs more processing. Use it for longer plates or other alphabets, and set **Plate characters** to match.
+- **Device**: Device to use to run license plate detection and the `text` reader. Auto-selected by Frigate and can be `CPU`, `GPU`, or the GPU's device number. For users without a model that detects license plates natively, using a GPU may increase performance of the YOLOv9 license plate detector model. See the [Hardware Accelerated Enrichments](/configuration/hardware_acceleration_enrichments.md) documentation.
   - Default: `None`
-- **Model size**: The size of the model used to identify regions of text on plates. The `small` model is fast and identifies groups of Latin and Chinese characters. The `large` model identifies Latin characters only, and uses an enhanced text detector to find characters on multi-line plates. If your country or region does not use multi-line plates, you should use the `small` model.
+- **Model size**: Only for the `text` reader. The size of the model used to identify regions of text on plates. The `small` model is fast and identifies groups of Latin and Chinese characters. The `large` model identifies Latin characters only, and uses an enhanced text detector to find characters on multi-line plates. If your country or region does not use multi-line plates, you should use the `small` model.
   - Default: `small`
 
 </TabItem>
@@ -118,8 +121,8 @@ lpr:
   enabled: True
   detection_threshold: 0.7
   min_area: 1000
+  reader: plate
   device: CPU
-  model_size: small
 ```
 
 </TabItem>
@@ -132,9 +135,11 @@ lpr:
 
 Navigate to <NavPath path="Settings > Enrichments > License plate recognition" />.
 
-- **Recognition threshold**: Recognition confidence score required to add the plate to the object as a `recognized_license_plate` and/or `sub_label`.
+- **Recognition threshold**: Recognition confidence score required to add the plate to the object as a `recognized_license_plate` and/or `sub_label`. Looks that disagree lower the score. With the `plate` reader, a plate that was read in one look needs 0.05 more, and a plate that several looks agree on may have 0.05 less.
   - Default: `0.9`
 - **Min plate length**: Minimum number of characters a detected license plate must have to be added as a `recognized_license_plate` and/or `sub_label`. Use this to filter out short, incomplete, or incorrect detections.
+- **Plate characters**: The characters that the `text` reader can find. Leave it empty to read every character that the model knows.
+  - Default: `A` to `Z` and `0` to `9`
 - **Plate format regex**: A regular expression defining the expected format of detected plates. Plates that do not match this format will be discarded. Websites like https://regex101.com/ can help test regular expressions for your plates.
 
 </TabItem>
@@ -145,7 +150,7 @@ lpr:
   enabled: True
   recognition_threshold: 0.9
   min_plate_length: 4
-  format: "^[A-Z]{2}[0-9]{2} [A-Z]{3}$"
+  format: "^[A-Z]{2}[0-9]{2}[A-Z]{3}$"
 ```
 
 </TabItem>
@@ -159,7 +164,7 @@ lpr:
 Navigate to <NavPath path="Settings > Enrichments > License plate recognition" />.
 
 - **Known plates**: Assign custom `sub_label` values to vehicle objects when a recognized plate matches a known value. These labels appear in the UI, filters, and notifications. Unknown plates are still saved but are added to the `recognized_license_plate` field rather than the `sub_label`.
-- **Match distance**: Allows for minor variations (missing/incorrect characters) when matching a detected plate to a known plate. For example, setting to `1` allows a plate `ABCDE` to match `ABCBE` or `ABCD`. This parameter will _not_ operate on known plates that are defined as regular expressions.
+- **Match distance**: Allows for minor variations (missing/incorrect characters) when matching a detected plate to a known plate. For example, setting to `1` allows a plate `ABCDE` to match `ABCBE` or `ABCD`. Spaces and dashes are ignored here. This parameter will _not_ operate on known plates that are defined as regular expressions, so write those without spaces or dashes.
 
 </TabItem>
 <TabItem value="yaml">
@@ -185,7 +190,7 @@ lpr:
 
 Navigate to <NavPath path="Settings > Enrichments > License plate recognition" />.
 
-- **Enhancement level**: A value between 0 and 10 that adjusts the level of image enhancement applied to captured license plates before they are processed for recognition. Higher values increase contrast, sharpen details, and reduce noise, but excessive enhancement can blur or distort characters. This setting is best adjusted at the camera level if running LPR on multiple cameras.
+- **Enhancement level**: Only for the `text` reader. A value between 0 and 10 that adjusts the level of image enhancement applied to captured license plates before they are processed for recognition. Higher values increase contrast, sharpen details, and reduce noise, but excessive enhancement can blur or distort characters. This setting is best adjusted at the camera level if running LPR on multiple cameras.
   - Default: `0` (no enhancement)
 
 </TabItem>
@@ -268,7 +273,7 @@ lpr:
 </TabItem>
 </ConfigTabs>
 
-The saved images are not full plates but rather the specific areas of text detected on the plates. It is normal for the text detection model to sometimes find multiple areas of text on the plate. Use them to analyze what text Frigate recognized and how image enhancement affects detection.
+With the `plate` reader, the saved images are whole plates. With the `text` reader, they are the specific areas of text detected on the plates. It is normal for the text detection model to sometimes find multiple areas of text on the plate. Use them to analyze what text Frigate recognized and how image enhancement affects detection.
 
 **Note:** Frigate does **not** automatically delete these debug images. Once LPR is functioning correctly, you should disable this option and manually remove the saved files to free up storage.
 

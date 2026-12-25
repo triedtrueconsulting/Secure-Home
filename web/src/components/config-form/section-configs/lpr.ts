@@ -44,11 +44,13 @@ const lpr: SectionConfigOverrides = {
   global: {
     fieldOrder: [
       "enabled",
+      "reader",
       "model_size",
       "detection_threshold",
       "min_area",
       "recognition_threshold",
       "min_plate_length",
+      "characters",
       "format",
       "match_distance",
       "known_plates",
@@ -58,9 +60,11 @@ const lpr: SectionConfigOverrides = {
       "replace_rules",
     ],
     advancedFields: [
+      "model_size",
       "detection_threshold",
       "recognition_threshold",
       "min_plate_length",
+      "characters",
       "format",
       "match_distance",
       "known_plates",
@@ -69,7 +73,7 @@ const lpr: SectionConfigOverrides = {
       "device",
       "replace_rules",
     ],
-    restartRequired: ["model_size", "enhancement", "device"],
+    restartRequired: ["reader", "model_size", "enhancement", "device"],
     fieldMessages: [
       {
         key: "model-size-large",
@@ -81,6 +85,12 @@ const lpr: SectionConfigOverrides = {
       },
     ],
     uiSchema: {
+      reader: {
+        "ui:options": { size: "xs", enumI18nPrefix: "plateReader" },
+      },
+      characters: {
+        "ui:options": { size: "md" },
+      },
       format: {
         "ui:options": { size: "md" },
       },

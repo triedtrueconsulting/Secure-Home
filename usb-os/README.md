@@ -173,6 +173,37 @@ Signals are joined because they are close in time. That doesn't prove they are c
 
 In Control screen mode, Frigate on the other computer asks for an account. Make one there with the viewer role and enter it under **Settings**. Tapo cameras need the same name in both places, or the times of their replayed clips can't be corrected.
 
+## Vehicles
+
+In Full mode, with this repository's own build of Frigate and plate reading turned on, each license plate has its own page. It gathers everything that was saved about that plate: every visit with the time, camera, picture, close-up of the plate and video, the color, make and model, and the incidents and cases it is in.
+
+- **Name and notes.** Write who it is, such as a worker or a feed delivery. Tick **I know this vehicle**, and it no longer starts an incident. A copied plate would pass too, so check the pictures now and then.
+- **Misread plates.** The page shows how sure each reading was, and offers plates that look alike side by side. Join a wrong reading to the right page, and later readings with the same mistake go there too. One visit can also be corrected on its own. Joining and correcting can be undone, and a copy for the police says what the camera read.
+- **The past.** The first start after the update brings in the visits that Frigate and the incidents still have.
+- **Kept for 90 days.** **Settings** changes that, from 1 day to 2 years. Names and notes stay until you delete them, and visits in an incident or case you keep stay as long as it does.
+- **Only your own cameras.** Nothing is looked up, and no owner of a plate is searched for. Leave out cameras that face a public road.
+
+How well plates are read, measured with 1,040 short clips made from photos of real US plates, sent through the same video compression as a Tapo camera at 2 Mbps. Night, blur and angles were simulated, and no real camera was used. Plate widths are for the full 2560 pixel picture, and the distances are estimates for the wide Tapo C425.
+
+| Plate in the picture               | Read right before | Read right now | Wrong now |
+| ---------------------------------- | ----------------- | -------------- | --------- |
+| 110 pixels (about 10 ft), day      | 72%               | 92%            | 4%        |
+| 80 pixels (about 14 ft), day       | 58%               | 86%            | 4%        |
+| 60 pixels (about 18 ft), day       | 44%               | 74%            | 16%       |
+| 45 pixels (about 24 ft), day       | 0%                | 16%            | 14%       |
+| 110 pixels, night                  | 40%               | 62%            | 8%        |
+| 80 pixels, night                   | 14%               | 40%            | 4%        |
+| 80 pixels, turned 40 degrees       | 45%               | 78%            | 10%       |
+| 80 pixels, turned 55 degrees       | 8%                | 45%            | 8%        |
+| 80 pixels, slightly blurred        | 42%               | 82%            | 8%        |
+| 80 pixels, blurred by speed        | 0%                | 2%             | 12%       |
+| 80 pixels, video at 500 kbps       | 30%               | 65%            | 5%        |
+| 80 pixels, 720p video at 500 kbps  | 18%               | 50%            | 18%       |
+
+The plate models are trained by others on many photos, possibly including some of these, so new plates may be read a little less well. On plates with their characters reordered, which no model has seen, the new models still read clearly more than the old ones.
+
+Nearly every wrong reading differs by one character. To read plates of moving vehicles, or from farther away, use a camera zoomed in on one gate, with a fast shutter and its own infrared light.
+
 ## Cases
 
 The Cases page is for vehicles and people that keep coming back. It charts the hours, nights and places where incidents start.
@@ -192,6 +223,26 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 - After 10 minutes without use the dashboard stops its video, and the screen turns off.
 - Docker and Frigate are not started in Lite and Control screen mode.
 - Closing the lid does not stop it.
+
+## Health
+
+The Health page shows how everything is doing, and a week of battery and temperature. It is checked every minute.
+
+- **Each camera:** when it last answered, battery, temperature, Wi-Fi signal, and how its video arrived in the past day: how much came whole, broke off or never came, the wait for the first picture, and the longest gap.
+- **This computer:** processor temperature and load, memory, storage, faults and wear of the drive, and programs that stopped.
+- **Copies on a TrueNAS:** what is waiting, and how fast the last clip went.
+
+A phone alert comes once for what needs somebody: a camera that is too cold, too hot, low or not answering, and a computer that is too hot, too cold, almost full, missing a program or with a failing drive. It waits until something has lasted 3 minutes, and until morning. Only a computer that is about to switch off from heat is said at night.
+
+| Limit | Where it comes from |
+|---|---|
+| Cameras work from -20 to 45 °C (-4 to 113 °F) and charge from 0 to 45 °C (32 to 113 °F) | [TP-Link, C425](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c425-kit/). Below freezing the solar panel can't charge the battery |
+| Room of the computer from 5 to 35 °C (41 to 95 °F) | [Asus](https://www.manualslib.com/manual/420823/Asus-S400ca.html?page=8), from the manual of another laptop of theirs |
+| Processor | What the processor itself reports, otherwise 90 °C, the limit of the [Celeron N3060](https://www.intel.com/content/www/us/en/products/sku/91832.html) |
+
+Only temperatures that a device reports are shown. A camera's is measured inside its battery, when it is awake anyway, so this never wakes a camera. Whether a C425 reports one is not known yet: it was seen on a [C420](https://github.com/JurajNyiri/pytapo/issues/105). Inside the Windows app there is no temperature of the PC, because Windows does not pass it on.
+
+The days until a battery is too low are a guess from how it fell in the past 3 days.
 
 ## Upkeep
 
@@ -248,4 +299,4 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Sound from a real laptop's speaker | Needs the real equipment |
 | Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
-| Wi-Fi range, battery use and heat | Needs the real equipment |
+| Wi-Fi range, battery use and heat | Needs the real equipment. The Health page was only tried with pretend cameras and temperatures |

@@ -6376,6 +6376,38 @@ paths:
       security:
         - frigateAdminAuth: []
       x-required-role: admin
+  /events/{event_id}/plate.jpg:
+    get:
+      tags:
+        - Media
+      summary: Event Plate
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Return the close-up of the license plate that was read for an event.
+      operationId: event_plate_events__event_id__plate_jpg_get
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
   /events/{event_id}/snapshot-clean.webp:
     get:
       tags:

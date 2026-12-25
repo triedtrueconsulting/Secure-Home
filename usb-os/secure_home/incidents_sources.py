@@ -176,7 +176,7 @@ class Frigate:
             raise
         self._cookie = "; ".join(cookie.split(";")[0] for cookie in cookies)
 
-    def events(self, after: float) -> list[dict[str, Any]]:
+    def events(self, after: float, **query: Any) -> list[dict[str, Any]]:
         """Everything since a time, in pages, so a busy day is not cut off."""
         found: list[dict[str, Any]] = []
         while True:
@@ -187,6 +187,7 @@ class Frigate:
                 offset=len(found),
                 include_thumbnails=0,
                 sort="date_asc",
+                **query,
             ) as answer:
                 page = json.load(answer)
             found += page
@@ -250,6 +251,8 @@ def _event_signal(
     elif label in VEHICLES:
         kind = "vehicle"
         details["plate"] = data.get("recognized_license_plate")
+        if details["plate"]:
+            details["plate_score"] = data.get("recognized_license_plate_score")
         # Added by the vehicle log
         vehicle = data.get("vehicle") or {}
         for key in ("color", "make", "model", "type", "trailer"):

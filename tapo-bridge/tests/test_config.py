@@ -28,6 +28,12 @@ class TestConfig(unittest.TestCase):
         )
         self.assertEqual(config.settings, {"barn": {"privacy_mode": False}, "gate": {}})
 
+    def test_quality(self):
+        config = load(
+            "cameras:\n  barn: {host: 10.0.0.2, quality: auto}\n  gate: {host: 10.0.0.3}\n"
+        )
+        self.assertEqual(config.quality, {"barn": "auto", "gate": "full"})
+
     def test_mistakes_are_reported(self):
         camera = "cameras: {barn: {host: 10.0.0.2}}\n"
         for text in (
@@ -38,6 +44,8 @@ class TestConfig(unittest.TestCase):
             "cameras: {barn: {host: 10.0.0.2, password: secret}}",
             "cameras: {barn: {host: 10.0.0.2, settings: {zoom: 2}}}",
             camera + "settings: {barn: {privacy_mode: off}}",
+            "cameras: {barn: {host: 10.0.0.2, quality: best}}",
+            camera + "quality: low",
             camera + "poll_minutes: 1",
             camera + "poll_minutes: ten",
             camera + "width: 641",

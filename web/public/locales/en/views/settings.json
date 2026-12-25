@@ -1908,6 +1908,10 @@
     "small": "Small",
     "large": "Large"
   },
+  "plateReader": {
+    "plate": "License plates",
+    "text": "Any text"
+  },
   "configMessages": {
     "review": {
       "recordDisabled": "Recording is disabled, review items will not be generated.",

@@ -23,6 +23,7 @@ from .settings import Caretaker
 from .shared import SharedCamera
 from .speaker import Speaker
 from .traffic import WifiTraffic
+from .transfers import Transfers
 from .watcher import Watcher
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class CameraParts:
     live_view: LiveView
     collector: Collector
     speaker: Speaker
+    transfers: Transfers
 
 
 def set_up_camera(
@@ -59,6 +61,7 @@ def set_up_camera(
         config.max_bytes_per_camera,
         camera.check_after_recording,
         partial(board.post, name),
+        config.quality[name],
     )
 
     def battery_seen(level: int) -> None:
@@ -92,7 +95,7 @@ def set_up_camera(
         has_card=camera.has_card,
     )
     speaker = Speaker(camera, config.min_battery)
-    return CameraParts(caretaker, live_view, collector, speaker)
+    return CameraParts(caretaker, live_view, collector, speaker, camera.transfers)
 
 
 def make_server(
@@ -111,6 +114,7 @@ def make_server(
         {name: one.live_view for name, one in parts.items()},
         board,
         {name: one.speaker for name, one in parts.items()},
+        {name: one.transfers for name, one in parts.items()},
     )
 
 

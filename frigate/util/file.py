@@ -268,6 +268,16 @@ def delete_event_thumbnail(event: Event) -> bool:
         return True
 
 
+def get_event_plate_path(camera: str, event_id: str) -> Path:
+    """Where the close-up of an event's license plate is kept."""
+    return Path(THUMB_DIR) / camera / f"{event_id}-plate.jpg"
+
+
+def delete_event_plate(event: Event) -> None:
+    """Delete the close-up of an event's license plate, if there is one."""
+    get_event_plate_path(event.camera, event.id).unlink(missing_ok=True)
+
+
 ### File Locking
 
 

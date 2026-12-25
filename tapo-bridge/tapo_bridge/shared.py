@@ -9,6 +9,7 @@ from pathlib import Path
 from .camera import CameraBusyError, TapoCamera
 from .clips import Clip
 from .settings import NO_CARD, Caretaker
+from .transfers import Transfers
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class SharedCamera:
         self._camera: TapoCamera | None = None
         self._lock = threading.Lock()
         self.battery: int | None = None
+        self.transfers = Transfers()
         self._viewing = False
         self._viewed_at: float | None = None
         # The camera, from its first live picture on until live video ends
@@ -90,19 +92,28 @@ class SharedCamera:
 
     def download(self, clip: Clip, folder: Path) -> Path:
         with self._lock:
-            return self._awake().download(clip, folder)
+            camera = self._awake()
+            with self.transfers.measure("clip") as transfer:
+                path = camera.download(clip, folder)
+                transfer.add(path.stat().st_size)
+            return path
 
-    def live(self, write: Callable[[bytes], object], seconds: float) -> None:
+    def live(
+        self, write: Callable[[bytes], object], seconds: float, small: bool = False
+    ) -> None:
         if not self._lock.acquire(timeout=LIVE_WAIT_SECONDS):
             raise CameraBusyError("The camera is in use, try again in a minute")
         self._viewing = True
 
-        def pass_on(chunk: bytes) -> None:
-            self._streaming = self._camera
-            write(chunk)
-
         try:
-            self._awake().live(pass_on, seconds)
+            with self.transfers.measure("live") as transfer:
+
+                def pass_on(chunk: bytes) -> None:
+                    self._streaming = self._camera
+                    transfer.add(len(chunk))
+                    write(chunk)
+
+                self._awake().live(pass_on, seconds, small)
             self._sleep()
         except CameraBusyError:
             self._sleep()

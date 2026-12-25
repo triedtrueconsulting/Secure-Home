@@ -142,7 +142,7 @@ class TestSpeaker(unittest.TestCase):
                 write(b"after")
 
             seen = []
-            self.shared._camera.live = lambda write, _: camera_module.asyncio.run(
+            self.shared._camera.live = lambda write, *_: camera_module.asyncio.run(
                 film(write)
             )
             watching = self.in_background(view.watch, seen.append)

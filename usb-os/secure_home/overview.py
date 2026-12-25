@@ -59,20 +59,25 @@ def _wifi_times(now: dict[str, Any], since: float) -> list[float]:
     return [start for start in starts if start >= since]
 
 
-def camera_health() -> dict[str, dict[str, Any]]:
-    """Battery and problems of each Tapo camera, as the bridge last saw them."""
+def bridge_status() -> dict[str, dict[str, Any]] | None:
+    """What the bridge knows about each Tapo camera, or None if it doesn't answer."""
     try:
         with urllib.request.urlopen(f"{BRIDGE}/status", timeout=2) as response:
-            bridge = json.load(response)
+            return json.load(response)
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def camera_health() -> dict[str, dict[str, Any]]:
+    """Battery and problems of each Tapo camera, as the bridge last saw them."""
     return {
         name: {
             "battery": camera.get("battery"),
             "failures": camera.get("failed_checks_in_a_row", 0),
             "warnings": camera.get("warnings") or [],
+            "recording": camera.get("recording"),
         }
-        for name, camera in bridge.items()
+        for name, camera in (bridge_status() or {}).items()
     }
 
 

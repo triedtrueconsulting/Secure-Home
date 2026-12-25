@@ -75,6 +75,7 @@ class TrackedObject:
         self.thumbnail_data: dict[str, Any] | None = None
         self.last_updated: float = 0
         self.last_published: float = 0
+        self.plate_looks: int = 0
         self.frame = None
         self.active = True
         self.pending_loitering = False

@@ -86,6 +86,8 @@ birdseye:
 # These three can be turned on and off on the System page.
 lpr:
   enabled: true
+  # About 40 by 13 pixels. Smaller plates can't be read.
+  min_area: 500
 # Only names people you add yourself. Everyone else stays unknown.
 face_recognition:
   enabled: true

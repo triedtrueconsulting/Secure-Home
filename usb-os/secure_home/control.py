@@ -28,10 +28,12 @@ from . import (
     cases,
     copies,
     files,
+    health,
     incidents_view,
     mains,
     overview,
     phones,
+    plates_view,
     sounds,
     update,
     watch,
@@ -59,10 +61,12 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/health.js": ("health.js", "text/javascript"),
     "/sounds.js": ("sounds.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
+    "/plates.js": ("plates.js", "text/javascript"),
     "/incidents.js": ("incidents.js", "text/javascript"),
 }
 CLIP_PATH = re.compile(
@@ -300,6 +304,13 @@ def status() -> dict[str, Any]:
     }
 
 
+health_watch = health.HealthWatch(overview.bridge_status, cameras.list_cameras, storage)
+
+
+def watch_charts() -> dict[str, Any]:
+    return overview.overview() | {"health": health_watch.problems()}
+
+
 def nearby() -> dict[str, Any]:
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
     enrolled = files.read_json(files.DEVICES, {})
@@ -390,6 +401,35 @@ def add_camera(body: dict[str, Any]) -> None:
     )
 
 
+def quality() -> dict[str, Any]:
+    """Picture quality of each Tapo camera, and what its last recording was like."""
+    settings = files.load_settings()
+    health = overview.camera_health()
+    can_lighten = cameras.can_lighten(settings["mode"])
+    return {
+        "cameras": {
+            name: {
+                "quality": chosen,
+                "recording": health.get(name, {}).get("recording"),
+            }
+            for name, chosen in cameras.qualities().items()
+        },
+        "light_video": settings["light_video"] if can_lighten else None,
+    }
+
+
+def set_quality(body: dict[str, Any]) -> None:
+    cameras.set_quality(
+        str(body.get("name")), str(body.get("quality")), files.load_settings()["mode"]
+    )
+
+
+def set_light_video(body: dict[str, Any]) -> None:
+    if type(body.get("enabled")) is not bool:
+        raise RequestError("Choose on or off")
+    cameras.set_light_video(body["enabled"])
+
+
 def camera_network() -> dict[str, Any]:
     settings = camera_net.load()
     if settings is None:
@@ -449,18 +489,22 @@ READ = {
     "/api/protection": protection,
     "/api/clips": clips,
     "/api/watch": watch.summary,
-    "/api/overview": overview.overview,
+    "/api/overview": watch_charts,
+    "/api/health": health_watch.view,
     "/api/vehicles": watch.vehicles,
     "/api/cameras": cameras.list_cameras,
+    "/api/cameras/quality": quality,
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
     "/api/copies": copies.view,
     "/api/cases": cases.view,
+    "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
     "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
+PLATES = "/api/plates"
 INCIDENTS = "/api/incidents"
 CASES = "/api/cases"
 CHANGE = {
@@ -476,6 +520,8 @@ CHANGE = {
     "/api/watch/seen": watch.dismiss_camera_alerts,
     "/api/cameras/add": add_camera,
     "/api/cameras/remove": remove_camera,
+    "/api/cameras/quality": set_quality,
+    "/api/cameras/light-video": set_light_video,
     "/api/camera-network/internet": set_camera_internet,
     "/api/motion-live": set_motion_live,
     "/api/phones/code": phones.make_code,
@@ -516,6 +562,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, answer)
         elif self.path == BLUETOOTH and bluetooth_view:
             self._send_json(200, bluetooth_view.view())
+        elif self.path.startswith(f"{PLATES}/"):
+            if found := plates_view.detail(self.path.removeprefix(f"{PLATES}/")):
+                self._send_json(200, found)
+            else:
+                self._send_json(404, {"error": "Nothing is saved about this plate"})
+        elif photo := plates_view.file(self.path):
+            if photo.exists():
+                self._send(200, photo.read_bytes(), "image/jpeg", keep=True)
+            else:
+                self._send_json(404, {"error": "No picture"})
         elif self.path.startswith(f"{INCIDENTS}/"):
             self._send_incident(self.path.removeprefix(f"{INCIDENTS}/"))
         elif path := incidents_view.file(self.path.removesuffix(".jpg")):
@@ -564,6 +620,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith(f"{INCIDENTS}/"):
             name = self.path.removeprefix(f"{INCIDENTS}/")
             action = partial(incidents_view.act, name)
+        if self.path.startswith(f"{PLATES}/"):
+            action = partial(plates_view.act, self.path.removeprefix(f"{PLATES}/"))
         if self.path.startswith(f"{CASES}/"):
             action = partial(cases.act, self.path.removeprefix(f"{CASES}/"))
         if action is None:
@@ -685,6 +743,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
+    threading.Thread(target=health_watch.run, daemon=True).start()
     if not files.on_windows():
         threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()

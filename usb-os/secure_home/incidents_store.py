@@ -5,7 +5,8 @@ minutes late, so one may join, start or connect incidents that already exist.
 
 Unsaved incidents are deleted on a schedule. Saved ones are kept. There is no
 place here for a device address. Only the owner links incidents, in a case, and
-the only thing compared between incidents is a license plate.
+the only thing compared between incidents is a license plate. The same file holds the
+log of plates, which has its own schedule.
 """
 
 import json
@@ -100,6 +101,48 @@ CREATE TABLE IF NOT EXISTS case_incidents (
     -- Whether the incident is only saved because a case needs it
     kept_by_case INTEGER NOT NULL,
     PRIMARY KEY (case_id, incident)
+);
+-- One row for each vehicle whose plate was read. See plates.py and plates_view.py
+CREATE TABLE IF NOT EXISTS sightings (
+    event TEXT PRIMARY KEY,
+    -- As the camera read it. Empty once the owner has deleted it
+    reading TEXT NOT NULL,
+    corrected TEXT,
+    start REAL NOT NULL,
+    end REAL,
+    camera TEXT NOT NULL,
+    score REAL,
+    clip TEXT,
+    video INTEGER NOT NULL DEFAULT 0,
+    listed TEXT,
+    correction TEXT,
+    color TEXT,
+    make TEXT,
+    model TEXT,
+    type TEXT,
+    trailer TEXT,
+    photo INTEGER NOT NULL DEFAULT 0,
+    photo_tries INTEGER NOT NULL DEFAULT 0,
+    photo_next REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS sightings_start ON sightings (start);
+-- What the owner wrote about a plate
+CREATE TABLE IF NOT EXISTS plates (
+    plate TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    note TEXT NOT NULL,
+    known INTEGER NOT NULL
+);
+-- Readings that the owner joined to a plate
+CREATE TABLE IF NOT EXISTS plate_readings (
+    reading TEXT PRIMARY KEY,
+    plate TEXT NOT NULL
+);
+-- Plates that look alike but belong to different vehicles
+CREATE TABLE IF NOT EXISTS plates_apart (
+    one TEXT NOT NULL,
+    other TEXT NOT NULL,
+    PRIMARY KEY (one, other)
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -333,7 +376,7 @@ class Store:
         cases = self.database.execute(
             "SELECT plate, name FROM cases WHERE plate != '' AND closed IS NULL"
         )
-        watched = {plain_plate(row["plate"]): row["name"] for row in cases}
+        watched = {self.joined_plate(row["plate"]): row["name"] for row in cases}
         before = {
             plain_plate(s.data["plate"])
             for other, s in self.unfamiliar_vehicles()
@@ -354,6 +397,20 @@ class Store:
             " AND ifnull(json_extract(data, '$.plate'), '') != ''"
         )
         return [(row["incident"], _signal(row)) for row in rows]
+
+    def vehicles(self) -> list[Signal]:
+        rows = self.database.execute(
+            f"SELECT {SIGNAL_COLUMNS} FROM signals WHERE kind = 'vehicle'"
+        )
+        return [_signal(row) for row in rows]
+
+    def joined_plate(self, plate: str) -> str:
+        """The plate the owner joined this one to, or the plate itself."""
+        plain = plain_plate(plate)
+        row = self.database.execute(
+            "SELECT plate FROM plate_readings WHERE reading = ?", (plain,)
+        ).fetchone()
+        return row["plate"] if row else plain
 
     def incident(self, incident: int) -> sqlite3.Row | None:
         return self.database.execute(

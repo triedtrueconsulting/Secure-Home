@@ -1,11 +1,12 @@
 import { drawProtection } from "./protection.js";
-import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawVehicles, drawWatch, newestAlert, readable } from "./watch.js";
+import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, newestAlert, readable } from "./watch.js";
 import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
 
 const REFRESH_SECONDS = 5;
 // The Watch page asks for pictures and activity, which takes more work than the status.
 const WATCH_SECONDS = 20;
 const VEHICLES_SECONDS = 60;
+const HEALTH_SECONDS = 20;
 // Live video is the dashboard's biggest use of power, so it stops when nobody is there.
 const SLEEP_AFTER_SECONDS = 600;
 const FRIGATE = "http://127.0.0.1:5000/";
@@ -25,7 +26,10 @@ let enrolling = null;
 let bluetoothShown = false;
 let incidents = null;
 let cases = null;
+let plates = null;
 let sounds = null;
+let drawHealth = null;
+let healthAt = 0;
 let powerAction = null;
 let motionShown = null;
 
@@ -141,9 +145,14 @@ async function openIncident(id) {
 async function showCases() {
   if (!cases) {
     const { mount } = await import("/cases.js");
-    cases = mount($("#cases"), { openIncident });
+    cases = mount($("#cases"), { openIncident, openPlate });
   }
   await cases.refresh();
+}
+
+async function openCases(change) {
+  await open("cases");
+  await change(cases);
 }
 
 async function showSounds() {
@@ -152,6 +161,15 @@ async function showSounds() {
     sounds = mount($("#sounds"), { get, post });
   }
   await sounds.refresh();
+}
+
+async function showHealth() {
+  // It is only checked once a minute, and a week of readings is a lot to send.
+  if (status.time - healthAt < HEALTH_SECONDS) return;
+  drawHealth ??= (await import("/health.js")).drawHealth;
+  const health = await get("/api/health");
+  if (changed("health", health)) drawHealth($("#health"), health);
+  healthAt = health.time ? status.time : 0;
 }
 
 async function loadWatch() {
@@ -187,14 +205,35 @@ async function showWatch() {
   drawWatch($("#now"), $("#history"), status, watched.data, { seen: markSeen, playClip, openIncident });
 }
 
+async function mountPlates() {
+  const { mount } = await import("/plates.js");
+  plates ??= mount($("#vehicles"), {
+    openIncident,
+    openCase: (id) => openCases((page) => page.show(id)),
+    startCase: (values) => openCases((page) => page.start(values)),
+  });
+}
+
 /** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
 async function showVehicles() {
-  if (status.mode !== "full" || status.frigate !== "running") return;
-  if (status.time - vehiclesAt < VEHICLES_SECONDS) return;
-  vehiclesAt = status.time;
-  const { available, vehicles } = await get("/api/vehicles");
-  $("[data-tab=vehicles]").hidden = !available;
-  if (available && changed("vehicles", vehicles)) drawVehicles($("#vehicles"), vehicles);
+  let vehicles;
+  if (status.mode === "full" && status.frigate === "running" && status.time - vehiclesAt >= VEHICLES_SECONDS) {
+    vehiclesAt = status.time;
+    const log = await get("/api/vehicles");
+    vehicles = log.vehicles;
+    // Saved plates can be looked at even without that build.
+    if (log.available || (await get("/api/plates")).plates.length) $("[data-tab=vehicles]").hidden = false;
+    if (!plates && log.available) await mountPlates();
+  }
+  if (tab === "vehicles") {
+    if (!plates) await mountPlates();
+    await plates.refresh(vehicles);
+  } else if (plates && vehicles) plates.keep(vehicles);
+}
+
+async function openPlate(text) {
+  await open("vehicles");
+  await plates.show(text);
 }
 
 async function showViews() {
@@ -333,19 +372,82 @@ async function showSystem() {
   showCopies(await get("/api/copies"));
   if (!status.windows) showUpdate(await get("/api/update"));
   const cameras = Object.entries(await get("/api/cameras"));
-  fillTable("#tapo", cameras.map(([name, host]) => [
-    name, host,
-    button("Remove", async () => {
-      await post("/api/cameras/remove", { name });
-      await refresh();
-    }),
-  ]), "No Tapo cameras yet.");
+  showTapo(cameras, await get("/api/cameras/quality"));
   $("#own-address").textContent = status.address ?? "secure-home.local";
   $("#streams").replaceChildren(...cameras.map(([name]) => {
     const item = document.createElement("li");
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
     return item;
   }));
+}
+
+const QUALITIES = {
+  full: "Best quality",
+  auto: "Lower on low battery",
+  low: "Always lower",
+};
+
+function showTapo(cameras, { cameras: quality, light_video: light }) {
+  $("#quality-hint").hidden = !cameras.length;
+  $("#light-video").hidden = light === null;
+  const box = $("#light-video input");
+  if (!box.disabled) box.checked = Boolean(light);
+  // Drawing the table again would close a list that is open.
+  if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
+  if (!changed("tapo", cameras, quality)) return;
+  fillTable("#tapo", cameras.map(([name, host]) => [
+    cameraName(name, host), qualityChoice(name, quality[name] ?? { quality: "full" }),
+    button("Remove", async () => {
+      await post("/api/cameras/remove", { name });
+      await refresh();
+    }),
+  ]), "No Tapo cameras yet.");
+}
+
+function cameraName(name, host) {
+  const cell = document.createElement("div");
+  const address = document.createElement("p");
+  address.className = "hint";
+  address.textContent = host;
+  cell.append(name, address);
+  return cell;
+}
+
+/** The list to choose a camera's quality from, and what its last recording was like. */
+function qualityChoice(name, { quality, recording }) {
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Recording quality of ${readable(name)}`);
+  select.append(...Object.entries(QUALITIES).map(([value, label]) => new Option(label, value)));
+  select.value = quality;
+  select.addEventListener("change", async () => {
+    const error = $("#quality-error");
+    error.textContent = "";
+    select.disabled = true;
+    try {
+      await post("/api/cameras/quality", { name, quality: select.value });
+    } catch (problem) {
+      select.value = quality;
+      error.textContent = problem.message;
+    }
+    select.disabled = false;
+    select.blur();
+    await refresh();
+  });
+  const cell = document.createElement("div");
+  cell.append(select);
+  if (quality !== "full") {
+    const warning = document.createElement("p");
+    warning.className = "hint";
+    warning.textContent = "Plates may not be readable";
+    cell.append(warning);
+  }
+  if (recording) {
+    const last = document.createElement("p");
+    last.className = "hint";
+    last.textContent = `Last recording: ${recording.width} x ${recording.height}, ${recording.mb_per_minute} MB a minute`;
+    cell.append(last);
+  }
+  return cell;
 }
 
 /** The switches that only the Windows app has. */
@@ -507,6 +609,7 @@ async function refresh() {
   if (tab === "cases") await showCases();
   if (tab === "nearby") await showNearby();
   if (tab === "sounds") await showSounds();
+  if (tab === "health") await showHealth();
   if (tab === "system") await showSystem();
 }
 
@@ -664,6 +767,18 @@ $("#motion-live input").addEventListener("change", async (event) => {
   } catch (problem) {
     error.textContent = problem.message;
   }
+});
+$("#light-video input").addEventListener("change", async ({ target: box }) => {
+  const error = $("#light-video .error");
+  error.textContent = "";
+  box.disabled = true;
+  try {
+    await post("/api/cameras/light-video", { enabled: box.checked });
+  } catch (problem) {
+    box.checked = !box.checked;
+    error.textContent = problem.message;
+  }
+  box.disabled = false;
 });
 for (const box of document.querySelectorAll("#ai input")) {
   box.addEventListener("change", async () => {

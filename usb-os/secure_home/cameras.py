@@ -24,6 +24,9 @@ CPU_INFO = Path("/proc/cpuinfo")
 MAX_CAMERAS = 3
 # Space for played clips. In Lite mode they are the only recordings.
 CLIPS_GB = {"lite": 12}
+# Picture quality of a Tapo camera: always the best, the camera's smaller picture only
+# while its battery is low, or always the smaller one. The bridge knows the same words.
+QUALITIES = ("full", "auto", "low")
 
 BASE_FRIGATE_CONFIG = """\
 # Made by Secure-Home. You can change it here or in Frigate's own settings.
@@ -89,6 +92,59 @@ def list_cameras() -> dict[str, str]:
     return {name: camera["host"] for name, camera in saved["cameras"].items()}
 
 
+def qualities() -> dict[str, str]:
+    try:
+        saved = yaml.safe_load(files.TAPO_CONFIG.read_text()) or {}
+    except FileNotFoundError:
+        return {}
+    return {
+        name: camera.get("quality", "full") for name, camera in saved["cameras"].items()
+    }
+
+
+def set_quality(name: str, quality: str, mode: str) -> None:
+    chosen = qualities()
+    if name not in chosen:
+        raise CameraError("There is no camera with that name")
+    if quality not in QUALITIES:
+        raise CameraError("Choose one of the qualities in the list")
+    if chosen[name] == quality:
+        return
+    _save(list_cameras(), mode, chosen | {name: quality})
+    _restart(["secure-home-clips" if mode == "lite" else "secure-home-bridge"])
+
+
+def can_lighten(mode: str) -> bool:
+    """Whether Frigate gets a larger video that could be made smaller."""
+    return files.on_windows() and mode == "full"
+
+
+def set_light_video(enabled: bool) -> None:
+    settings = files.load_settings()
+    mode = settings["mode"]
+    if not can_lighten(mode):
+        raise CameraError("This computer already uses the smaller video")
+    if settings["light_video"] == enabled:
+        return
+    before = detect_size()
+    files.save_settings(settings | {"light_video": enabled})
+    names = list_cameras()
+    if not names:
+        return
+    _save(names, mode)
+
+    def resize(config: dict) -> None:
+        width, height = detect_size()
+        for name in names:
+            detect = ((config.get("cameras") or {}).get(name) or {}).get("detect") or {}
+            # A size that somebody chose in Frigate stays as it is.
+            if (detect.get("width"), detect.get("height")) == before:
+                detect |= {"width": width, "height": height}
+
+    _edit_frigate(resize)
+    restart_services(mode)
+
+
 def add_camera(name: str, host: str, password: str, mode: str) -> None:
     cameras = list_cameras()
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name):
@@ -146,15 +202,30 @@ def restart_services(mode: str) -> None:
         "screen": ["secure-home-bridge"],
     }.get(mode, [])
     if services:
-        subprocess.run(["systemctl", "--no-block", "restart", *services], check=True)
+        _restart(services)
 
 
-def _save(cameras: dict[str, str], mode: str) -> None:
+def _restart(services: list[str]) -> None:
+    subprocess.run(["systemctl", "--no-block", "restart", *services], check=True)
+
+
+def _save(
+    cameras: dict[str, str], mode: str, quality: dict[str, str] | None = None
+) -> None:
+    quality = quality or qualities()
     if not cameras:
         files.TAPO_CONFIG.unlink(missing_ok=True)
         return
     config = {
-        "cameras": {name: {"host": host} for name, host in cameras.items()},
+        "cameras": {
+            name: {"host": host}
+            | (
+                {"quality": quality[name]}
+                if quality.get(name, "full") != "full"
+                else {}
+            )
+            for name, host in cameras.items()
+        },
         "width": WIDTH,
         "height": HEIGHT,
         "fps": FPS,
@@ -163,6 +234,8 @@ def _save(cameras: dict[str, str], mode: str) -> None:
         config["max_gb"] = CLIPS_GB[mode]
     if files.on_windows():
         config |= windows.BRIDGE | {"max_gb": windows.CLIPS_GB}
+        if files.load_settings()["light_video"]:
+            config |= {"width": WIDTH, "height": HEIGHT, "fps": FPS}
     # The bridge runs without administrator rights and has to read this.
     files.write_text(files.TAPO_CONFIG, yaml.safe_dump(config, sort_keys=False), 0o644)
 
@@ -189,8 +262,10 @@ def detect_size() -> tuple[int, int]:
     """The picture Frigate searches. Recordings keep their full size."""
     if core_count() < ENOUGH_CORES:
         return SMALL_WIDTH, SMALL_HEIGHT
-    # A larger picture, so that plates and faces can be read further away
-    return windows.DETECT if files.on_windows() else (WIDTH, HEIGHT)
+    if files.on_windows() and not files.load_settings()["light_video"]:
+        # A larger picture, so that plates and faces can be read further away
+        return windows.DETECT
+    return WIDTH, HEIGHT
 
 
 def _add_to_frigate(config: dict, name: str) -> None:

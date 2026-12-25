@@ -264,6 +264,32 @@ class ControlTest(unittest.TestCase):
         bridge = yaml.safe_load(files.TAPO_CONFIG.read_text())
         self.assertEqual((bridge["width"], bridge["height"]), (1280, 720))
 
+    def test_choosing_a_lower_quality(self):
+        files.write_json(files.SETTINGS, {"mode": "lite"})
+        for name, host in (("barn", "192.168.1.50"), ("gate", "192.168.1.51")):
+            camera = {"name": name, "host": host, "password": "p"}
+            self.assertEqual(self.post("/api/cameras/add", camera)[0], 200)
+        path = "/api/cameras/quality"
+        self.assertEqual(self.post(path, {"name": "barn", "quality": "auto"})[0], 200)
+        # Adding or removing another camera keeps the choice.
+        self.post("/api/cameras/remove", {"name": "gate"})
+        saved = yaml.safe_load(files.TAPO_CONFIG.read_text())
+        barn = {"host": "192.168.1.50", "quality": "auto"}
+        self.assertEqual(saved["cameras"], {"barn": barn})
+        self.assertEqual(saved["max_gb"], 12)
+        _, answer = self.request("GET", path)
+        self.assertEqual(
+            json.loads(answer),
+            {
+                "cameras": {"barn": {"quality": "auto", "recording": None}},
+                "light_video": None,
+            },
+        )
+        for wrong in ({"name": "x", "quality": "low"}, {"name": "barn"}):
+            self.assertEqual(self.post(path, wrong)[0], 400)
+        light = "/api/cameras/light-video"
+        self.assertEqual(self.post(light, {"enabled": True})[0], 400)
+
     def test_camera_mistakes_are_explained(self):
         for change in ({"name": "../x"}, {"host": "barn"}, {"password": ""}):
             camera = {"name": "barn", "host": "192.168.1.50", "password": "p"} | change

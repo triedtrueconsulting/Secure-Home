@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import files
+from . import files, plates
 from . import incidents_sources as sources
 from . import incidents_store as stores
 from .incidents_score import Signal
@@ -61,13 +61,21 @@ class Joiner:
             found += sources.bluetooth_signals(since)
         except sqlite3.Error as error:
             logger.warning("Could not read the Bluetooth log: %s", error)
-        found += self._ask_frigate(settings, clips, long_look, now)
+        seen = self._ask_frigate(settings, clips, long_look, now)
+        plates.remember(self.store, seen)
+        found += plates.Names(self.store).apply(seen)
         touched = self.store.add(found, now)
         self._rate_again_after_changes(now)
         for incident in sorted(touched):
             self.alert(incident, now)
         if long_look:
             self.store.delete_old(now, settings["kept_days"])
+            plates.tidy(self.store, now, settings)
+            if self.store.get("frigate") == "running":
+                try:
+                    plates.read_past(self.store, self.frigate, settings, now)
+                except (OSError, ValueError, KeyError) as error:
+                    logger.warning("Could not read past visits yet: %s", error)
             self._last_long_look = time.monotonic()
 
     def _ask_frigate(
@@ -281,6 +289,7 @@ def main() -> None:
                 now = time.time()
                 joiner.look(now)
                 keeper.keep(now)
+                plates.keep_photos(store, joiner.frigate, now)
             except (OSError, sqlite3.Error) as error:
                 logger.warning("Will try again: %s", error)
             # One unreadable record must not stop everything else from being joined.

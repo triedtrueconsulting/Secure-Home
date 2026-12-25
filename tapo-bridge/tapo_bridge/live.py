@@ -12,12 +12,13 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from typing import Any
 
-from .camera import CameraBusyError
+from .camera import CameraBusyError, DownloadError
 from .clips import Clip, ClipStore
 from .shared import SharedCamera
 from .stream import LiveStream
-from .video import save
+from .video import describe, save
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,8 @@ MAX_RESUMES = 3
 MIN_RESUME_SECONDS = 5
 # With less than this, a recording that could not be saved was too big.
 FULL_BYTES = 50_000_000
+# After a camera didn't send its smaller picture, don't lose time asking for it again.
+REFUSED_SECONDS = 24 * 3600
 
 
 class LiveRefusedError(Exception):
@@ -53,6 +56,7 @@ class LiveView:
         max_bytes: int | None = None,
         on_recorded: Callable[[], object] = lambda: None,
         on_failed: Callable[[str], object] = lambda reason: None,
+        quality: str = "full",
     ) -> None:
         self._camera = camera
         self._min_battery = min_battery
@@ -61,6 +65,10 @@ class LiveView:
         self._max_bytes = max_bytes
         self._on_recorded = on_recorded
         self._on_failed = on_failed
+        self._quality = quality
+        self._refused_at: float | None = None
+        # Picture size and data of the newest recording, to see what a setting does
+        self.last_recording: dict[str, Any] | None = None
         self._resumes = 0
         self._sessions: deque[tuple[float, float]] = deque()
         self._recordings: deque[float] = deque()
@@ -98,6 +106,25 @@ class LiveView:
         if battery is not None and battery < self._min_battery:
             return f"The battery is at {battery}%, live view is off"
         return None
+
+    def warnings(self) -> list[str]:
+        if self._refused_small():
+            return [
+                "The camera did not send its smaller picture, so it records in full "
+                "quality"
+            ]
+        return []
+
+    def _refused_small(self) -> bool:
+        at = self._refused_at
+        return at is not None and time.monotonic() - at < REFUSED_SECONDS
+
+    def _wants_small(self) -> bool:
+        if self._quality == "full" or self._refused_small():
+            return False
+        battery = self._camera.battery
+        low = battery is not None and battery <= LOW_BATTERY
+        return self._quality == "low" or low
 
     def watch_recording(self, write: Callable[[bytes], object]) -> None:
         """Send what is being recorded now to write. This never wakes the camera."""
@@ -220,13 +247,22 @@ class LiveView:
             if now >= self._until or not (self._recording or self._viewers):
                 raise BrokenPipeError  # makes the camera go back to sleep
 
-        error = self._receive(write)
+        stream.small = self._wants_small()
+        error = self._receive(write, stream.small)
         with self._lock:
-            again = self._recording and stream.started_at is None
+            # A viewer can try again, but a missing smaller picture is not their fault.
+            wanted = self._recording or stream.small
+            again = wanted and stream.started_at is None
         # Trying a wrong password again and again locks the camera.
         if again and error and not re.search("auth|suspen", str(error).lower()):
             time.sleep(RETRY_SECONDS)
-            error = self._receive(write)
+            # In full quality now, because a large picture is better than none.
+            refused = stream.small and isinstance(error, DownloadError)
+            stream.small = False
+            error = self._receive(write, small=False)
+            if refused and stream.started_at:
+                logger.warning("The camera did not send its smaller picture")
+                self._refused_at = time.monotonic()
         with self._lock:
             recording = self._recording
             self._stream, self._recording = None, False
@@ -239,9 +275,11 @@ class LiveView:
         finally:
             stream.path.unlink(missing_ok=True)
 
-    def _receive(self, write: Callable[[bytes], object]) -> Exception | None:
+    def _receive(
+        self, write: Callable[[bytes], object], small: bool
+    ) -> Exception | None:
         try:
-            self._camera.live(write, MAX_SECONDS)
+            self._camera.live(write, MAX_SECONDS, small)
         # pytapo raises plain Exception for most camera errors
         except Exception as problem:
             return problem
@@ -274,6 +312,8 @@ class LiveView:
             )
             finished = self._store.incoming / clip.filename
             if save(stream.path, finished):
+                if found := describe(finished):
+                    self.last_recording = found | {"small": stream.small}
                 if stream.taken:
                     stream.taken.wait(MAX_SECONDS)
                 self._store.add(finished, clip)

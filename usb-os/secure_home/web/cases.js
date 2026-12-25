@@ -27,7 +27,7 @@ const localDay = (seconds) => {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 };
 
-function picture(address, words = "No picture") {
+export function picture(address, words = "No picture") {
   const media = make("span", { className: "media" }, make("span", { textContent: words }));
   if (address) {
     const image = make("img", { src: address, alt: "", loading: "lazy" });
@@ -48,7 +48,7 @@ function columns(counts, label, words) {
   }));
 }
 
-function patterns(starts) {
+export function patterns(starts) {
   const hours = new Array(24).fill(0);
   const days = new Array(7).fill(0);
   const places = new Map();
@@ -93,7 +93,7 @@ function daysSeen(times, days) {
     ...listed.map((date) => make("i", { className: seen.has(date) ? "came" : "" })));
 }
 
-export function mount(root, { openIncident }) {
+export function mount(root, { openIncident, openPlate }) {
   let page = null;
   let chosen = null; // the case that is open
   let form = null; // the entries of a form that is being filled in, or null
@@ -136,6 +136,7 @@ export function mount(root, { openIncident }) {
         make("span", { className: "facts", textContent: `Last on ${when(one.visits.at(-1))}, at ${one.places.join(" and ")}` }),
         daysSeen(one.visits, span),
         make("small", { textContent: `Past ${plural(span, "day")}, with today on the right` }),
+        button("Everything about this plate", () => openPlate(one.plate), { className: "quiet" }),
         one.case ? button("Open its case", () => go(one.case), { className: "quiet" })
           : button("Start a case", () => edit({ kind: "vehicle", name: `Vehicle ${one.plate}`, plate: one.plate, look: capital(readable(one.looks)), incidents: one.incidents })))));
     const cases = page.cases.map((one) => {
@@ -200,6 +201,7 @@ export function mount(root, { openIncident }) {
       make("section", { className: "panel profile" }, picture(cover?.picture, "Add an incident with a picture"),
         make("div", { className: "about" }, make("span", { className: "tag", textContent: one.closed ? `Closed on ${day(one.closed)}` : KINDS[one.kind] }),
           make("dl", {}, ...facts),
+          one.plate ? button("Everything about this plate", () => openPlate(one.plate), { className: "quiet" }) : "",
           one.plate && !one.closed ? make("p", { className: "hint", textContent: "You get an urgent alert if a camera reads this plate again." }) : "")),
       one.incidents.length >= 3 ? make("div", { style: "margin-top: 14px" }, patterns(one.incidents)) : "",
       make("div", { className: "columns" },
@@ -267,5 +269,5 @@ export function mount(root, { openIncident }) {
     return [make("div", { className: "heading" }, make("h1", { textContent: isNew ? "Start a case" : "Edit case" })), make("section", { className: "panel" }, box)];
   }
 
-  return { refresh };
+  return { refresh, show: go, start: edit };
 }

@@ -182,16 +182,28 @@ class TapoCamera:
             if reply.get("error_code") == 0 and reply.get("method") in requests
         }
 
-    def live(self, write: Callable[[bytes], object], seconds: float) -> None:
-        """Pass live MPEG-TS video to write until the time is up."""
+    def live(
+        self, write: Callable[[bytes], object], seconds: float, small: bool = False
+    ) -> None:
+        """Pass live MPEG-TS video to write until the time is up.
+
+        A small picture gives the camera less to send, which saves its battery.
+        """
         # This may ask the camera something, which cannot be done inside asyncio.run.
         session = self._tapo.getMediaSession(StreamType.Stream)
-        asyncio.run(self._live(session, write, seconds))
+        asyncio.run(self._live(session, write, seconds, small))
 
     async def _live(
-        self, session, write: Callable[[bytes], object], seconds: float
+        self,
+        session,
+        write: Callable[[bytes], object],
+        seconds: float,
+        small: bool,
     ) -> None:
-        preview = {"audio": ["default"], "channels": [0], "resolutions": ["HD"]}
+        # The Tapo protocol has these two names for a camera's two live videos,
+        # whatever size they really are.
+        size = "VGA" if small else "HD"
+        preview = {"audio": ["default"], "channels": [0], "resolutions": [size]}
         payload = {
             "type": "request",
             "seq": 1,
