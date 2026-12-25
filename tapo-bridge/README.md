@@ -51,7 +51,7 @@ Another program can learn of motion right away from `http://localhost:8710/motio
 Each time the bridge has a camera awake for a check, it also reads the camera's settings and condition. This is one extra message, so it causes no extra wake-ups. Because quiet cameras are checked about once an hour, or every 12 hours without a card, the values can be that old.
 
 - **Settings:** add `settings` to a camera in `config.yml` to choose motion, person and vehicle detection, motion sensitivity, night vision, privacy mode and clip length. See `config.example.yml`. Restart the bridge after a change. It writes only what differs, at the next check.
-- **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state and clock error. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.
+- **Health:** the status page (see [below](#if-something-is-wrong)) shows Wi-Fi signal, microSD card state, clock error, the battery's temperature if the camera reports it, and how video arrived in the past day. It warns when privacy mode is on, motion detection is off, the card has a problem or the clock is wrong, because the camera would then miss or misdate an event.
 
 Picture resolution can't be changed here, because the camera library has no command for it.
 

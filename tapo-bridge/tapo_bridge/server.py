@@ -19,6 +19,7 @@ from .motion import MotionBoard
 from .player import Player
 from .settings import Caretaker
 from .speaker import Speaker, SpeakerRefusedError
+from .transfers import Transfers
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ class BridgeServer(ThreadingHTTPServer):
         live_views: dict[str, LiveView],
         board: MotionBoard | None = None,
         speakers: dict[str, Speaker] | None = None,
+        transfers: dict[str, Transfers] | None = None,
     ) -> None:
         super().__init__(address, Handler)
         self.players = players
@@ -49,6 +51,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.live_views = live_views
         self.board = board or MotionBoard()
         self.speakers = speakers or {}
+        self.transfers = transfers or {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -122,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({})
 
     def _send_status(self) -> None:
-        caretakers = self.server.caretakers
+        caretakers, transfers = self.server.caretakers, self.server.transfers
         status = {
             name: {
                 "battery": collector.battery,
@@ -131,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
                 "warnings": caretakers[name].warnings,
                 "camera": caretakers[name].state,
                 "camera_checked_minutes_ago": caretakers[name].minutes_since_check(),
+                "transfers": transfers[name].summary() if name in transfers else None,
             }
             for name, collector in self.server.collectors.items()
         }

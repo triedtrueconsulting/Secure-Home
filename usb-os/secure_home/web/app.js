@@ -6,6 +6,7 @@ const REFRESH_SECONDS = 5;
 // The Watch page asks for pictures and activity, which takes more work than the status.
 const WATCH_SECONDS = 20;
 const VEHICLES_SECONDS = 60;
+const HEALTH_SECONDS = 20;
 // Live video is the dashboard's biggest use of power, so it stops when nobody is there.
 const SLEEP_AFTER_SECONDS = 600;
 const FRIGATE = "http://127.0.0.1:5000/";
@@ -26,6 +27,8 @@ let bluetoothShown = false;
 let incidents = null;
 let cases = null;
 let sounds = null;
+let drawHealth = null;
+let healthAt = 0;
 let powerAction = null;
 let motionShown = null;
 
@@ -152,6 +155,15 @@ async function showSounds() {
     sounds = mount($("#sounds"), { get, post });
   }
   await sounds.refresh();
+}
+
+async function showHealth() {
+  // It is only checked once a minute, and a week of readings is a lot to send.
+  if (status.time - healthAt < HEALTH_SECONDS) return;
+  drawHealth ??= (await import("/health.js")).drawHealth;
+  const health = await get("/api/health");
+  if (changed("health", health)) drawHealth($("#health"), health);
+  healthAt = health.time ? status.time : 0;
 }
 
 async function loadWatch() {
@@ -507,6 +519,7 @@ async function refresh() {
   if (tab === "cases") await showCases();
   if (tab === "nearby") await showNearby();
   if (tab === "sounds") await showSounds();
+  if (tab === "health") await showHealth();
   if (tab === "system") await showSystem();
 }
 

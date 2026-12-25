@@ -50,6 +50,18 @@ class FakeTransport:
             "getNightVisionModeConfig": {
                 "image": {"switch": {"night_vision_mode": "md_night_vision"}}
             },
+            # Answer of a C420, from github.com/JurajNyiri/pytapo/issues/105
+            "getBatteryStatus": {
+                "battery": {
+                    "status": {
+                        "power_mode": "BATTERY",
+                        "battery_percent": 87,
+                        "battery_charging": "NO",
+                        "battery_temperature": -12,
+                        "battery_overheated": False,
+                    }
+                }
+            },
             "getClipsConfig": {
                 "clips": {
                     "config": {
@@ -139,6 +151,9 @@ class TestCaretaker(unittest.TestCase):
                 "clip_seconds": 20,
                 "sd_card": "normal",
                 "wifi_signal_dbm": -61,
+                "battery_temperature": -12,
+                "battery_charging": False,
+                "battery_overheated": False,
             },
         )
 
