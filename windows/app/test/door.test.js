@@ -112,6 +112,17 @@ test("asks the engine for its state", async (t) => {
   await assert.rejects(door.getJson("/good"), /not ready/);
 });
 
+test("waits until the dashboard answers", async (t) => {
+  let asked = 0;
+  const door = await engine(t, { control: pages((_request, answer) => { asked += 1; answer.statusCode = asked < 3 ? 502 : 200; answer.end("{}"); }) });
+  assert.equal(await door.answers(5), true);
+  assert.equal(asked, 3);
+  asked = -1000;
+  const waiting = door.answers(5);
+  door.place = null;
+  assert.equal(await waiting, false);
+});
+
 test("one phone can't take every connection", async (t) => {
   const door = await engine(t, { phones: (socket) => socket.pipe(socket) });
   const probe = net.createServer();

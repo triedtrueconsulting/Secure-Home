@@ -93,7 +93,10 @@ make_payload() {
     cp "$units/secure-home-$unit.service" "$payload/etc/systemd/system/"
   done
   # Started by secure-home.target here, once Windows has said what the PC looks like.
-  sed -i '/^\[Install\]/,$d' "$payload"/etc/systemd/system/secure-home-*.service
+  # Each needs the condition itself: a target's Wants start even if its own is not met,
+  # and a program that starts too early keeps the wrong time zone, so night is wrong.
+  sed -i -e '/^\[Install\]/,$d' -e '/^\[Unit\]/a ConditionPathExists=/etc/secure-home/ready' \
+    "$payload"/etc/systemd/system/secure-home-*.service
   cp "$repo/usb-os/rootfs/usr/local/sbin/secure-home-mode" "$payload/usr/local/sbin/"
   chmod +x "$payload"/usr/local/sbin/* "$payload/usr/lib/secure-home/link"
   cp -r "$repo/usb-os/secure_home" "$repo/tapo-bridge/tapo_bridge" "$payload/usr/lib/secure-home/"

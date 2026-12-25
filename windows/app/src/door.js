@@ -43,6 +43,20 @@ class Door {
     });
   }
 
+  /** Wait for the dashboard. Resolves to false if the connection to the engine changes first. */
+  async answers(wait = 1000) {
+    const { place } = this;
+    while (place && this.place === place) {
+      try {
+        await this.getJson("/api/status");
+        return this.place === place;
+      } catch {
+        await new Promise((resolve) => { setTimeout(resolve, wait); });
+      }
+    }
+    return false;
+  }
+
   getJson(path) {
     return new Promise((resolve, reject) => {
       const socket = this.open("control");

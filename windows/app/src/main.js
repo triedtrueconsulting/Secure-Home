@@ -243,7 +243,9 @@ function startEngine() {
   if (link) return;
   makeStorage();
   link = new Link(wsl, door, describe, log);
-  link.on("ready", () => {
+  link.on("ready", async () => {
+    // Opened too early, the window would show an empty error page and stay on it.
+    if (!(await door.answers())) return;
     ready = true;
     updateTray();
     if (shown === "starting") show("home");
