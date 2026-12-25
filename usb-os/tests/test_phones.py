@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import json
 import secrets
+import socket
 import ssl
 import tempfile
 import threading
@@ -54,6 +55,15 @@ class FakeControl(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.asked.append((self.path, self.headers["Content-Type"], body))
+        answer = b'{"error": "Silent mode is on"}'
+        self.send_response(400)
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
 
     def log_message(self, *_):
         pass
@@ -251,9 +261,62 @@ class PhonesTest(unittest.TestCase):
         self.board.collect()
         self.assertEqual(self.board.after(newest, 0)[0]["title"], "After")
 
+    def test_a_silent_stranger_does_not_keep_phones_out(self):
+        for _ in range(phones.MAX_CONNECTIONS):
+            silent = socket.create_connection(
+                ("127.0.0.1", self.server.server_port),
+                source_address=("127.0.0.2", 0),
+            )
+            self.addCleanup(silent.close)
+        places = self.server.places
+        for _ in range(100):
+            if places._open["127.0.0.2"] == phones.MAX_PER_ADDRESS:
+                break
+            time.sleep(0.02)
+        self.assertFalse(places.take("127.0.0.2"))
+        self.assertTrue(places.take("10.42.0.60"))
+
+    def test_strangers_leave_places_for_connected_phones(self):
+        places = phones.Places()
+        places.welcome("10.42.0.60")
+        strangers = [f"10.42.0.{100 + n}" for n in range(phones.MAX_STRANGERS + 1)]
+        taken = [places.take(address) for address in strangers]
+        self.assertEqual(taken, [True] * phones.MAX_STRANGERS + [False])
+        self.assertTrue(places.take("10.42.0.60"))
+        places.leave(strangers[0])
+        self.assertTrue(places.take(strangers[-1]))
+
+    def test_a_program_on_this_computer_may_pass_on_many(self):
+        places = phones.Places()
+        taken = [places.take("127.0.0.1") for _ in range(phones.MAX_CONNECTIONS + 1)]
+        self.assertEqual(taken, [True] * phones.MAX_CONNECTIONS + [False])
+
+    def test_refuses_a_body_without_an_honest_length(self):
+        for length in ("-1", "99999999", "4097", "x"):
+            link = self.connect()
+            link.putrequest("POST", "/v1/pair")
+            link.putheader("Content-Length", length)
+            link.endheaders()
+            self.assertEqual(link.getresponse().status, 400, length)
+
     def test_sending_never_fails(self):
         with mock.patch.object(alerts, "APP", self.spool / "missing"):
             alerts.send("Title", "Text")
+
+    def test_sounds_need_a_connected_phone(self):
+        body = json.dumps({"sound": "siren", "place": "Here"})
+        for token, expected in (("wrong", 401), (self.paired(), 400)):
+            link = self.connect()
+            headers = {"Authorization": f"Bearer {token}"}
+            link.request("POST", "/v1/sounds/play", body, headers)
+            answer = link.getresponse()
+            self.assertEqual(answer.status, expected)
+            said = json.loads(answer.read())["error"]
+        self.assertEqual(said, "Silent mode is on")
+        self.assertEqual(
+            FakeControl.asked,
+            [("/api/sounds/play", "application/json", json.loads(body))],
+        )
 
 
 if __name__ == "__main__":

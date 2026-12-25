@@ -19,6 +19,8 @@ app=$here/app
 out=$here/build
 tools=${ANDROID_TOOLS_FOLDER:-/var/tmp/secure-home-android}
 central=https://repo1.maven.org/maven2
+# Google's copy of it, for when it refuses because of too many downloads
+copy=https://maven-central.storage-download.googleapis.com/maven2
 framework=$tools/android-all-14-robolectric-10818077.jar
 dx=$tools/dalvik-dx-16.0.1.jar
 MIN_ANDROID=26
@@ -27,7 +29,8 @@ TARGET_ANDROID=34
 fetch() {
   local file=$tools/${1##*/}
   [ -f "$file" ] || {
-    curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -o "$file.part" "$central/$1"
+    curl -fsSL -o "$file.part" "$central/$1" ||
+      curl -fsSL --retry 5 --retry-delay 60 --retry-all-errors -o "$file.part" "$copy/$1"
     echo "$2  $file.part" | sha256sum -c --quiet
     mv "$file.part" "$file"
   }

@@ -164,7 +164,11 @@ class VisitLog:
             self._write(kept)
 
     def _write(self, visits: list[dict[str, Any]]) -> None:
-        files.write_json(self._path, visits)
+        try:
+            files.write_json(self._path, visits)
+        except OSError as error:
+            # Listening and alerting matter more than the log.
+            logger.warning("Could not save the visit: %s", error)
 
 
 def run_iw(*arguments: str) -> str:
@@ -288,7 +292,7 @@ def mark_in_frigate(camera: str) -> bool:
 def raise_alert(visit: dict[str, Any], now: float) -> None:
     if silent and silent.get():
         return
-    files.WAKE.write_text(str(now))
+    files.wake(now)
     if alerts:
         alerts.send(
             "Unknown Wi-Fi device at night",
@@ -328,7 +332,8 @@ class Guard:
 
     def check(self, now: float, watch: Watch | None = None) -> None:
         """Once a minute, with or without a listening adapter."""
-        if now < self._next_check:
+        # Further ahead than a minute means that the clock was set back.
+        if now < self._next_check <= now + 60:
             return
         self._next_check = now + 60
         wifi = self._settings["wifi"]
@@ -390,11 +395,11 @@ class Guard:
                 event["outcome"] = "silent" if quiet else "alert"
             logger.info("%s", event["title"])
         shown["outcome"] = event["outcome"]
-        self.log.save(shown)
         if new and event["outcome"] == "alert":
-            files.WAKE.write_text(str(event["start"]))
+            files.wake(event["start"])
             if alerts:
                 alerts.send(event["title"], event["detail"], urgent=True)
+        self.log.save(shown)
 
 
 def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
@@ -407,6 +412,9 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
     next_channel = next_minute = 0.0
     while True:
         now = time.time()
+        if turn_started > now + 1:  # the clock was set back
+            next_channel = next_minute = 0.0
+            turn_started = now
         if now >= next_channel:
             if channel and protect.turn_ended(channel, now - turn_started, now):
                 logger.info("Nothing from the camera network, restarting the adapter")

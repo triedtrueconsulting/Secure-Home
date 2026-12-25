@@ -10,7 +10,8 @@ the only thing compared between incidents is a license plate.
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -143,21 +144,28 @@ class Store:
     def __exit__(self, *_: object) -> None:
         self.database.close()
 
+    @contextmanager
+    def changing(self) -> Iterator[None]:
+        """Make several changes together, or none of them if something fails."""
+        self.database.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.database.execute("COMMIT")
+        except BaseException:
+            # After some errors, such as a full drive, SQLite has already undone it.
+            if self.database.in_transaction:
+                self.database.execute("ROLLBACK")
+            raise
+
     # Adding signals
 
     def add(self, signals: Iterable[Signal], now: float) -> set[int]:
         """Store new and changed signals. Returns the incidents they touched."""
         touched: set[int] = set()
-        self.database.execute("BEGIN IMMEDIATE")
-        try:
+        with self.changing():
             for signal in signals:
                 touched |= self._add(signal, now)
-            alive = {self._refresh(incident, now) for incident in touched} - {None}
-            self.database.execute("COMMIT")
-        except BaseException:
-            self.database.execute("ROLLBACK")
-            raise
-        return alive
+            return {self._refresh(incident, now) for incident in touched} - {None}
 
     def _add(self, signal: Signal, now: float) -> set[int]:
         row = self.database.execute(
@@ -385,30 +393,28 @@ class Store:
 
     def rate_all(self, now: float) -> None:
         """Score everything again, after the settings changed."""
-        self.database.execute("BEGIN IMMEDIATE")
-        for row in self.database.execute("SELECT id FROM incidents").fetchall():
-            self._rate(row["id"], now)
-        self.database.execute("COMMIT")
+        with self.changing():
+            for row in self.database.execute("SELECT id FROM incidents").fetchall():
+                self._rate(row["id"], now)
 
     def delete_old(self, now: float, days: float) -> None:
         """Delete everything past its time, except what is part of a saved incident."""
         limit = now - days * 86400
-        self.database.execute("BEGIN IMMEDIATE")
-        old = "SELECT id FROM incidents WHERE saved = 0 AND end < ?"
-        self.database.execute(
-            f"DELETE FROM signals WHERE incident IN ({old})", (limit,)
-        )
-        self.database.execute(
-            "DELETE FROM signals WHERE incident IS NULL AND ifnull(end, start) < ?"
-            " AND NOT EXISTS (SELECT 1 FROM incidents WHERE saved = 1"
-            " AND incidents.start - ? <= ifnull(signals.end, signals.start)"
-            " AND incidents.end + ? >= signals.start)",
-            (limit, GAP_SECONDS, GAP_SECONDS),
-        )
-        self.database.execute(
-            "DELETE FROM incidents WHERE saved = 0 AND end < ?", (limit,)
-        )
-        self.database.execute("COMMIT")
+        with self.changing():
+            old = "SELECT id FROM incidents WHERE saved = 0 AND end < ?"
+            self.database.execute(
+                f"DELETE FROM signals WHERE incident IN ({old})", (limit,)
+            )
+            self.database.execute(
+                "DELETE FROM signals WHERE incident IS NULL AND ifnull(end, start) < ?"
+                " AND NOT EXISTS (SELECT 1 FROM incidents WHERE saved = 1"
+                " AND incidents.start - ? <= ifnull(signals.end, signals.start)"
+                " AND incidents.end + ? >= signals.start)",
+                (limit, GAP_SECONDS, GAP_SECONDS),
+            )
+            self.database.execute(
+                "DELETE FROM incidents WHERE saved = 0 AND end < ?", (limit,)
+            )
 
 
 def _signal(row: sqlite3.Row) -> Signal:

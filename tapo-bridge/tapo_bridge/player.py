@@ -87,6 +87,10 @@ class Player(threading.Thread):
             except BrokenPipeError:
                 logger.error("%s: video encoder stopped, restarting", self.camera_name)
                 self._stopping.wait(5)
+            # Without this thread Frigate would never see the camera again.
+            except Exception:
+                logger.exception("%s: playing stopped, restarting", self.camera_name)
+                self._stopping.wait(5)
             finally:
                 encoder.kill()
                 with contextlib.suppress(BrokenPipeError):

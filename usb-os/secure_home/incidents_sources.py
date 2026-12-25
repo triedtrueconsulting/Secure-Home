@@ -74,16 +74,16 @@ def read_clips(camera_folder: Path, since: float) -> list[dict[str, Any]]:
     """The bridge's own list of clips, with when each was recorded and played."""
     found = []
     try:
-        lines = (camera_folder / "playback.jsonl").read_text().splitlines()
+        lines = (camera_folder / "playback.jsonl").read_text(errors="replace")
     except FileNotFoundError:
         return []
-    for line in lines:
+    for line in lines.splitlines():
         try:
             clip = json.loads(line)
-        except ValueError:
-            continue  # being written right now
-        if clip["recorded_end"] >= since:
-            found.append(clip)
+            if clip["recorded_end"] >= since:
+                found.append(clip)
+        except (ValueError, KeyError, TypeError):
+            continue  # being written right now, or cut short by a power cut
     return found
 
 

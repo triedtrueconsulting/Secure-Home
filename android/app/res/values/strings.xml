@@ -60,6 +60,14 @@
     <string name="disconnect_question">Disconnect this phone? It gets no more alerts until you enter a new code.</string>
     <string name="cancel">Cancel</string>
 
+    <!-- Sounds that play at the laptop or a camera -->
+    <string name="play_sounds">Play a sound</string>
+    <string name="sound_where">Where</string>
+    <string name="sound_stop">Stop</string>
+    <string name="sound_here">Playing %1$s</string>
+    <string name="sound_sent">Sending %1$s to %2$s. A sleeping camera needs a moment to wake up.</string>
+    <string name="sound_stopped">Stopped</string>
+
     <!-- Video -->
     <string name="live_waking">Waking the camera. This can take up to 30 seconds.</string>
     <string name="live_now">Live</string>

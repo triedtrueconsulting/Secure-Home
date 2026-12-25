@@ -1,17 +1,22 @@
 """Talk to one Tapo battery camera over the local network, using pytapo."""
 
 import asyncio
+import contextlib
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from pytapo import Tapo
 from pytapo.media_stream._utils import StreamType
 from pytapo.media_stream.downloader import Downloader
+from pytapo.media_stream.talk import Talk
+from pytapo.transport.pytapo.pytapo import pyTapo
 
 from .clips import Clip
 
@@ -21,6 +26,10 @@ logger = logging.getLogger(__name__)
 # further apart than this, so a clip is never taken twice because of it.
 SAME_CLIP_SECONDS = 10
 CLOCK_WARNING_SECONDS = 120
+DISCONNECTED = "disconnected"
+# The speaker of a C425 swallows more than the first second, according to pytapo.
+SPEAKER_WARM_UP_SECONDS = 2
+STOP_CHECK_SECONDS = 0.1
 
 
 class DownloadError(Exception):
@@ -29,6 +38,32 @@ class DownloadError(Exception):
 
 class CameraBusyError(Exception):
     """The camera is serving another viewer, such as the Tapo app."""
+
+
+class OldLoginError(Exception):
+    """Something at the camera's address asked for the login that gives away too much."""
+
+
+_offers_safe_login = pyTapo._isSecureConnection
+
+
+def _insist_on_safe_login(transport: pyTapo) -> bool:
+    """Never fall back to the old login.
+
+    It sends an unsalted hash of the Tapo account's password to whatever answers at
+    the camera's address, which can be another device on the Wi-Fi. With the newer
+    login, the camera has to show first that it knows the password.
+    """
+    if not _offers_safe_login(transport):
+        transport.isSecureConnectionCached = None  # ask again next time
+        raise OldLoginError(
+            "The camera did not offer the safe login, so no password was sent. "
+            "If this keeps happening, update the camera in the Tapo app"
+        )
+    return True
+
+
+pyTapo._isSecureConnection = _insist_on_safe_login
 
 
 def find_value(data: Any, key: str) -> Any:
@@ -164,8 +199,12 @@ class TapoCamera:
         }
         received = False
         session.set_window_size(50)
+        # pytapo takes the sound out of every piece, which nobody uses here. Its
+        # reader also gives up on some streams, and that would end the recording.
+        session._find_audio = lambda reader, data: None
         try:
             async with asyncio.timeout(seconds), session:
+                self._notice_disconnect(session)
                 async for reply in session.transceive(json.dumps(payload)):
                     if reply.mimetype == "video/mp2t":
                         received = True
@@ -173,6 +212,8 @@ class TapoCamera:
                             write(reply.plaintext)
                         except OSError:
                             return  # the viewer left
+                    elif reply.mimetype == DISCONNECTED:
+                        raise ConnectionError("The connection to the camera broke off")
                     elif reply.mimetype == "application/json":
                         self._check_live_reply(json.loads(reply.plaintext))
         except TimeoutError:
@@ -182,12 +223,52 @@ class TapoCamera:
             raise DownloadError("The camera sent no live video")
 
     @staticmethod
+    def _notice_disconnect(session) -> None:
+        """Say so at once when the camera hangs up. pytapo waits 10 seconds more."""
+
+        def hung_up(_task: asyncio.Task) -> None:
+            ending = SimpleNamespace(
+                session=None, encrypted=False, mimetype=DISCONNECTED, plaintext=b""
+            )
+            for waiting in (session._sessions, session._sequence_numbers):
+                for queue in waiting.values():
+                    with contextlib.suppress(asyncio.QueueFull):
+                        queue.put_nowait(ending)
+
+        session._response_handler_task.add_done_callback(hung_up)
+
+    @staticmethod
     def _check_live_reply(reply: dict) -> None:
         code = (reply.get("params") or {}).get("error_code")
         if code in Downloader.BUSY_ERROR_CODES:
             raise CameraBusyError("The camera is in use by another viewer")
         if code:
             raise DownloadError(f"The camera refused live view (error {code})")
+
+    def speak(
+        self, sound: Path, stop: threading.Event, on_open: Callable[[], object]
+    ) -> None:
+        """Play a sound file on the camera's speaker, until it ends or stop is set.
+
+        on_open is called once the speaker has its own connection. From then on the
+        login is free for other things.
+        """
+        asyncio.run(self._speak(sound, stop, on_open))
+
+    async def _speak(
+        self, sound: Path, stop: threading.Event, on_open: Callable[[], object]
+    ) -> None:
+        async def play() -> None:
+            async with Talk(self._tapo) as talk:
+                on_open()
+                await talk.play(str(sound), lead_in_seconds=SPEAKER_WARM_UP_SECONDS)
+
+        playing = asyncio.create_task(play())
+        while not (await asyncio.wait({playing}, timeout=STOP_CHECK_SECONDS))[0]:
+            if stop.is_set():
+                playing.cancel()
+        if not playing.cancelled():
+            playing.result()  # raises what went wrong, if anything
 
     def close(self) -> None:
         self._tapo.close()

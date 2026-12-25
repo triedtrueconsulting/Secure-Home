@@ -36,6 +36,13 @@ class CameraNetTest(unittest.TestCase):
         self.assertEqual(parser["ipv4"]["address1"], "10.42.0.2/24")
         self.assertEqual(parser["wifi"]["ssid"], "70;97;114;109;59;32;49;")
 
+    def test_a_cut_off_line_in_the_address_list_is_skipped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            leases = Path(folder) / "leases"
+            leases.write_text("1 aa:bb:cc:00:00:01 10.42.0.50 *\n\n1 aa:bb")
+            with mock.patch.object(camera_net, "LEASES", leases):
+                self.assertEqual(len(camera_net.connected()), 1)
+
     def test_reserving_an_address(self):
         with tempfile.TemporaryDirectory() as folder:
             leases, reserved = Path(folder, "leases"), Path(folder, "reserved")
@@ -58,6 +65,7 @@ class CameraNetTest(unittest.TestCase):
         private = rules.index("192.168.0.0/16")
         self.assertIn("reject", rules[private : rules.index("\n", private)])
         self.assertLess(private, rules.index("iifname @cameras accept"))
+        self.assertIn('oifname "secure-home" tcp dport 8971 accept', rules)
 
     def test_suggested_password_is_accepted(self):
         with (

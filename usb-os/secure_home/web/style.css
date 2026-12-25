@@ -225,6 +225,7 @@ input:not([type=checkbox]), select, textarea { font: inherit; color: inherit; ba
 input:not([type=checkbox]), select { min-height: 40px; padding: 0 12px; width: 220px; max-width: 100%; }
 textarea { width: 100%; padding: 8px 12px; }
 .unit input:not([type=checkbox]) { width: 92px; }
+progress { accent-color: var(--text); width: 100%; margin: 8px 0; }
 input[type=checkbox] { accent-color: var(--text); width: 20px; height: 20px; flex: none; }
 
 #asleep { position: fixed; inset: 0; z-index: 1; background: #000; color: #8a8a8a; display: grid; place-content: center; text-align: center; cursor: none; }
@@ -301,6 +302,21 @@ main section.profile { display: grid; grid-template-columns: minmax(0, 2fr) minm
 .linked div { flex: 1; min-width: 0; }
 #cases form { max-width: 620px; }
 #cases textarea { flex-basis: 100%; }
+
+/* Sounds */
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices label { cursor: pointer; }
+.choices label { position: relative; }
+.choices input { position: absolute; opacity: 0; width: 1px; min-height: 1px; padding: 0; }
+.choices span { display: flex; align-items: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 8px; color: var(--second); }
+.choices :checked + span { background: var(--text); border-color: var(--text); color: var(--ground); font-weight: 500; }
+.choices :focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+.playing { min-height: 24px; margin: 12px 0; color: var(--second); }
+.playing.error { display: block; color: var(--alert); }
+.boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 12px; }
+.pads { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 8px; }
+.pads button { min-height: 72px; padding: 8px 12px; }
+.pads button.quiet[data-playing] { background: var(--text); color: var(--ground); }
 
 /* Small laptops keep the icons and a short label. */
 @media (min-width: 701px) and (max-width: 1180px) {

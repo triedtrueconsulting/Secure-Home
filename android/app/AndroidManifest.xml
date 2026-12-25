@@ -42,6 +42,11 @@
             android:exported="false"
             android:theme="@style/App.Video" />
 
+        <activity
+            android:name=".SoundsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false" />
+
         <service
             android:name=".AlertService"
             android:exported="false"

@@ -5,11 +5,13 @@ which passes on a few requests from connected phones and nothing else.
 """
 
 import contextlib
+import errno
 import json
 import logging
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import threading
 import time
@@ -24,11 +26,14 @@ from . import (
     camera_net,
     cameras,
     cases,
+    copies,
     files,
     incidents_view,
     mains,
     overview,
     phones,
+    sounds,
+    update,
     watch,
 )
 from .live import LiveError, LiveProxy
@@ -53,6 +58,7 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/sounds.js": ("sounds.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
@@ -69,6 +75,7 @@ CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
 mains_watch = mains.PowerWatch()
+updater = update.Updater()
 
 
 class RequestError(ValueError):
@@ -215,7 +222,16 @@ def dismiss_alert(_body: dict[str, Any]) -> None:
     files.write_json(files.WIFI_SEEN, time.time())
 
 
+def incident_alert() -> dict[str, Any] | None:
+    try:
+        return incidents_view.alert()
+    except sqlite3.Error as error:  # the other alerts must still be shown
+        logger.warning("Could not read the incidents: %s", error)
+        return None
+
+
 def status() -> dict[str, Any]:
+    files.DASHBOARD.touch()
     settings = files.load_settings()
     disk = shutil.disk_usage(files.DATA)
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
@@ -225,7 +241,7 @@ def status() -> dict[str, Any]:
         "camera": watch.camera_alert(settings) if frigate == "running" else None,
         "wifi": wifi_alert(wifi),
         "bluetooth": bluetooth.get("alert"),
-        "incident": incidents_view.alert(),
+        "incident": incident_alert(),
         "protection": protection_alert(),
         "power": mains_watch.alert(),
     }
@@ -385,7 +401,10 @@ READ = {
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
+    "/api/copies": copies.view,
     "/api/cases": cases.view,
+    "/api/sounds": sounds.view,
+    "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
 INCIDENTS = "/api/incidents"
@@ -407,7 +426,13 @@ CHANGE = {
     "/api/motion-live": set_motion_live,
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
+    "/api/copies/connect": copies.connect,
+    "/api/copies/disconnect": copies.disconnect,
     "/api/power": power,
+    "/api/sounds/play": sounds.play,
+    "/api/sounds/stop": sounds.stop,
+    "/api/update/look": updater.look,
+    "/api/update/install": updater.install,
 }
 
 
@@ -480,6 +505,12 @@ class Handler(BaseHTTPRequestHandler):
             action(body)
         except ValueError as error:  # includes unreadable JSON
             self._send_json(400, {"error": str(error)})
+        except Exception as error:  # the page must hear about any failure
+            logger.exception("Could not carry out %s", self.path)
+            text = "That did not work. Try again in a minute"
+            if getattr(error, "errno", None) == errno.ENOSPC:
+                text = "This computer's storage is full. Delete something first"
+            self._send_json(500, {"error": text})
         else:
             self._send_json(200, {})
 
@@ -507,7 +538,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "No picture"})
 
     def _send_incident(self, number: str) -> None:
-        found = incidents_view.detail(int(number)) if number.isdecimal() else None
+        known = re.fullmatch(r"\d{1,15}", number)
+        found = incidents_view.detail(int(number)) if known else None
         if found:
             self._send_json(200, found)
         else:

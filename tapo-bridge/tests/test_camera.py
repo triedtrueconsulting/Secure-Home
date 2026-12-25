@@ -1,5 +1,6 @@
 """Run pytapo's real downloader against a stand-in for the camera connection."""
 
+import asyncio
 import json
 import subprocess
 import tempfile
@@ -10,7 +11,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tapo_bridge.camera import CameraBusyError, TapoCamera, find_value
+from pytapo.media_stream.session import HttpMediaSession
+from pytapo.transport.pytapo.pytapo import pyTapo
+
+from tapo_bridge.camera import (
+    CameraBusyError,
+    OldLoginError,
+    TapoCamera,
+    find_value,
+)
 from tapo_bridge.clips import Clip
 
 
@@ -28,9 +37,12 @@ class FakeSession:
         pass
 
     async def __aenter__(self):
+        self._sessions, self._sequence_numbers = {}, {}
+        self._response_handler_task = asyncio.create_task(asyncio.sleep(60))
         return self
 
     async def __aexit__(self, *_):
+        self._response_handler_task.cancel()
         pass
 
     async def transceive(self, payload):
@@ -158,6 +170,31 @@ class TestTapoCamera(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(probe.stdout.strip().strip(","), expected)
+
+    def test_live_video_does_not_use_the_sound_reader_of_pytapo(self):
+        # It raises "TODO IMPLEMENT" on some streams, which ended the recording.
+        session = FakeSession([reply("video/mp2t", b"video")])
+        self.camera._tapo.getMediaSession = lambda stream_type: session
+        self.camera.live(lambda chunk: None, 5)
+        self.assertIsNone(session._find_audio(None, b""))
+        self.assertTrue(hasattr(HttpMediaSession, "_find_audio"))
+
+    def test_never_sends_the_password_with_the_old_login(self):
+        """Another device at the camera's address could ask for that login."""
+        sent = []
+
+        def answer(_transport, _method, _url, **options):
+            sent.append(options["data"])
+            return SimpleNamespace(status_code=200, json=lambda: {"error_code": -40401})
+
+        transport = pyTapo("127.0.0.1", 443, "admin", "secret", asyncHandler=None)
+        transport.debugLog = lambda _message: None
+        with patch.object(pyTapo, "_request", answer):
+            for _ in range(2):
+                with self.assertRaises(OldLoginError):
+                    transport._refreshStok()
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn(transport.hashedPassword, "".join(sent))
 
     def test_busy_camera(self):
         busy = {"type": "response", "params": {"error_code": -52405}}

@@ -1,11 +1,14 @@
 """Where things live, and safe reading and writing of small files."""
 
 import json
+import logging
 import os
 import shutil
 import time
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 ETC = Path("/etc/secure-home")
 STATE = Path("/var/lib/secure-home")
@@ -28,6 +31,8 @@ PROTECTION_SEEN = STATE / "protection-seen.json"
 # Writing here turns the screen on and plays the alert sound.
 WAKE = RUN / "wake"
 IDLE = RUN / "kiosk" / "idle"
+# When the dashboard on the screen last asked for news, which it does every few seconds
+DASHBOARD = RUN / "dashboard"
 # Since when this computer has no power, and what was said about it
 POWER = RUN / "power.json"
 
@@ -59,7 +64,10 @@ DEFAULT_SETTINGS = {
 def read_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError:
+        return default
+    except ValueError:  # damaged, for example by a power cut
+        logger.warning("Could not read %s, starting over", path.name)
         return default
 
 
@@ -77,6 +85,14 @@ def write_text(path: Path, text: str, mode: int = 0o600) -> None:
 
 def write_json(path: Path, data: Any) -> None:
     write_text(path, json.dumps(data, indent=2) + "\n")
+
+
+def wake(now: float) -> None:
+    """Turn the screen on and play the alert sound. Never stops the alert itself."""
+    try:
+        WAKE.write_text(str(now))
+    except OSError as error:
+        logger.warning("Could not wake the screen: %s", error)
 
 
 def load_settings() -> dict[str, Any]:

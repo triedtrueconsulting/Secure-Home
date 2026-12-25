@@ -67,7 +67,7 @@ class PowerWatch:
         since = self._state.get("since")
         if now_battery["charging"] == (since is None):
             self._changed_at = None
-        elif self._changed_at is None:
+        elif self._changed_at is None or self._changed_at > now:  # the clock went back
             self._changed_at = now
         percent = now_battery["percent"]
         if since is None:

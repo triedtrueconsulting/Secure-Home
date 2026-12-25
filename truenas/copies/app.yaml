@@ -1,0 +1,39 @@
+# Keeps a second copy of Secure-Home's camera clips on this TrueNAS.
+# Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
+# Change the three lines marked CHANGE first, if they don't fit.
+services:
+  receiver:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    environment:
+      KEEP_DAYS: "90" # CHANGE: delete copies after this many days
+      MAX_GB: "200" # CHANGE: never use more than this
+    volumes:
+      - type: bind
+        source: /mnt/tank/secure-home-clips # CHANGE: "tank" to your pool's name
+        target: /clips
+      - state:/state
+    ports:
+      # Encrypted, and only the connected computer can add clips. Never open this
+      # port to the internet.
+      - 8791:8791
+    # The receiver needs little. Movies and other apps go first.
+    cpu_shares: 256
+    mem_limit: 256m
+    pids_limit: 64
+    cap_drop: [ALL]
+    # Lets it write in the folder whoever owns it
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    command:
+      - python3
+      - -u
+      - -c
+      - |
+        @RECEIVER@
+volumes:
+  state:

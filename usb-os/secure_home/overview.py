@@ -5,7 +5,7 @@ import time
 import urllib.request
 from typing import Any
 
-from . import files, watch
+from . import copies, files, watch
 from .live import BRIDGE
 
 try:
@@ -115,4 +115,5 @@ def overview() -> dict[str, Any]:
             "learned": bluetooth.get("learned", 0),
         },
         "cameras": camera_health(),
+        "copies": copies.view(),
     }

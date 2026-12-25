@@ -207,6 +207,37 @@ class ListenTest(unittest.TestCase):
         switch = (self.base / "1-2" / "authorized").resolve()
         self.assertEqual(written, [(switch, "0"), (switch, "1")])
 
+    def test_a_full_drive_still_lets_the_alert_through(self):
+        air = Air(120)
+        self.farm_network(air, (0, 120))
+        forged = radio(-55) + header(0xC0, 0, CAMERA, FARM, FARM)
+        air.add(60, 90, 0.05, 6, lambda _: forged)
+
+        def full(path, _data):
+            if path in (files.WIFI_LOG, files.WIFI_EVENTS):
+                raise OSError(28, "No space left on device")
+
+        with mock.patch.object(files, "write_json", full):
+            self.run_air(air)
+        self.assertEqual(self.alerts.send.call_count, 1)
+        self.assertIn("attack", self.alerts.send.call_args[0][0])
+
+    def test_goes_on_after_the_clock_was_set_back(self):
+        air = Air(60)
+        receive, jumps = air.receive, []
+
+        def receive_and_jump(listener):
+            if air.now > START + 30 and not jumps:
+                jumps.append(air.now)
+                air.now -= 5 * 3600
+                air.end = air.now + 60
+                air.turns.clear()
+            return receive(listener)
+
+        air.receive = receive_and_jump
+        self.run_air(air)
+        self.assertGreater(len(air.turns), 10)
+
     def test_silent_mode_logs_without_alerting(self):
         self.silent = True
         air = Air(1200)

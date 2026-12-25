@@ -82,6 +82,11 @@ final class Laptop {
 
     /** Ask for something. Throws Refused unless the laptop agrees. */
     static HttpURLConnection open(Context context, String path, int readMs) throws IOException {
+        return open(context, path, null, readMs);
+    }
+
+    private static HttpURLConnection open(
+            Context context, String path, JSONObject question, int readMs) throws IOException {
         SharedPreferences saved = saved(context);
         String fingerprint = saved.getString("fingerprint", "");
         HttpsURLConnection connection =
@@ -90,6 +95,13 @@ final class Laptop {
         connection.setRequestProperty("Authorization", "Bearer " + saved.getString("token", ""));
         boolean good = false;
         try {
+            if (question != null) {
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                try (OutputStream body = connection.getOutputStream()) {
+                    body.write(question.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
             int code = connection.getResponseCode();
             if (code != 200) {
                 throw new Refused(code, reason(connection));
@@ -108,6 +120,12 @@ final class Laptop {
         try (InputStream body = connection.getInputStream()) {
             return new JSONObject(text(body));
         }
+    }
+
+    /** Ask the laptop to do something. Returns when it is done, or throws Refused. */
+    static void post(Context context, String path, JSONObject body, int readMs)
+            throws IOException {
+        open(context, path, body, readMs).disconnect();
     }
 
     /**

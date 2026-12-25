@@ -157,7 +157,10 @@ def connected() -> list[dict[str, str]]:
     except FileNotFoundError:
         return []
     for line in lines:
-        _expires, hardware, address, name, *_ = line.split()
+        words = line.split()
+        if len(words) < 4:  # cut short by a full drive or a power cut
+            continue
+        _expires, hardware, address, name, *_ = words
         found.append(
             {
                 "hardware": hardware,
@@ -214,7 +217,7 @@ table inet secure_home_cameras {{
   chain forward {{
     type filter hook forward priority filter;
     ct state established,related accept
-    iifname @cameras oifname "secure-home" accept comment "Frigate's sign-in page"
+    iifname @cameras oifname "secure-home" tcp dport 8971 accept comment "Frigate's sign-in page"
     iifname @cameras ip daddr {{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }} reject comment "Other computers on the property"
     iifname @cameras {outside}
     oifname @cameras iifname != "secure-home" drop
