@@ -21,7 +21,7 @@ const DECLINED = 1223;
 const NO_VIRTUALIZATION = "Windows can't start the engine, because virtualization is turned off. Turn on Intel VT-x or AMD SVM in the PC's BIOS, then try again.";
 const REASONS = {
   [DECLINED]: "Windows asked for permission and the answer was no. Try again and choose Yes.",
-  10: "Windows could not turn on Virtual Machine Platform. Install all Windows updates, restart the PC and try again.",
+  10: "Windows could not turn on Virtual Machine Platform and Windows Subsystem for Linux. Install all Windows updates, restart the PC and try again.",
   11: "The download from Microsoft was damaged. Try again.",
   12: "Microsoft's Linux package could not be installed. Install all Windows updates, restart the PC and try again.",
 };
@@ -31,9 +31,13 @@ seconds=0
 until systemctl list-units >/dev/null 2>&1 || [ $seconds -ge 90 ]; do sleep 1; seconds=$((seconds + 1)); done
 systemctl stop secure-home.target 'secure-home-*' 2>/dev/null || true
 rm -rf /usr/lib/secure-home /opt/secure-home
-tar -xzf - -C /
+# The version comes last: a power cut halfway must not leave something that looks complete.
+tar -xzf - -C / --exclude=./usr/lib/secure-home/version
+sync
 systemd-tmpfiles --create /etc/tmpfiles.d/secure-home.conf
 systemctl daemon-reload
+systemctl restart systemd-modules-load.service || true
+systemctl reset-failed || true
 # Restarting the service would also clear Docker's own rules.
 nft -f /etc/nftables.conf
 systemctl enable secure-home.target
@@ -61,6 +65,7 @@ class Setup {
   async run(say) {
     if (await this.#prepareWindows(say) === "restart") return "restart";
     say("engine");
+    await this.#clearHalfImport();
     if (!(await this.parts.wsl.hasEngine())) await this.#importEngine();
     say("program");
     await this.#updateProgram();
@@ -125,11 +130,26 @@ class Setup {
     return file;
   }
 
+  /** After a power cut during the import, what is there can't start and is in the way. */
+  async #clearHalfImport() {
+    if (!this.settings.values.importing) return;
+    this.log("The last import did not finish, starting it again");
+    if (await this.parts.wsl.hasEngine()) await this.parts.wsl.remove();
+    fs.rmSync(path.join(this.#engineFolder(), "ext4.vhdx"), { force: true });
+    this.settings.save({ importing: false });
+  }
+
+  #engineFolder() {
+    return this.settings.values.engineFolder ?? path.join(this.local, "engine");
+  }
+
   async #importEngine() {
-    const folder = this.settings.values.engineFolder ?? path.join(this.local, "engine");
+    const folder = this.#engineFolder();
     fs.mkdirSync(folder, { recursive: true });
+    this.settings.save({ importing: true });
     const { code, output } = await this.parts.wsl.importEngine(folder, path.join(this.resources, "engine.tar.gz"));
     this.log(`Import ended with ${code}: ${output}`);
+    this.settings.save({ importing: false });
     if (code === 0) return;
     if (/0x80370102|0x80370114/i.test(output)) {
       throw new SetupError(NO_VIRTUALIZATION);

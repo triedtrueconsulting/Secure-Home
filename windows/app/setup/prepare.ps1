@@ -5,10 +5,14 @@ $ErrorActionPreference = 'Stop'
 $restart = $false
 
 try {
-  $feature = Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform
-  if ($feature.State -ne 'Enabled') {
-    $result = Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -All -NoRestart -WarningAction SilentlyContinue
-    $restart = $true
+  $needed = @('VirtualMachinePlatform')
+  # Before Windows 11, WSL 2 refuses to run without this one too.
+  if ([Environment]::OSVersion.Version.Build -lt 22000) { $needed += 'Microsoft-Windows-Subsystem-Linux' }
+  foreach ($name in $needed) {
+    if ((Get-WindowsOptionalFeature -Online -FeatureName $name).State -ne 'Enabled') {
+      Enable-WindowsOptionalFeature -Online -FeatureName $name -All -NoRestart -WarningAction SilentlyContinue | Out-Null
+      $restart = $true
+    }
   }
   # Some games and programs tell people to turn this off.
   if ((& bcdedit.exe /enum '{current}') -match '^hypervisorlaunchtype\s+Off') {

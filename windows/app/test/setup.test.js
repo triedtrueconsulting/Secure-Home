@@ -1,12 +1,13 @@
 "use strict";
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { RESTART, Setup, WSL } = require("../src/setup");
+const { RESTART, Setup, UNPACK, WSL } = require("../src/setup");
 const { Settings } = require("../src/settings");
 
 const MSI = Buffer.from("a pretend installer");
@@ -18,7 +19,7 @@ function prepare(t, { installed = true, feature = true, hypervisor = true, engin
   fs.writeFileSync(path.join(base, "engine-version.txt"), "two\n");
   fs.writeFileSync(path.join(base, "payload.tar.gz"), "payload");
   const did = [];
-  const state = { version };
+  const state = { version, engine };
   const parts = {
     look: async () => ({ feature, hypervisor }),
     elevate: async (file) => { did.push(file === "none" ? "elevate" : `elevate ${fs.readFileSync(file)}`); return elevate; },
@@ -26,7 +27,8 @@ function prepare(t, { installed = true, feature = true, hypervisor = true, engin
     uptime: () => uptime,
     wsl: {
       installed: async () => installed,
-      hasEngine: async () => engine,
+      hasEngine: async () => state.engine,
+      remove: async () => { did.push("remove"); state.engine = false; },
       importEngine: async () => { did.push("import"); return imported; },
       inside: (...command) => command,
       run: async (command, { input }) => {
@@ -84,4 +86,33 @@ test("changes nothing when it is up to date, and replaces an older program", asy
   const older = prepare(t, { engine: true, version: "one" });
   await older.setup.run(() => {});
   assert.deepEqual(older.did, ["unpack"]);
+});
+
+test("starts an import over that a power cut ended", async (t) => {
+  const { setup, settings, did, base } = prepare(t, { engine: true });
+  settings.save({ importing: true });
+  settings.save({ engineFolder: base });
+  fs.writeFileSync(path.join(base, "ext4.vhdx"), "half");
+  assert.equal(await setup.run(() => {}), "ready");
+  assert.deepEqual(did, ["remove", "import", "unpack"]);
+  assert.equal(fs.existsSync(path.join(base, "ext4.vhdx")), false);
+  assert.equal(settings.values.importing, false);
+});
+
+test("never removes an engine that was imported completely", async (t) => {
+  const { setup, did } = prepare(t, { engine: true });
+  await setup.run(() => {});
+  assert.deepEqual(did, ["unpack"]);
+});
+
+test("a program that was unpacked only halfway is not taken for complete", { skip: process.platform === "win32" }, (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "unpack-"));
+  t.after(() => fs.rmSync(base, { recursive: true }));
+  const [line] = UNPACK.split("\n").filter((one) => one.startsWith("tar "));
+  fs.mkdirSync(path.join(base, "from/usr/lib/secure-home"), { recursive: true });
+  fs.mkdirSync(path.join(base, "to"));
+  for (const name of ["version", "link"]) fs.writeFileSync(path.join(base, "from/usr/lib/secure-home", name), "new");
+  const { status } = spawnSync("sh", ["-c", `tar -cz -C from ./usr | ${line.replace("-C /", "-C to")}`], { cwd: base });
+  assert.equal(status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(base, "to/usr/lib/secure-home")), ["link"]);
 });

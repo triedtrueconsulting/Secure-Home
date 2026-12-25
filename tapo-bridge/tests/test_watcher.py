@@ -121,6 +121,12 @@ class TestWatching(unittest.TestCase):
         self.look(1230, ASLEEP)
         self.assertEqual(self.collector.next_check(1230), 1230 + 75)
 
+    def test_checks_get_rarer_while_nothing_is_missed(self):
+        self.look(30, ASLEEP)
+        for quiet_checks, minutes in ((0, 60), (1, 120), (2, 240), (9, 240)):
+            self.collector._quiet_checks = quiet_checks
+            self.assertEqual(self.minutes_to_check(30), minutes)
+
     def test_motion_does_not_cause_checks_closer_than_the_minimum(self):
         self.look(30, ASLEEP)
         self.look(40, AWAKE)

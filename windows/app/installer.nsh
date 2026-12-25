@@ -13,11 +13,15 @@
   ${ifNot} ${isUpdated}
     nsExec::Exec 'netsh advfirewall firewall delete rule name="Secure Home phone app"'
     Pop $0
-    ; This installer is a 32-bit program, which finds WSL only by this name.
-    nsExec::Exec '"$WINDIR\Sysnative\wsl.exe" --terminate SecureHome'
+    ; This installer is a 32-bit program, which finds Windows' own WSL only by this name.
+    StrCpy $1 "$WINDIR\Sysnative\wsl.exe"
+    ${if} ${FileExists} "$PROGRAMFILES64\WSL\wsl.exe"
+      StrCpy $1 "$PROGRAMFILES64\WSL\wsl.exe"
+    ${endIf}
+    nsExec::Exec '"$1" --terminate SecureHome'
     Pop $0
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete the camera settings, connected phones and saved incidents?$\r$\n$\r$\nChoose No if you want to install Secure Home again. The recordings in your Secure-Home folder stay either way." /SD IDNO IDNO keep
-      nsExec::Exec '"$WINDIR\Sysnative\wsl.exe" --unregister SecureHome'
+      nsExec::Exec '"$1" --unregister SecureHome'
       Pop $0
       SetShellVarContext current
       RMDir /r "$APPDATA\Secure Home"

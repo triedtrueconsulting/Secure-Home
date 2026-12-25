@@ -13,6 +13,7 @@ const DEFAULTS = {
   storage: null, // such as D:\Secure-Home
   maxGb: null,
   engineFolder: null,
+  importing: false,
   startWithWindows: true,
   openOnAlert: true,
   sound: true,

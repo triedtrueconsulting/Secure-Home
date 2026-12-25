@@ -6,6 +6,7 @@ picture. Clips are played in real time, one at a time.
 
 import contextlib
 import logging
+import math
 import queue
 import subprocess
 import threading
@@ -23,13 +24,57 @@ logger = logging.getLogger(__name__)
 SETTLE_SECONDS = 3
 # Long enough for Frigate to end the objects of one clip before the next.
 GAP_SECONDS = 6
-# The gray picture never changes, so fewer frames save encoding work. Do not go
-# much lower: ffmpeg needs over 20 frames to open the stream, and Frigate
-# restarts a camera that shows nothing for 20 seconds.
+# How often to look for a new recording between clips, and so how late it can start.
 IDLE_FPS = 5
+# The gray picture never changes, so one a second saves most of the work, here and in
+# Frigate. Do not go much lower: Frigate restarts a camera that shows nothing for 20
+# seconds.
+IDLE_SECONDS = 1
+# ffmpeg needs over 20 frames to open the stream, so a new viewer gets every one.
+OPENING_SECONDS = 15
+# A clock that was set, or a computer that slept, must not reach the video's times.
+CLOCK_BEHIND_SECONDS = 0.5
+CLOCK_AHEAD_SECONDS = 5
+SLEPT_SECONDS = 60
+# The times in the video start over after this long.
+TIMES_WRAP_SECONDS = 2**33 / 90000
 CHUNK = 188 * 64
 # About 20 seconds of video. A viewer that falls further behind is dropped.
 VIEWER_BACKLOG = 1000
+
+
+class ClockJump(Exception):
+    """The clock was set, or the computer slept."""
+
+
+class VideoClock:
+    """Gives the video times that go on when the encoder starts again.
+
+    Frigate fills a leap in the times with copies of the picture, and takes times that
+    start over for a leap of 13 hours. That needs more memory than any computer has.
+    """
+
+    def __init__(self) -> None:
+        self._skipped = 0.0
+        self._checked_at = time.monotonic()
+        self._ahead = 0.0
+
+    def start(self) -> float:
+        """Where the times of a new encoder begin."""
+        self._checked_at = now = time.monotonic()
+        self._ahead = time.time() - now
+        return (now - self._skipped) % TIMES_WRAP_SECONDS
+
+    def check(self) -> None:
+        """Raise ClockJump if the encoder, which goes by the clock, must start again."""
+        now = time.monotonic()
+        gap, self._checked_at = now - self._checked_at, now
+        moved = time.time() - now - self._ahead
+        if gap > SLEPT_SECONDS:
+            self._skipped += gap
+            raise ClockJump
+        if not -CLOCK_BEHIND_SECONDS < moved < CLOCK_AHEAD_SECONDS:
+            raise ClockJump
 
 
 class Player(threading.Thread):
@@ -56,16 +101,19 @@ class Player(threading.Thread):
         self._live = live
         self._viewers: set[queue.Queue[bytes | None]] = set()
         self._viewers_lock = threading.Lock()
+        self._opened_at = -math.inf
         self._frame_size = width * height * 3 // 2
         luma = width * height
         self._idle_frame = b"\x40" * luma + b"\x80" * (self._frame_size - luma)
         self._next_frame_at = 0.0
+        self._clock = VideoClock()
 
     def watch(self) -> Iterator[bytes]:
         """Yield the live MPEG-TS stream to one viewer."""
         viewer: queue.Queue[bytes | None] = queue.Queue(VIEWER_BACKLOG)
         with self._viewers_lock:
             self._viewers.add(viewer)
+            self._opened_at = time.monotonic()
         try:
             while (chunk := viewer.get()) is not None:
                 yield chunk
@@ -84,6 +132,8 @@ class Player(threading.Thread):
                 self._next_frame_at = time.monotonic()
                 while not self._stopping.is_set():
                     self._play_next(encoder)
+            except ClockJump:
+                logger.info("%s: the clock moved, starting anew", self.camera_name)
             except BrokenPipeError:
                 logger.error("%s: video encoder stopped, restarting", self.camera_name)
                 self._stopping.wait(5)
@@ -99,8 +149,12 @@ class Player(threading.Thread):
                 reader.join()
 
     def _play_next(self, encoder: subprocess.Popen) -> None:
-        for _ in range(GAP_SECONDS * IDLE_FPS):
-            self._send(encoder, self._idle_frame, IDLE_FPS)
+        for number in range(GAP_SECONDS * IDLE_FPS):
+            opening = time.monotonic() - self._opened_at < OPENING_SECONDS
+            if opening or number % (IDLE_SECONDS * IDLE_FPS) == 0:
+                self._send(encoder, self._idle_frame, IDLE_FPS)
+            else:
+                self._wait(IDLE_FPS)
             if self._play_recording(encoder):
                 return
         # With nobody watching, keep the clips until Frigate is back.
@@ -175,6 +229,11 @@ class Player(threading.Thread):
 
     def _send(self, encoder: subprocess.Popen, frame: bytes, fps: int) -> None:
         """Hand a frame to the encoder at the moment it is due."""
+        self._wait(fps)
+        self._clock.check()
+        encoder.stdin.write(frame)
+
+    def _wait(self, fps: int) -> None:
         self._next_frame_at += 1 / fps
         delay = self._next_frame_at - time.monotonic()
         if delay > 0:
@@ -182,7 +241,6 @@ class Player(threading.Thread):
         elif delay < -1:
             # Too slow to keep up: carry on from now instead of rushing.
             self._next_frame_at = time.monotonic()
-        encoder.stdin.write(frame)
 
     def _start_decoder(self, source: str, recorded_at: int) -> subprocess.Popen:
         size = f"{self._width}:{self._height}"
@@ -221,6 +279,7 @@ class Player(threading.Thread):
             + ["-threads", "1"]
             + ["-tune", "zerolatency", "-crf", "21", "-g", "600"]
             + ["-force_key_frames", "expr:gte(t,n_forced*2)"]
+            + ["-output_ts_offset", f"{self._clock.start():.3f}"]
             + ["-f", "mpegts", "-flush_packets", "1", "pipe:1"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

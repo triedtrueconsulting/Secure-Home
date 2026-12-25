@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from tapo_bridge import player as player_module
 from tapo_bridge.clips import Clip, ClipStore
-from tapo_bridge.player import Player
+from tapo_bridge.player import ClockJump, Player, VideoClock
 from tapo_bridge.server import BridgeServer
 from tapo_bridge.settings import Caretaker
 
@@ -119,6 +119,44 @@ class TestPlayer(unittest.TestCase):
         self.assertTrue(any(red > 150 for _, red in frames))
         self.assertEqual(self.store.pending_clips(), [])
 
+    def first_time(self) -> float:
+        """The time in the video of the first picture a new viewer gets."""
+        result = subprocess.run(
+            ["ffprobe", "-loglevel", "error", "-select_streams", "v"]
+            + ["-show_entries", "packet=pts_time", "-of", "csv=p=0"]
+            + ["-read_intervals", "%+#1", f"{self.url}/barn.ts"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        return float(result.stdout.split()[0].strip(","))
+
+    def test_times_go_on_after_the_clock_was_set(self):
+        before, at = self.first_time(), time.monotonic()
+        real = time.time
+        with patch.object(player_module.time, "time", lambda: real() + 3600):
+            time.sleep(1)
+            passed = self.first_time() - before
+            self.assertAlmostEqual(passed, time.monotonic() - at, delta=3)
+
+    def test_few_idle_pictures_once_a_viewer_has_opened(self):
+        def pictures(seconds: int) -> int:
+            result = subprocess.run(
+                ["ffprobe", "-loglevel", "error", "-count_packets"]
+                + ["-show_entries", "stream=nb_read_packets", "-of", "csv=p=0"]
+                + ["-read_intervals", f"%+{seconds}", f"{self.url}/barn.ts"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            return int(result.stdout.split()[0].strip(","))
+
+        self.assertGreater(pictures(6), 20)
+        with patch.object(player_module, "OPENING_SECONDS", 2):
+            self.assertLess(pictures(8), 22)
+
     def test_status_page(self):
         with urllib.request.urlopen(f"{self.url}/status") as response:
             self.assertEqual(
@@ -138,3 +176,50 @@ class TestPlayer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVideoClock(unittest.TestCase):
+    def setUp(self):
+        self.now, self.wall = 100_000.0, 1_800_000_000.0
+        for name, clock in (
+            ("monotonic", lambda: self.now),
+            ("time", lambda: self.wall),
+        ):
+            patcher = patch.object(player_module.time, name, clock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.clock = VideoClock()
+
+    def go_on(self, seconds: float, clock_set: float = 0):
+        self.now += seconds
+        self.wall += seconds + clock_set
+
+    def test_a_new_encoder_goes_on_where_the_last_one_stopped(self):
+        first = self.clock.start()
+        self.go_on(30)
+        self.clock.check()
+        self.assertAlmostEqual(self.clock.start() - first, 30)
+        # Also in a new process, on a computer that kept running
+        self.assertAlmostEqual(VideoClock().start() - first, 30)
+
+    def test_time_asleep_is_left_out(self):
+        first = self.clock.start()
+        self.go_on(8 * 3600)
+        with self.assertRaises(ClockJump):
+            self.clock.check()
+        self.assertAlmostEqual(self.clock.start() - first, 0)
+        self.clock.check()
+
+    def test_a_clock_that_was_set_starts_a_new_encoder(self):
+        first = self.clock.start()
+        for moved in (3600, -10):
+            self.go_on(1, clock_set=moved)
+            with self.assertRaises(ClockJump):
+                self.clock.check()
+            self.assertLess(self.clock.start() - first, 5)
+            self.clock.check()
+
+    def test_small_corrections_change_nothing(self):
+        self.clock.start()
+        self.go_on(50, clock_set=0.2)
+        self.clock.check()
