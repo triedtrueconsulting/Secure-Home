@@ -197,7 +197,8 @@ EOF
   # Computers installed with an older version don't have this in their start-up file.
   for platform in i386-pc i386-efi; do
     mkdir -p "$root/boot/grub/$platform"
-    cp "$grub/$platform/loadenv.mod" "$root/boot/grub/$platform/"
+    # loadenv needs disk.
+    cp "$grub/$platform"/{loadenv,disk}.mod "$root/boot/grub/$platform/"
   done
 
   # The same for the installer .iso, which is found by a file on it.

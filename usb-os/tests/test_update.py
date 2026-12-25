@@ -220,8 +220,10 @@ class StickTest(unittest.TestCase):
             item("/dev/sdc", "usb", False, parts=[used]),
         ]
         answer = mock.Mock(stdout=json.dumps({"blockdevices": listed}))
-        with mock.patch("subprocess.run", return_value=answer):
+        with mock.patch("subprocess.run", return_value=answer) as run:
             self.assertEqual(update.sticks(), [Path("/dev/sdb1"), Path("/dev/sdb")])
+        # Without the name, lsblk doesn't say which drive a partition is on.
+        self.assertIn("NAME", run.call_args.args[0][-1].split(","))
 
 
 if __name__ == "__main__":
