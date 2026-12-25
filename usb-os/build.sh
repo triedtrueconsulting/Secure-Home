@@ -64,6 +64,11 @@ EOF
   mkdir -p "$root/usr/share/sounds/sf2"
   touch "$root/usr/share/sounds/sf2/TimGM6mb.sf2"
   mount_all
+  # Before the packages, which take the next free numbers for their own users. The numbers
+  # of our users are the same in every version, because an update keeps their files.
+  in_root groupadd --system --gid 990 secure-home
+  in_root useradd --system --uid 999 --gid 990 --home-dir /srv/secure-home \
+    --shell /usr/sbin/nologin secure-home
   # Stops packages from starting their services inside the build.
   printf '#!/bin/sh\nexit 101\n' >"$root/usr/sbin/policy-rc.d"
   chmod +x "$root/usr/sbin/policy-rc.d"
@@ -103,10 +108,7 @@ add_secure_home() {
   in_root sh -c 'for version in /usr/lib/modules/*; do depmod "$(basename "$version")"; done'
 
   in_root sh -ec '
-    # The same numbers in every version, because an update keeps the files.
-    groupadd -f --system -g 990 secure-home
     id kiosk >/dev/null 2>&1 || useradd --uid 1000 --create-home --shell /bin/bash --groups video,audio,input,render kiosk
-    id secure-home >/dev/null 2>&1 || useradd --system --uid 999 --gid 990 --home-dir /srv/secure-home --shell /usr/sbin/nologin secure-home
     # The password is chosen on the first start. Until then the account is locked.
     id owner >/dev/null 2>&1 || useradd --uid 1001 --create-home --shell /bin/bash --groups sudo owner
     chown -R kiosk:kiosk /home/kiosk
@@ -136,6 +138,8 @@ EOF
   : >"$root/etc/machine-id"
   rm -f "$root/var/lib/dbus/machine-id" "$root/etc/resolv.conf"
   ln -s ../run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
+  [ "$(for user in kiosk secure-home owner; do in_root id -u $user; in_root id -g $user; done | xargs)" = \
+    "1000 1000 999 990 1001 1001" ]
   in_root apt-get clean
   find "$root/var/lib/apt/lists" "$root/var/log" -type f -delete
 }
