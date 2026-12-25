@@ -66,3 +66,4 @@ python3-venv
 python3-dbus-next
 python3-yaml
 python3-ruamel.yaml
+python3-cryptography
