@@ -3,7 +3,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from tapo_bridge import clips
 from tapo_bridge.clips import Clip, ClipStore
 
 
@@ -93,6 +96,31 @@ class TestClipStore(unittest.TestCase):
         )
         self.assertFalse(self.store.make_room(5))
         self.assertEqual(self.store.pending_clips(), [clips[2]])
+
+    def test_a_power_cut_while_writing_spoils_only_one_line(self):
+        self.add(Clip(100, 130))
+        self.store.finish(Clip(100, 130), 5000)
+        with (self.folder / "playback.jsonl").open("ab") as history:
+            history.write(b'{"clip": "150-1\xff\0\0')
+        self.add(Clip(200, 230))
+        self.store.finish(Clip(200, 230), 5100)
+        self.store.delete_older_than((time.time() - 150) / 86400)
+        self.assertEqual([entry["clip"] for entry in self.history()], ["200-230+0.mp4"])
+
+    def test_a_spoiled_cursor_starts_from_now(self):
+        for content in (b"", b"\0\0\0", b"\xff"):
+            self.store._cursor_file.write_bytes(content)
+            self.assertAlmostEqual(self.store.cursor, time.time(), delta=2)
+
+    def test_a_nearly_full_drive_loses_the_oldest_played_clip(self):
+        for start in (100, 200):
+            self.add(Clip(start, start + 30))
+            self.store.finish(Clip(start, start + 30), 5000)
+        room = SimpleNamespace(free=clips.MIN_FREE_BYTES - 1)
+        with patch.object(clips.shutil, "disk_usage", return_value=room):
+            self.assertTrue(self.store.make_room(10**9))
+        left = [path.name for path in self.store.played.iterdir()]
+        self.assertEqual(left, ["200-230+0.mp4"])
 
 
 if __name__ == "__main__":

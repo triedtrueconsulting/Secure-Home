@@ -74,7 +74,8 @@ setup_go2rtc() {
 # Where the Docker image keeps them
 setup_system_files() {
   cp labelmap.txt audio-labelmap.txt /
-  cp "$("$python" -c 'import sqlite_vec; print(sqlite_vec.loadable_path())').so" /usr/local/lib/vec0.so
+  # A running Frigate would crash if the file in use changed.
+  cp --remove-destination "$("$python" -c 'import sqlite_vec; print(sqlite_vec.loadable_path())').so" /usr/local/lib/vec0.so
   mkdir -p /opt /config /media/frigate /tmp/cache
   ln -sfn "$root" /opt/frigate
   [ -e frigate/version.py ] || echo 'VERSION = "local-check"' >frigate/version.py

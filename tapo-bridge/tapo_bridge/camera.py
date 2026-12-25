@@ -1,12 +1,14 @@
 """Talk to one Tapo battery camera over the local network, using pytapo."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from pytapo import Tapo
@@ -21,6 +23,7 @@ logger = logging.getLogger(__name__)
 # further apart than this, so a clip is never taken twice because of it.
 SAME_CLIP_SECONDS = 10
 CLOCK_WARNING_SECONDS = 120
+DISCONNECTED = "disconnected"
 
 
 class DownloadError(Exception):
@@ -164,8 +167,12 @@ class TapoCamera:
         }
         received = False
         session.set_window_size(50)
+        # pytapo takes the sound out of every piece, which nobody uses here. Its
+        # reader also gives up on some streams, and that would end the recording.
+        session._find_audio = lambda reader, data: None
         try:
             async with asyncio.timeout(seconds), session:
+                self._notice_disconnect(session)
                 async for reply in session.transceive(json.dumps(payload)):
                     if reply.mimetype == "video/mp2t":
                         received = True
@@ -173,6 +180,8 @@ class TapoCamera:
                             write(reply.plaintext)
                         except OSError:
                             return  # the viewer left
+                    elif reply.mimetype == DISCONNECTED:
+                        raise ConnectionError("The connection to the camera broke off")
                     elif reply.mimetype == "application/json":
                         self._check_live_reply(json.loads(reply.plaintext))
         except TimeoutError:
@@ -180,6 +189,21 @@ class TapoCamera:
                 raise
         if not received:
             raise DownloadError("The camera sent no live video")
+
+    @staticmethod
+    def _notice_disconnect(session) -> None:
+        """Say so at once when the camera hangs up. pytapo waits 10 seconds more."""
+
+        def hung_up(_task: asyncio.Task) -> None:
+            ending = SimpleNamespace(
+                session=None, encrypted=False, mimetype=DISCONNECTED, plaintext=b""
+            )
+            for waiting in (session._sessions, session._sequence_numbers):
+                for queue in waiting.values():
+                    with contextlib.suppress(asyncio.QueueFull):
+                        queue.put_nowait(ending)
+
+        session._response_handler_task.add_done_callback(hung_up)
 
     @staticmethod
     def _check_live_reply(reply: dict) -> None:

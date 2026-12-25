@@ -105,6 +105,27 @@ class ControlTest(unittest.TestCase):
         asked = [call.args[2] for call in watch.call_args_list]
         self.assertEqual(asked, [True, False])
 
+    def test_a_failure_gets_an_answer_instead_of_silence(self):
+        for error, text in (
+            (OSError(28, "No space left on device"), "storage is full"),
+            (OSError(5, "Input/output error"), "did not work"),
+            (TypeError("unexpected"), "did not work"),
+        ):
+            with mock.patch.object(files, "save_settings", side_effect=error):
+                with self.assertLogs(control.logger, "ERROR"):
+                    code, answer = self.post("/api/motion-live", {"enabled": True})
+            self.assertEqual(code, 500)
+            self.assertIn(text, answer["error"])
+
+    def test_two_cameras_cannot_share_an_address(self):
+        files.TAPO_CONFIG.write_text(
+            yaml.safe_dump({"cameras": {"barn": {"host": "10.0.0.5"}}})
+        )
+        body = {"name": "yard", "host": "10.0.0.5", "password": "x"}
+        code, answer = self.post("/api/cameras/add", body)
+        self.assertEqual(code, 400)
+        self.assertIn("belongs to barn", answer["error"])
+
     def test_an_alert_wakes_the_page_with_the_screen(self):
         files.IDLE.write_text("900000")
         self.assertEqual(control.idle_seconds(), 900)

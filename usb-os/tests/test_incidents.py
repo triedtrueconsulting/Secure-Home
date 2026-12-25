@@ -4,6 +4,7 @@ import io
 import itertools
 import json
 import random
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -525,6 +526,44 @@ class WholeTest(Case):
             self.assertEqual([d["path"] for d in offered], ["/dev/sdc1"])
             with self.assertRaises(ValueError):
                 incidents_export.copy_to_drive(self.store, 1, "/dev/sdb1", False)
+
+
+class DamageTest(Case):
+    """Power cuts and full drives must not stop the incidents for good."""
+
+    def test_a_failed_change_is_undone_and_the_next_one_works(self):
+        self.store.add([signal("a")], NIGHT)
+        for change in (
+            lambda: self.store.rate_all(NIGHT),
+            lambda: self.store.add([signal("b", start=NIGHT + 60)], NIGHT + 60),
+        ):
+            full = sqlite3.OperationalError("database or disk is full")
+            with mock.patch.object(Store, "_rate", side_effect=full):
+                with self.assertRaises(sqlite3.OperationalError):
+                    change()
+            self.assertFalse(self.store.database.in_transaction)
+        self.store.delete_old(NIGHT, 7)
+        self.store.add([signal("b", start=NIGHT + 60)], NIGHT + 60)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_sqlite_may_have_undone_it_already(self):
+        with self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+            with self.store.changing():
+                self.store.database.execute("ROLLBACK")
+                raise sqlite3.OperationalError("database or disk is full")
+
+    def test_spoiled_lines_in_the_list_of_clips_are_skipped(self):
+        good = {"clip": "1-2+0.mp4", "recorded_end": 5}
+        lines = [b"null", b"\0\0\xff", b"{}", json.dumps(good).encode(), b'{"cl']
+        (self.base / "playback.jsonl").write_bytes(b"\n".join(lines))
+        self.assertEqual(incidents_sources.read_clips(self.base, 0), [good])
+
+    def test_a_damaged_file_counts_as_missing(self):
+        for content in (b"", b"\0" * 20, b"\xff\xfe"):
+            path = self.base / "damaged.json"
+            path.write_bytes(content)
+            with self.assertLogs(files.logger, "WARNING"):
+                self.assertEqual(files.read_json(path, []), [])
 
 
 if __name__ == "__main__":

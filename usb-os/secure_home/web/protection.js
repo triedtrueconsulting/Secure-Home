@@ -73,7 +73,7 @@ export function drawProtection(root, data, act) {
     make("h2", { textContent: "Camera protection" }),
     make("p", { textContent: data.enabled ? STATES[data.state] : "Turned off, together with the Wi-Fi watch." }),
     make("h3", { textContent: "Cameras" }),
-    table(data.cameras.map(cameraRow), "No Tapo cameras added yet."),
+    table(data.cameras.map(cameraRow), "None heard yet. They show up here once they have joined the Wi-Fi."),
     make("p", { className: "hint", textContent: "Battery cameras sleep, so a quiet camera raises an alert only if it went quiet during an attack, or at night with an unknown device near." }),
   ];
 

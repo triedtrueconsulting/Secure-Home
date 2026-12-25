@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from tapo_bridge import live, traffic
 from tapo_bridge import player as player_module
+from tapo_bridge.camera import CameraBusyError
 from tapo_bridge.clips import Clip, ClipStore
 from tapo_bridge.collector import NO_CARD_POLL_MINUTES, Collector
 from tapo_bridge.discovery import Status
@@ -88,7 +89,14 @@ class RecordingTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.store = ClipStore(Path(folder.name))
         self.camera = FakeCamera(self.video, SECONDS)
-        self.view = LiveView(self.camera, 20, self.store)
+        self.failed = []
+        # Little longer than the video, or it would seem to have broken off.
+        self.view = LiveView(
+            self.camera, 20, self.store, SECONDS + 1, on_failed=self.failed.append
+        )
+        patcher = patch.object(live, "RETRY_SECONDS", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def wait_until(self, done, seconds=10):
         deadline = time.monotonic() + seconds
@@ -134,6 +142,80 @@ class RecordingTest(unittest.TestCase):
         self.wait_until(self.store.pending_clips)
         self.assertLess(length(next(self.store.pending.iterdir())), 2)
 
+    def fail_with(self, *errors):
+        """The first connections end like this, and later ones work."""
+        left, send = list(errors), self.camera.live
+
+        def answer(write, seconds):
+            if left:
+                error, parts = left.pop(0)
+                self.camera.calls += 1
+                for part in self.camera._parts[:parts]:
+                    write(part)
+                raise error
+            send(write, seconds)
+
+        self.camera.live = answer
+
+    def test_tries_again_when_the_camera_does_not_answer_at_first(self):
+        self.fail_with((OSError("no route"), 0))
+        self.view.record()
+        self.wait_until(self.store.pending_clips)
+        self.assertEqual(self.camera.calls, 2)
+        self.assertEqual(self.failed, [])
+
+    def test_a_broken_connection_goes_on_in_a_second_clip(self):
+        self.view._record_seconds = live.MIN_RESUME_SECONDS + 1
+        half = len(self.camera._parts) // 2
+        self.fail_with((ConnectionResetError("reset"), half))
+        self.view.record()
+        self.wait_until(lambda: self.view._stream is None)
+        self.wait_until(lambda: len(list(self.store.pending.iterdir())))
+        self.assertEqual(self.camera.calls, 2)
+        self.assertEqual(self.failed, [])
+
+    def test_says_when_a_recording_did_not_work_after_all(self):
+        self.fail_with((OSError("gone"), 0), (OSError("gone"), 0))
+        self.view.record()
+        self.wait_until(lambda: self.failed)
+        self.assertEqual(self.failed, ["The camera sent no live video"])
+        self.assertEqual(self.store.pending_clips(), [])
+
+    def test_a_wrong_password_is_not_tried_twice(self):
+        self.camera.error = Exception("Invalid authentication data")
+        self.view.record()
+        self.wait_until(lambda: self.failed)
+        self.assertEqual(self.camera.calls, 1)
+
+    def test_a_busy_camera_is_named_as_the_reason(self):
+        self.camera.error = CameraBusyError("The camera is in use")
+        self.view.record()
+        self.wait_until(lambda: self.failed)
+        self.assertEqual(self.failed, ["The camera is in use"])
+
+    def test_a_full_drive_is_the_reason_and_the_next_recording_works(self):
+        with patch.object(live, "LiveStream", side_effect=OSError(28, "full")):
+            self.assertIn("no room", self.view.record())
+        self.assertIsNone(self.view.record())
+        self.wait_until(self.store.pending_clips)
+
+    def test_says_when_a_recording_could_not_be_saved(self):
+        full = patch.object(
+            live.shutil, "disk_usage", return_value=SimpleNamespace(free=0)
+        )
+        with full, patch.object(live, "save", return_value=False):
+            self.view.record()
+            self.wait_until(lambda: self.failed)
+        self.assertEqual(self.failed, ["This computer's storage is full"])
+
+    def test_the_board_forgets_numbers_from_before_the_clock_was_set_back(self):
+        board = MotionBoard()
+        with patch("tapo_bridge.motion.time.time", lambda: 2_000_000_000):
+            board.post("barn", None)
+        self.assertEqual(board.after(0, 0), [])
+        board.post("barn", None)
+        self.assertEqual(len(board.after(0, 0)), 1)
+
     def test_watching_alone_saves_nothing(self):
         def leave(chunk):
             raise BrokenPipeError
@@ -145,6 +227,7 @@ class RecordingTest(unittest.TestCase):
 
     def test_animals_cannot_drain_the_battery(self):
         self.camera.error = OSError("asleep")
+        self.view._record_seconds = 30
         lengths = []
 
         def record():

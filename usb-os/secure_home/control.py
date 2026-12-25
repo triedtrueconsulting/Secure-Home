@@ -5,11 +5,13 @@ which passes on a few requests from connected phones and nothing else.
 """
 
 import contextlib
+import errno
 import json
 import logging
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import threading
 import time
@@ -245,6 +247,14 @@ def newest_alert() -> dict[str, Any] | None:
     return next((alert for alert in reversed(sent) if not alert.get("quiet")), None)
 
 
+def incident_alert() -> dict[str, Any] | None:
+    try:
+        return incidents_view.alert()
+    except sqlite3.Error as error:  # the other alerts must still be shown
+        logger.warning("Could not read the incidents: %s", error)
+        return None
+
+
 def status() -> dict[str, Any]:
     settings = files.load_settings()
     disk = storage()
@@ -255,7 +265,7 @@ def status() -> dict[str, Any]:
         "camera": watch.camera_alert(settings) if frigate == "running" else None,
         "wifi": wifi_alert(wifi),
         "bluetooth": bluetooth.get("alert"),
-        "incident": incidents_view.alert(),
+        "incident": incident_alert(),
         "protection": protection_alert(),
         "power": mains_watch.alert(),
     }
@@ -544,6 +554,12 @@ class Handler(BaseHTTPRequestHandler):
             action(body)
         except ValueError as error:  # includes unreadable JSON
             self._send_json(400, {"error": str(error)})
+        except Exception as error:  # the page must hear about any failure
+            logger.exception("Could not carry out %s", self.path)
+            text = "That did not work. Try again in a minute"
+            if getattr(error, "errno", None) == errno.ENOSPC:
+                text = "This computer's storage is full. Delete something first"
+            self._send_json(500, {"error": text})
         else:
             self._send_json(200, {})
 
@@ -571,7 +587,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "No picture"})
 
     def _send_incident(self, number: str) -> None:
-        found = incidents_view.detail(int(number)) if number.isdecimal() else None
+        known = re.fullmatch(r"\d{1,15}", number)
+        found = incidents_view.detail(int(number)) if known else None
         if found:
             self._send_json(200, found)
         else:

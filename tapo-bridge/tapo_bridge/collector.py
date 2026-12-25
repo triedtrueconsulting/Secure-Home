@@ -24,6 +24,8 @@ CLIP_SETTLE_SECONDS = 75
 NO_CARD_POLL_MINUTES = 12 * 60
 # Where the camera's Wi-Fi traffic can be heard, listening this often costs it nothing.
 LISTEN_SECONDS = 1
+# The newest clip can't be from further ahead than this.
+CLOCK_JUMP_SECONDS = 3600
 
 
 class Camera(Protocol):
@@ -76,21 +78,31 @@ class Collector(threading.Thread):
     def run(self) -> None:
         # Start the cursor now, so clips recorded while the first
         # connection is failing are still collected later.
-        self._store.cursor  # noqa: B018
+        try:
+            self._store.cursor  # noqa: B018
+        except OSError as error:
+            logger.warning("%s: could not note the time: %s", self.camera_name, error)
         while not self._stopping.is_set():
             now = time.monotonic()
             if now >= self.next_check(now):
                 self.poll()
                 self._last_check = time.monotonic()
             elif self._watcher:
-                self._watcher.look(now, self._last_used())
-                self.battery = self._watcher.battery or self.battery
+                self._look(self._watcher, now)
             now = time.monotonic()
             wait = max(self.next_check(now) - now, 0)
             if self._watcher:
                 hears = self._watcher.hears_traffic()
                 wait = min(wait, LISTEN_SECONDS if hears else self._watch_seconds)
             self._stopping.wait(wait)
+
+    def _look(self, watcher: Watcher, now: float) -> None:
+        try:
+            watcher.look(now, self._last_used())
+        # Whatever goes wrong once, such as a full drive, must not end the watching.
+        except Exception:
+            logger.exception("%s: could not look for motion", self.camera_name)
+        self.battery = watcher.battery or self.battery
 
     def _last_used(self) -> float:
         """When a check or live video last kept the camera awake."""
@@ -170,7 +182,7 @@ class Collector(threading.Thread):
             self._quiet_checks = min(self._quiet_checks + 1, 10)
             return False
 
-        clips = camera.clips_since(self._store.cursor)
+        clips = camera.clips_since(self._cursor())
         self._quiet_checks = 0 if clips else min(self._quiet_checks + 1, 10)
         self._unfinished = bool(clips)
         for clip in clips:
@@ -209,6 +221,13 @@ class Collector(threading.Thread):
         else:
             self._unfinished = False
         return bool(clips)
+
+    def _cursor(self) -> int:
+        """Where to go on, which has to make sense after the clock was corrected."""
+        cursor, now = self._store.cursor, int(time.time())
+        if cursor > now + CLOCK_JUMP_SECONDS:
+            cursor = self._store.cursor = now
+        return cursor
 
     def _fetch(self, camera: Camera, clip: Clip) -> None:
         """Copy a clip, or only what the recording from live video lacks of it."""

@@ -1,8 +1,10 @@
 import logging
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from tapo_bridge.camera import CameraBusyError, DownloadError
 from tapo_bridge.clips import Clip, ClipStore
@@ -136,6 +138,32 @@ class TestCollector(unittest.TestCase):
         self.collector.poll()
         self.assertEqual(self.store.pending_clips(), [FIRST, SECOND])
         self.assertEqual(self.collector.wait_minutes(), 10)
+
+    def test_goes_on_watching_after_an_error(self):
+        looks = []
+
+        def look(now, last_used):
+            looks.append(now)
+            if len(looks) == 3:
+                self.collector._stopping.set()
+            raise OSError("No space left on device")
+
+        self.collector._watcher = SimpleNamespace(
+            look=look,
+            battery=None,
+            hears_traffic=lambda: False,
+            works=lambda now: False,
+            checked=lambda *_: None,
+        )
+        self.collector._watch_seconds = 0.01
+        self.store._cursor_file.write_text("")
+        self.collector.run()
+        self.assertEqual(len(looks), 3)
+
+    def test_a_cursor_from_the_future_does_not_hide_new_clips(self):
+        self.store.cursor = int(time.time()) + 10 * 86400
+        self.assertAlmostEqual(self.collector._cursor(), time.time(), delta=2)
+        self.assertAlmostEqual(self.store.cursor, time.time(), delta=2)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ Addresses of other people's networks are kept in memory only, to tell a new hots
 from a neighbor's router. They are never written down or reported.
 """
 
+import logging
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,8 @@ from typing import Any
 
 from . import files
 from .wifi_frames import Announcement, Disconnect, distance
+
+logger = logging.getLogger(__name__)
 
 BROADCAST = "ff:ff:ff:ff:ff:ff"
 
@@ -439,7 +442,7 @@ class EventLog:
         kept = [one for one in self._read() if one["id"] != event["id"]]
         kept.append(event)
         kept.sort(key=lambda one: one["id"])
-        files.write_json(self._path, kept)
+        self._write(kept)
 
     def close_left_open(self) -> None:
         """End events that were going on when the computer or service stopped."""
@@ -449,19 +452,26 @@ class EventLog:
             for event in events:
                 if event["end"] is None:
                     event["end"] = max(event["start"], stopped)
-            files.write_json(self._path, events)
+            self._write(events)
 
     def delete_old(self, now: float) -> None:
         events = self._read()
         kept = [e for e in events if (e["end"] or now) >= now - self._keep]
         if len(kept) != len(events):
-            files.write_json(self._path, kept)
+            self._write(kept)
 
     def forget_person(self, name: str) -> None:
         events = self._read()
         kept = [event for event in events if event.get("name") != name]
         if len(kept) != len(events):
-            files.write_json(self._path, kept)
+            self._write(kept)
+
+    def _write(self, events: list[dict[str, Any]]) -> None:
+        try:
+            files.write_json(self._path, events)
+        except OSError as error:
+            # Listening and alerting matter more than the log.
+            logger.warning("Could not save the event: %s", error)
 
     def _read(self) -> list[dict[str, Any]]:
         return files.read_json(self._path, [])

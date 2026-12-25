@@ -141,6 +141,10 @@ def _from_clips(since: float) -> tuple[list[dict], list[dict]]:
 
 
 def _from_frigate(since: float) -> tuple[list[dict], list[dict]]:
+    config = ask_frigate("config")
+    if config is None:
+        # Frigate is starting or has stopped. The Tapo clips and live view still work.
+        return _from_clips(since)
     events = ask_frigate("events", after=since, limit=MAX_ACTIVITY) or []
     shown, newest = [], {}
     for event in events:
@@ -164,7 +168,6 @@ def _from_frigate(since: float) -> tuple[list[dict], list[dict]]:
                 "clip": f"{address}/clip.mp4" if event.get("has_clip") else None,
             }
         )
-    config = ask_frigate("config") or {}
     # Frigate only replays Tapo clips, so its latest picture of those cameras can be
     # hours old. The clip itself says when it was recorded.
     tapo = {camera["name"]: camera for camera in _from_clips(since)[1]}
@@ -275,13 +278,16 @@ def picture(clip: Path, large: bool = False) -> bytes | None:
         image = _still(clip, 1, width) or _still(clip, 0, width)
         if not image:
             return None
-        folder.mkdir(parents=True, exist_ok=True)
-        for old in folder.glob("*.jpg"):
-            if not clip.with_name(f"{old.name.split('.')[0]}.mp4").exists():
-                old.unlink()
-        temporary = saved.with_suffix(".tmp")
-        temporary.write_bytes(image)
-        temporary.replace(saved)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            for old in folder.glob("*.jpg"):
+                if not clip.with_name(f"{old.name.split('.')[0]}.mp4").exists():
+                    old.unlink()
+            temporary = saved.with_suffix(".tmp")
+            temporary.write_bytes(image)
+            temporary.replace(saved)
+        except OSError as error:  # it can still be shown
+            logger.warning("Could not keep a picture: %s", error)
         return image
 
 
