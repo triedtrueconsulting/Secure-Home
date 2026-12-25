@@ -132,12 +132,67 @@ EOF
   say 100 "Done"
 }
 
+# The main partition of a drive that has Secure-Home already
+find_installed() {
+  local drive partition
+  for drive in "$@"; do
+    while read -r partition; do
+      mkdir -p "$target"
+      mount -o ro "$partition" "$target" 2>>"$log" || continue
+      if (cd /usr/lib/secure-home && python3 -m secure_home.update installed "$target") >/run/installed-version 2>>"$log"; then
+        umount "$target"
+        echo "$partition"
+        return
+      fi
+      umount "$target"
+    done < <(lsblk -nrpo NAME,LABEL "$drive" | awk '$2 == "SECUREHOME" {print $1}')
+  done
+}
+
+update_on() {
+  local result
+  say 0 "Checking the drive..."
+  e2fsck -fp "$1" >>"$log" 2>&1
+  if [ $? -gt 1 ]; then
+    echo "The drive has faults that can't be repaired by themselves." >>"$log"
+    return 1
+  fi
+  mount -o noatime "$1" "$target" 2>>"$log" || return 1
+  (cd /usr/lib/secure-home && python3 -m secure_home.update install "$medium/secure-home" "$target" 2>>"$log")
+  result=$?
+  umount "$target" 2>>"$log" || result=1
+  sync
+  return $result
+}
+
+offer_update() {
+  local partition=$1 choice
+  choice=$(box --nocancel --notags --menu "Secure-Home is already on this computer ($(cat /run/installed-version))." 13 74 3 \
+    update "Update it, and keep the clips and settings" \
+    erase "Start over, and erase everything" \
+    off "Change nothing and turn off")
+  case $choice in
+    erase) return ;;
+    update) ;;
+    *) stop "Nothing was changed." ;;
+  esac
+  set -o pipefail
+  if update_on "$partition" | whiptail --title "Update Secure-Home" --gauge "Starting..." 8 70 0; then
+    finish updated
+  else
+    stop "The update was not installed. Secure-Home works as before.
+
+$(tail -n 1 "$log")"
+  fi
+  sleep infinity
+}
+
 # The programs are on the stick, so once it is out only the shell itself is sure to work.
 finish() {
   local stick
   stick=$(drive_of "$(findmnt -no SOURCE "$medium")")
   clear
-  printf '\n\n   Secure-Home is installed.\n\n'
+  printf '\n\n   Secure-Home is %s.\n\n' "$1"
   printf '   Take the USB stick out now. The computer restarts and opens the dashboard by itself.\n'
   printf '   If nothing happens, press Enter.\n'
   while [ -b "$stick" ]; do
@@ -157,6 +212,9 @@ main() {
 
 If the computer has one, look in its BIOS for a setting that hides it."
   fi
+
+  installed=$(find_installed "${drives[@]}")
+  [ -z "$installed" ] || offer_update "$installed"
 
   while true; do
     zone=$(box --nocancel --default-item America/Chicago --menu "Which time zone are you in?" 16 60 8 \
@@ -194,7 +252,7 @@ After this, the rest is automatic. Keep the charger plugged in." 17 70; then
 
   set -o pipefail
   if install_to "$drive" "$zone" | whiptail --title "$title" --gauge "Starting..." 8 70 0; then
-    finish
+    finish installed
   else
     stop "The installation did not finish. The drive may be faulty or full.
 

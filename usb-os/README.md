@@ -23,6 +23,17 @@ This erases the computer's own drive, Windows included. Copy anything you want t
 
 There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `SecureHome-Cameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
 
+## Update it
+
+An update keeps the clips, cameras, connected phones, passwords, logs and settings. It needs no internet, because it comes on a USB stick.
+
+- **From the dashboard:** put the new `secure-home.iso` on a stick, with Rufus or by copying the file. Plug it into the running computer. On the System page, press **Look for an update on a USB stick**, then **Install**. The cameras keep recording until the restart.
+- **From the stick:** start the computer from it, as for a new installation, and choose **Update it, and keep the clips and settings**. Use this for versions older than 25 December 2026, which don't have the button yet.
+
+Only versions signed with Secure-Home's own key are accepted, and each file is checked while it is copied. The dashboard refuses older versions.
+
+The new version is written next to the old one, which stays as it is. If the new one doesn't open the dashboard and start everything that ran before, or the power fails halfway, the computer goes back to the old one by itself. The start menu also offers the version before the last update, with the settings and passwords from before the update. A phone that was removed stays removed. An update needs about 2.5 GB of free space, and in Full mode it downloads Docker and Frigate again.
+
 ## Run it from a stick instead
 
 This leaves the computer's own drive alone. It uses the other file, `secure-home.img.xz`, and a stick of 32 GB or more. Write it with Rufus or [balenaEtcher](https://etcher.balena.io). You do not need to unpack it.
@@ -52,6 +63,7 @@ It opens on **Watch**: the newest open alert, every camera, the last 24 hours an
 - **Movement at a Tapo camera** at night turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's Wi-Fi there is no live video.
 - **Losing power** turns the screen on, plays the sound and sends an urgent phone alert, day or night, about 15 seconds after the plug is pulled or the power goes out. There is another at 20% battery, and a normal one when the power is back. It needs a computer with a working battery. An ntfy address doesn't help if your internet router loses power too.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
+- **Sounds** has buttons that play a siren, a spoken warning or a joke, on this computer or on a Tapo camera's own speaker. The Android app has the same buttons. A new sound replaces the one that is playing in the same place, and **Stop** ends them all. A sleeping camera wakes up first, which takes a moment and some battery, and below `min_battery` it plays nothing. Nothing plays in silent mode. For a loud sound outdoors, plug a powered speaker into this computer. `make-sounds.py` makes the sounds.
 - **Mark as seen** closes every open alert.
 - **Silent mode** puts a bright band and frame around every page until alerts are turned back on. It needs the Bluetooth sensor's files.
 - **Vehicles** appears only in Full mode with this repository's own build of Frigate, which adds the vehicle log.
@@ -83,6 +95,8 @@ To connect a phone, choose **Connect a phone** on the System page and follow the
 
 - **What a phone can reach.** Only `secure_home/phones.py` on port 8790, which runs without administrator rights: alerts, pictures, recordings and live video. No settings and no other page. The firewall accepts it only from private networks.
 - **How it is protected.** The connection is encrypted, and the app accepts only this computer's own certificate. The code proves both sides to each other, so nobody in between can listen in.
+- **What a stranger on the Wi-Fi can do.** Not connect without a code. The service also limits how many connections one device can hold, so that it can't easily keep your phone's alerts out.
+- **Silent mode.** Turning it on at the screen sends the phones a notice, so nobody can do that quietly.
 - **One live view at a time.** Opening a camera on a phone ends the view on the screen or on another phone.
 - **The cameras' own logins.** A phone on this Wi-Fi is on the same network as the cameras. The app never contacts them, and they ask for their own password.
 
@@ -130,6 +144,18 @@ Names and addresses of other people's networks are compared in memory and never 
 
 For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 
+## Copies on a TrueNAS
+
+If this computer is stolen or breaks, its clips are gone with it. A small app on a TrueNAS can keep a second copy. [Install it there first](../truenas/copies/README.md), then enter the address of the TrueNAS and the code from the app's log on the System page.
+
+- **When.** Each Tapo clip is copied a few seconds after it is saved. Clips that are already here are copied too.
+- **After an outage** of the TrueNAS or the network, copying catches up by itself, with the newest clip first.
+- **When it fails**, the System and Watch pages say so at once. After an hour a phone alert follows, but not at night or in silent mode.
+- **What a thief can do with this computer.** Its key can only add clips. It can't show, change or delete the copies. After a theft, stop the app on the TrueNAS, so that nothing can be added either.
+- **Not copied:** Frigate's own recordings in Full mode, incidents, cases and the sensors' logs.
+
+This computer needs to reach the TrueNAS over your own network, normally by cable, because the built-in Wi-Fi is used by the cameras. An internet connection through a phone doesn't reach it.
+
 ## Incidents
 
 The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
@@ -172,6 +198,7 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 - If the computer freezes, it restarts by itself, usually within a few minutes. A program that stops is started again within seconds.
 - If the battery runs empty, the computer stays off when the power returns, unless its BIOS has a setting such as "Restore on AC power loss". Many laptops don't have one.
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
+- An update brings the Ubuntu packages of the day it was built. Newer security updates then install again by themselves, which needs internet.
 - For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
 - Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
 - The stick holds camera and Wi-Fi passwords and is not encrypted.
@@ -188,7 +215,9 @@ sudo ./build.sh
 
 The results are `build/secure-home.iso`, the installer, and `build/secure-home.img.xz`, which runs from the stick. Set `ISO_ONLY=1` for the installer only. The build only writes to its own folder.
 
-Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
+Set `SIGNING_KEY` to the private key file to make an `.iso` that can also update installed computers. The key belongs to `secure_home/update-key.pem` and must never be in this repository. Without it, the `.iso` can still install Secure-Home. For a version that others will use, build in a new, empty folder, so that it gets the newest Ubuntu packages. See `secure_home/signed.py` for how a version is checked, and `secure_home/update.py` for how it is put on the drive.
+
+Tests: `pip install pyyaml ruamel.yaml cryptography`, then `python3 -m unittest discover -s tests` in this folder.
 
 ## What has been tested
 
@@ -199,6 +228,8 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
 | First start | All questions, and the system grows to fill the stick |
 | Install on a drive | From the `.iso`, on an empty drive and on one with Windows partitions. A memory card in the same computer was not offered. The dashboard opened afterwards without the stick |
+| Update | From the version of 24 December, started from the stick, with older BIOS and with 64-bit UEFI and Secure Boot. Then from the dashboard, with the `.iso` copied on a FAT32 stick. Clips, cameras, phone and passwords were kept |
+| Update that fails | A faked and a damaged one were refused. After losing power during the installation, losing power during the first start and a version that could not start, the old one came back |
 | The computer's own drive | Unchanged after running from the stick |
 | Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
 | Clips | H.264 and H.265 clips play in the dashboard |
@@ -206,11 +237,14 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Camera Wi-Fi | A simulated camera joins, gets an address and the time, and its internet can be blocked |
 | Losing power | With a simulated battery and plug, the phone alert was ready 14 seconds after unplugging |
 | Restart after a freeze | With a simulated Intel chipset, after a full freeze and after a kernel crash |
+| Copies on a TrueNAS | With the real app in Docker on an ordinary computer, including an outage in the middle of a clip |
 | Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
 
 | Not tested | Why |
 |---|---|
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
-| Sound | The virtual machine has no sound card |
+| Copies with TrueNAS itself | None was available |
+| Sound, including the Sounds page | The virtual machine has no sound card. FFmpeg passed a whole sound to a stand-in for one |
+| Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |

@@ -9,7 +9,7 @@ import time
 
 from . import bluetooth_phones as phones
 from . import bluetooth_store as store
-from . import silent
+from . import alerts, silent
 from .bluetooth_pair import pairing
 from .bluetooth_range import MIN_POINTS, distance, feet_text
 
@@ -153,6 +153,9 @@ def _text(data: dict, key: str, message: str) -> str:
 def _silent(_, data: dict) -> None:
     if not isinstance(data.get("silent"), bool):
         raise ValueError("Say whether silent mode is on or off")  # noqa: TRY004
+    if data["silent"] and not silent.get():
+        # So that nobody can quietly turn the alarms off at the screen
+        alerts.send("Silent mode was turned on", "At the Secure-Home screen, just now")
     silent.set(data["silent"])
 
 

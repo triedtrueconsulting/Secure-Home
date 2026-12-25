@@ -26,11 +26,14 @@ from . import (
     camera_net,
     cameras,
     cases,
+    copies,
     files,
     incidents_view,
     mains,
     overview,
     phones,
+    sounds,
+    update,
     watch,
     windows,
 )
@@ -56,6 +59,7 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/sounds.js": ("sounds.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
@@ -72,6 +76,7 @@ CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
 mains_watch = mains.PowerWatch()
+updater = update.Updater()
 
 
 class RequestError(ValueError):
@@ -256,6 +261,7 @@ def incident_alert() -> dict[str, Any] | None:
 
 
 def status() -> dict[str, Any]:
+    files.DASHBOARD.touch()
     settings = files.load_settings()
     disk = storage()
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
@@ -448,7 +454,10 @@ READ = {
     "/api/camera-network": camera_network,
     "/api/incidents": incidents_view.view,
     "/api/phones": phones.view,
+    "/api/copies": copies.view,
     "/api/cases": cases.view,
+    "/api/sounds": sounds.view,
+    "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
 INCIDENTS = "/api/incidents"
@@ -470,8 +479,14 @@ CHANGE = {
     "/api/motion-live": set_motion_live,
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
+    "/api/copies/connect": copies.connect,
+    "/api/copies/disconnect": copies.disconnect,
     "/api/power": power,
     "/api/ai": on_windows_only(windows.set_ai),
+    "/api/sounds/play": sounds.play,
+    "/api/sounds/stop": sounds.stop,
+    "/api/update/look": updater.look,
+    "/api/update/install": updater.install,
 }
 
 

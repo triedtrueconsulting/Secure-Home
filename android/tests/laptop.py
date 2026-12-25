@@ -38,6 +38,10 @@ class Bridge(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(self.video)
 
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_error(503, explain="The battery is at 12%, too low to play sounds")
+
     def log_message(self, *_: object) -> None:
         pass
 
@@ -57,7 +61,10 @@ def serve(server: ThreadingHTTPServer) -> None:
 
 
 def start_as_ourselves(command: list[str], **options: object) -> subprocess.Popen:
-    options.pop("user", None)  # there is no "secure-home" user here
+    for name in ("user", "group", "extra_groups"):  # they don't exist here
+        options.pop(name, None)
+    if "alsa" in command:  # nor does a speaker
+        command = ["sleep", "0.5"]
     return real_popen(command, **options)
 
 

@@ -406,6 +406,7 @@ public final class MainActivity extends Activity {
             JSONArray cameras = home.getJSONArray("cameras");
             JSONArray alerts = home.getJSONArray("alerts");
             JSONArray recordings = home.getJSONArray("recordings");
+            showSoundButton(home.optJSONObject("sounds"));
             String now = cameras.toString() + alerts + recordings;
             if (!now.equals(drawn)) { // drawing again would make the list jump
                 drawn = now;
@@ -417,6 +418,19 @@ public final class MainActivity extends Activity {
         } catch (JSONException error) {
             throw new IllegalStateException("The laptop and the app don't match", error);
         }
+    }
+
+    /** A laptop with an older version has no sounds. */
+    private void showSoundButton(final JSONObject sounds) {
+        findViewById(R.id.play_sounds).setVisibility(sounds == null ? View.GONE : View.VISIBLE);
+        onClick(
+                R.id.play_sounds,
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        startActivity(SoundsActivity.with(MainActivity.this, sounds));
+                    }
+                });
     }
 
     /** The camera of the alert that was tapped. */

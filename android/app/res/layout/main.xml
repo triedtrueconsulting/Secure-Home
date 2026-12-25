@@ -103,6 +103,14 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
 
+        <Button
+            android:id="@+id/play_sounds"
+            style="@style/Button.Quiet"
+            android:layout_width="match_parent"
+            android:layout_marginTop="8dp"
+            android:text="@string/play_sounds"
+            android:visibility="gone" />
+
         <TextView style="@style/Text.Heading" android:text="@string/alerts" />
 
         <LinearLayout

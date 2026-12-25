@@ -304,6 +304,11 @@ class ViewTest(Tracking):
         bluetooth_store.purge(self.database, self.wall + 8 * 86400, 7)
         self.assertEqual([e["id"] for e in self.events()], [first])
 
+    def test_turning_silent_mode_on_is_told_to_phones_once(self):
+        for wanted in (True, True, False):
+            bluetooth_view.act("silent", {"silent": wanted})
+        self.assertEqual([t for t, _ in self.sent], ["Silent mode was turned on"])
+
     def test_bad_requests(self):
         for action, data in (
             ("nope", {}),

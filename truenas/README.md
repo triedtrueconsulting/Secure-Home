@@ -2,6 +2,8 @@
 
 Runs Secure-Home on a TrueNAS computer: recording, detection of people and vehicles, plate reading and the vehicle log. Recordings stay on the NAS. The netbook with the [USB system](../usb-os) can then be the screen, the camera Wi-Fi and the Bluetooth and Wi-Fi sensor.
 
+To keep only a second copy of the camera clips here, use [the small app for that](copies/README.md) instead. Both can run side by side.
+
 **Status: not yet run on a real TrueNAS.** See [What has been tested](#what-has-been-tested).
 
 ## What you need

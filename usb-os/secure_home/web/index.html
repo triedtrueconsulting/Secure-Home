@@ -16,6 +16,7 @@
     <button data-tab="incidents"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18v-6a5 5 0 1 1 10 0v6" /><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" /><path d="M21 12h1" /><path d="M18.5 4.5 18 5" /><path d="M2 12h1" /><path d="M12 2v1" /><path d="m4.929 4.929.707.707" /><path d="M12 12v6" /></svg>Incidents</button>
     <button data-tab="cases"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1" /><path d="m21 21-1.9-1.9" /><circle cx="17" cy="17" r="3" /></svg>Cases</button>
     <button data-tab="nearby" data-on="linux"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></svg>Nearby</button>
+    <button data-tab="sounds"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></svg>Sounds</button>
     <button data-tab="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 17H5" /><path d="M19 7h-9" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></svg>System</button>
   </nav>
   <div class="foot">
@@ -41,6 +42,7 @@
 <main id="vehicles"></main>
 <main id="incidents"></main>
 <main id="cases"></main>
+<main id="sounds"></main>
 
 <main id="views"><div id="by-camera"></div></main>
 
@@ -119,6 +121,24 @@
     <p class="hint">Needs 16 GB of memory in this PC and downloads several GB once. The pictures stay on this PC. Treat the answer as a guess.</p>
     <p class="error"></p>
   </section>
+  <section id="updates" data-on="linux">
+    <h2>Updates</h2>
+    <p id="update-version"></p>
+    <p id="update-last" hidden></p>
+    <div id="update-start">
+      <p class="hint">Put the new secure-home.iso on a USB stick, with Rufus or by copying the file. Then plug the stick into this computer. Clips and settings are kept.</p>
+      <button id="update-look">Look for an update on a USB stick</button>
+    </div>
+    <div id="update-found" hidden>
+      <p><b id="update-new"></b> is on the USB stick and is genuine. The cameras keep recording while it is installed. Then the computer restarts, which stops recording for a few minutes. Keep the charger plugged in.</p>
+      <button id="update-install">Install</button>
+    </div>
+    <div id="update-busy" hidden>
+      <p id="update-doing"></p>
+      <progress max="100"></progress>
+    </div>
+    <p class="error"></p>
+  </section>
   <section id="phones">
     <h2>Phone app</h2>
     <p>Alerts and video on an Android phone. It works only while the phone is on the same network as this computer.</p>
@@ -182,11 +202,29 @@
     </form>
     <p class="hint" data-on="windows" hidden>Reserve the camera's address in your router, so that it stays the same. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
+  <section id="copies">
+    <h2>Copies on a TrueNAS</h2>
+    <div id="copies-on" hidden>
+      <p id="copies-state"></p>
+      <dl id="copies-facts"></dl>
+      <button class="quiet" id="copies-stop">Stop copying</button>
+      <p class="error"></p>
+    </div>
+    <form id="copies-connect">
+      <p>Each camera clip is copied to your TrueNAS a few seconds after it is saved. If this computer is stolen, the copies can't be deleted or watched with it.</p>
+      <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
+      <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
+      <p class="hint">Install the app "secure-home-copies" on the TrueNAS first. The code is the last line of its log.</p>
+      <button>Connect</button>
+      <p class="error"></p>
+    </form>
+  </section>
 </main>
 </div>
 
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
 <div id="starting"><img src="logo.svg" alt=""><h1>Secure Home</h1><p>Starting</p></div>
-<script src="app.js" type="module"></script>
+<!-- The control center can be restarting while this loads. -->
+<script src="app.js" type="module" onerror="setTimeout(() => location.reload(), 3000)"></script>
 </body>
 </html>

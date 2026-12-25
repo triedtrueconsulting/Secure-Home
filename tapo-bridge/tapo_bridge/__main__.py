@@ -21,6 +21,7 @@ from .player import Player
 from .server import BridgeServer
 from .settings import Caretaker
 from .shared import SharedCamera
+from .speaker import Speaker
 from .traffic import WifiTraffic
 from .watcher import Watcher
 
@@ -34,6 +35,7 @@ class CameraParts:
     caretaker: Caretaker
     live_view: LiveView
     collector: Collector
+    speaker: Speaker
 
 
 def set_up_camera(
@@ -89,7 +91,8 @@ def set_up_camera(
         max_bytes=config.max_bytes_per_camera,
         has_card=camera.has_card,
     )
-    return CameraParts(caretaker, live_view, collector)
+    speaker = Speaker(camera, config.min_battery)
+    return CameraParts(caretaker, live_view, collector, speaker)
 
 
 def make_server(
@@ -107,6 +110,7 @@ def make_server(
         {name: one.caretaker for name, one in parts.items()},
         {name: one.live_view for name, one in parts.items()},
         board,
+        {name: one.speaker for name, one in parts.items()},
     )
 
 

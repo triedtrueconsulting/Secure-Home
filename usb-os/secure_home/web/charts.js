@@ -181,6 +181,12 @@ function checks(status, overview, cameras) {
         : BLUETOOTH[state] ?? [null, capital(state)];
     rows.push({ name: "Bluetooth", good, text });
   }
+  const { copies } = overview;
+  if (copies?.host) {
+    const { problem, waiting } = copies;
+    const text = problem ? "Not copying, see System" : waiting ? `${plural(waiting, "clip")} waiting` : "All clips copied";
+    rows.push({ name: "TrueNAS copies", good: !problem, text });
+  }
   const used = status.disk_used_percent;
   rows.push(status.disk_missing
     ? { name: "Storage", good: false, text: "The drive is missing" }
