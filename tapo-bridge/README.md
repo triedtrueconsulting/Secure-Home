@@ -70,6 +70,12 @@ Live view wakes the camera, so it only runs while you watch. To protect the batt
 
 **Do not add the live address to Frigate or go2rtc.** Frigate's dashboard opens every stream it knows about when the page loads, which would wake the cameras each time.
 
+## Playing a sound
+
+`curl -H "Content-Type: audio/ogg" --data-binary @sound.ogg http://127.0.0.1:8710/speak/<name>` plays a sound on a camera's own speaker, and answers when it has ended. `curl -X DELETE` on the same address stops it. Only the computer that runs the bridge may do this.
+
+It can play while the camera sends live video, and a long sound doesn't keep the camera from recording. The camera's speaker takes up to 2 seconds to start, so 2 seconds of silence go first. That number comes from pytapo, which was tried on a C425. Playing during live video has only been tried with a stand-in for the camera.
+
 ## What still needs the Tapo app
 
 

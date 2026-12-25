@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 # How long a live view waits for a clip download to finish before giving up.
 LIVE_WAIT_SECONDS = 5
+# How long a sound waits for the camera to wake up, or for a download to finish.
+SPEAK_WAIT_SECONDS = 20
 CHECK_MINUTES = 60
 
 
@@ -28,6 +30,10 @@ class SharedCamera:
         self.battery: int | None = None
         self._viewing = False
         self._viewed_at: float | None = None
+        # The camera, from its first live picture on until live video ends
+        self._streaming: TapoCamera | None = None
+        self._speaking = False
+        self._spoke_at: float | None = None
 
     def fresh(self) -> "SharedCamera":
         """Start over with a new connection, as after an error."""
@@ -36,8 +42,11 @@ class SharedCamera:
         return self
 
     def last_viewed(self) -> float | None:
-        """When live video last ended. If it is still open, that is now."""
-        return time.monotonic() if self._viewing else self._viewed_at
+        """When live video or a sound last ended. If one is still on, that is now."""
+        if self._viewing or self._speaking:
+            return time.monotonic()
+        times = [at for at in (self._viewed_at, self._spoke_at) if at is not None]
+        return max(times, default=None)
 
     def has_card(self) -> bool:
         """Whether to look for clips. Until the camera has said no, assume so."""
@@ -87,8 +96,13 @@ class SharedCamera:
         if not self._lock.acquire(timeout=LIVE_WAIT_SECONDS):
             raise CameraBusyError("The camera is in use, try again in a minute")
         self._viewing = True
+
+        def pass_on(chunk: bytes) -> None:
+            self._streaming = self._camera
+            write(chunk)
+
         try:
-            self._awake().live(write, seconds)
+            self._awake().live(pass_on, seconds)
             self._sleep()
         except CameraBusyError:
             self._sleep()
@@ -99,7 +113,58 @@ class SharedCamera:
         finally:
             self._viewed_at = time.monotonic()
             self._viewing = False
+            self._streaming = None
             self._lock.release()
+
+    def speak(self, sound: Path, stop: threading.Event) -> None:
+        """Play a sound on the camera's speaker, also while it sends live video.
+
+        The login is only held until the speaker has its own connection, so that a
+        long sound never keeps the camera from recording.
+        """
+        camera, holding = self._for_speaking(stop)
+        if camera is None:
+            return
+        opened = False
+
+        def let_go() -> None:
+            nonlocal holding, opened
+            opened = True
+            if holding:
+                holding = False
+                self._lock.release()
+
+        self._speaking = True
+        try:
+            camera.speak(sound, stop, let_go)
+        except Exception:
+            if holding:  # the login may be what failed
+                self._forget()
+            raise
+        finally:
+            self._spoke_at = time.monotonic()
+            self._speaking = False
+            if holding:
+                self._lock.release()
+            if opened and self._lock.acquire(blocking=False):
+                self._sleep()
+                self._lock.release()
+
+    def _for_speaking(self, stop: threading.Event) -> tuple[TapoCamera | None, bool]:
+        """The camera to play on, and whether its lock is now held for that."""
+        until = time.monotonic() + SPEAK_WAIT_SECONDS
+        while time.monotonic() < until:
+            if stop.is_set():
+                return None, False
+            if camera := self._streaming:
+                return camera, False
+            if self._lock.acquire(timeout=0.1):
+                try:
+                    return self._awake(), True
+                except BaseException:
+                    self._lock.release()
+                    raise
+        raise CameraBusyError("The camera is in use, try again in a minute")
 
     def close(self) -> None:
         """Let the camera sleep. The next use logs in again by itself."""

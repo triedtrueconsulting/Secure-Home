@@ -1,9 +1,9 @@
-"""Alerts and video for the Secure Home phone app: python3 -m secure_home.phones
+"""Alerts, video and sounds for the Secure Home phone app: python3 -m secure_home.phones
 
 This is the only part of the control center that a phone can reach. It answers over
 an encrypted connection, only to phones that were connected with a code from the
 System page, and only to the few requests the app makes. It runs without
-administrator rights and asks the control center for pictures and video.
+administrator rights and asks the control center for pictures, video and sounds.
 """
 
 import contextlib
@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import files, overview
+from . import files, overview, sounds
 
 try:
     # Added by the Bluetooth sensor
@@ -298,6 +298,7 @@ def home(board: AlertBoard) -> dict[str, Any]:
             for item in seen["activity"]
             if item["kind"] == "camera" and _for_phone(item.get("clip"))
         ],
+        "sounds": sounds.view(),
     }
 
 
@@ -329,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "The app sent something unreadable"})
             return
         raw = self.rfile.read(int(length))
+        if match := re.fullmatch(r"/v1/sounds/(play|stop)", self.path):
+            self._send_sound(match[1], raw)
+            return
         if self.path != "/v1/pair":
             self._send_json(404, {"error": "Not found"})
             return
@@ -343,6 +347,24 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "The app sent something unreadable"})
         else:
             self._send_json(200, answer | {"newest": self.server.board.newest()})
+
+    def _send_sound(self, action: str, raw: bytes) -> None:
+        """Play or stop a sound. The control center checks which one and where."""
+        if self._phone() is None:
+            self._send_json(401, {"error": "This phone is not connected"})
+            return
+        kind = {"Content-Type": "application/json"}
+        # Answers when the sound has ended, and a camera may have to wake up first.
+        link = http.client.HTTPConnection(*CONTROL, timeout=90)
+        try:
+            link.request("POST", f"/api/sounds/{action}", raw, kind)
+            answer = link.getresponse()
+            self._send_json(answer.status, json.load(answer))
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            logger.warning("The control center did not answer: %s", error)
+            self._send_json(503, {"error": "The laptop is still starting"})
+        finally:
+            link.close()
 
     def do_GET(self) -> None:
         phone = self._phone()
