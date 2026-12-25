@@ -19,6 +19,7 @@ import ssl
 import subprocess
 import threading
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,12 @@ SPOOL_SECONDS = 0.5
 # "all quiet" or "the alerts stopped working".
 PING_SECONDS = 60
 MAX_CONNECTIONS = 32
+# Anyone on the Wi-Fi can open connections and say nothing. These limits keep places
+# free for connected phones. The app uses fewer than this at once.
+MAX_PER_ADDRESS = 12
+MAX_STRANGERS = 16
+HELLO_SECONDS = 10
+MAX_BODY = 4096
 CHUNK = 64 * 1024
 
 CAMERA = r"[A-Za-z0-9_-]+"
@@ -301,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         # Here, and not while accepting, so a slow caller only holds up itself.
-        self.request.settimeout(self.timeout)
+        self.request.settimeout(HELLO_SECONDS)
         self.request = self.server.encryption.wrap_socket(
             self.request, server_side=True
         )
@@ -315,8 +322,13 @@ class Handler(BaseHTTPRequestHandler):
         self.request.close()
 
     def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(min(length, 4096))
+        length = self.headers.get("Content-Length", "")
+        # Anything else, such as -1, would be read until the memory is full.
+        if not re.fullmatch(r"\d{1,4}", length) or int(length) > MAX_BODY:
+            self.close_connection = True
+            self._send_json(400, {"error": "The app sent something unreadable"})
+            return
+        raw = self.rfile.read(int(length))
         if self.path != "/v1/pair":
             self._send_json(404, {"error": "Not found"})
             return
@@ -358,6 +370,7 @@ class Handler(BaseHTTPRequestHandler):
         given = _digest(token)
         for phone in phones():
             if hmac.compare_digest(phone["token"], given):
+                self.server.places.welcome(self.client_address[0])
                 return phone["id"]
         return None
 
@@ -439,6 +452,40 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Places:
+    """Who may open another connection, so that strangers can't take them all."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: Counter[str] = Counter()
+        self._known: set[str] = set()
+
+    def welcome(self, address: str) -> None:
+        """A connected phone uses this address."""
+        with self._lock:
+            self._known.add(address)
+
+    def take(self, address: str) -> bool:
+        with self._lock:
+            strangers = sum(
+                count for one, count in self._open.items() if one not in self._known
+            )
+            if (
+                self._open.total() >= MAX_CONNECTIONS
+                or self._open[address] >= MAX_PER_ADDRESS
+                or (address not in self._known and strangers >= MAX_STRANGERS)
+            ):
+                return False
+            self._open[address] += 1
+            return True
+
+    def leave(self, address: str) -> None:
+        with self._lock:
+            self._open[address] -= 1
+            if not self._open[address]:
+                del self._open[address]
+
+
 class PhoneServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], board: AlertBoard) -> None:
         certificate = make_certificate()
@@ -449,11 +496,11 @@ class PhoneServer(ThreadingHTTPServer):
         self.fingerprint = hashlib.sha256(plain).hexdigest()
         self.pairing = Pairing(self.fingerprint)
         self.board = board
-        self._places = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.places = Places()
         super().__init__(address, Handler)
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._places.acquire(blocking=False):
+        if not self.places.take(client_address[0]):
             self.shutdown_request(request)
             return
         super().process_request(request, client_address)
@@ -462,7 +509,7 @@ class PhoneServer(ThreadingHTTPServer):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._places.release()
+            self.places.leave(client_address[0])
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # A phone that walks out of range ends every request this way.

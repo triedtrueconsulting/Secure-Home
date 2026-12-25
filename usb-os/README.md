@@ -83,6 +83,8 @@ To connect a phone, choose **Connect a phone** on the System page and follow the
 
 - **What a phone can reach.** Only `secure_home/phones.py` on port 8790, which runs without administrator rights: alerts, pictures, recordings and live video. No settings and no other page. The firewall accepts it only from private networks.
 - **How it is protected.** The connection is encrypted, and the app accepts only this computer's own certificate. The code proves both sides to each other, so nobody in between can listen in.
+- **What a stranger on the Wi-Fi can do.** Not connect without a code. The service also limits how many connections one device can hold, so that it can't easily keep your phone's alerts out.
+- **Silent mode.** Turning it on at the screen sends the phones a notice, so nobody can do that quietly.
 - **One live view at a time.** Opening a camera on a phone ends the view on the screen or on another phone.
 - **The cameras' own logins.** A phone on this Wi-Fi is on the same network as the cameras. The app never contacts them, and they ask for their own password.
 

@@ -58,6 +58,7 @@ class CameraNetTest(unittest.TestCase):
         private = rules.index("192.168.0.0/16")
         self.assertIn("reject", rules[private : rules.index("\n", private)])
         self.assertLess(private, rules.index("iifname @cameras accept"))
+        self.assertIn('oifname "secure-home" tcp dport 8971 accept', rules)
 
     def test_suggested_password_is_accepted(self):
         with (
