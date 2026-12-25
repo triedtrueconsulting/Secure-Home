@@ -330,6 +330,7 @@ async function showSystem() {
   if (network.kind !== "none") showNetwork(network);
   showPhones(await get("/api/phones"), network);
   showCopies(await get("/api/copies"));
+  showUpdate(await get("/api/update"));
   const cameras = Object.entries(await get("/api/cameras"));
   fillTable("#tapo", cameras.map(([name, host]) => [
     name, host,
@@ -344,6 +345,29 @@ async function showSystem() {
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
     return item;
   }));
+}
+
+function showUpdate({ step, installed, last, problem, version, percent, doing }) {
+  $("#update-version").textContent = installed ? `This computer has version ${installed}.` : "";
+  $("#update-last").hidden = !last.state;
+  $("#update-last").textContent = {
+    trial: `Version ${last.version} is being checked. Leave the computer on for a few more minutes.`,
+    failed: `Version ${last.version} did not work, because ${last.reason}. The computer went back to the version before it, and nothing was lost.`,
+    done: `Updated on ${dayAndTime(last.time)}.`,
+  }[last.state] ?? "";
+  $("#update-start").hidden = step !== "idle" || last.state === "trial";
+  $("#update-found").hidden = step !== "found";
+  $("#update-new").textContent = `Version ${version}`;
+  $("#update-busy").hidden = !["looking", "installing", "restarting"].includes(step);
+  $("#update-doing").textContent = {
+    looking: "Looking at the USB stick...",
+    installing: `${doing || "Starting"}...`,
+    restarting: "The new version is ready. Restarting...",
+  }[step] ?? "";
+  const bar = $("#update-busy progress");
+  bar.hidden = step !== "installing";
+  bar.value = percent ?? 0;
+  if (problem || step !== "idle") $("#updates .error").textContent = problem ?? "";
 }
 
 function facts(selector, values) {
@@ -577,6 +601,18 @@ $("#phone-code").addEventListener("click", async () => {
     error.textContent = problem.message;
   }
 });
+for (const step of ["look", "install"]) {
+  $(`#update-${step}`).addEventListener("click", async () => {
+    const error = $("#updates .error");
+    error.textContent = "";
+    try {
+      await post(`/api/update/${step}`, {});
+      await refresh();
+    } catch (problem) {
+      error.textContent = problem.message;
+    }
+  });
+}
 $("#motion-live input").addEventListener("change", async (event) => {
   const error = $("#motion-live .error");
   error.textContent = "";

@@ -110,6 +110,24 @@
     <p class="error" id="power-error"></p>
     <p class="hint">Secure-Home is built on <b>Frigate</b>, made by Frigate, Inc. and used under the MIT License. It is not affiliated with or endorsed by them. The IBM Plex typefaces are used under the SIL Open Font License, and the Lucide icons under the ISC License.</p>
   </section>
+  <section id="updates">
+    <h2>Updates</h2>
+    <p id="update-version"></p>
+    <p id="update-last" hidden></p>
+    <div id="update-start">
+      <p class="hint">Put the new secure-home.iso on a USB stick, with Rufus or by copying the file. Then plug the stick into this computer. Clips and settings are kept.</p>
+      <button id="update-look">Look for an update on a USB stick</button>
+    </div>
+    <div id="update-found" hidden>
+      <p><b id="update-new"></b> is on the USB stick and is genuine. The cameras keep recording while it is installed. Then the computer restarts, which stops recording for a few minutes. Keep the charger plugged in.</p>
+      <button id="update-install">Install</button>
+    </div>
+    <div id="update-busy" hidden>
+      <p id="update-doing"></p>
+      <progress max="100"></progress>
+    </div>
+    <p class="error"></p>
+  </section>
   <section id="phones">
     <h2>Phone app</h2>
     <p>Alerts and video on an Android phone. It works only while the phone is on this computer's Wi-Fi.</p>
@@ -188,6 +206,7 @@
 
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
 <div id="starting"><img src="logo.svg" alt=""><h1>Secure Home</h1><p>Starting</p></div>
-<script src="app.js" type="module"></script>
+<!-- The control center can be restarting while this loads. -->
+<script src="app.js" type="module" onerror="setTimeout(() => location.reload(), 3000)"></script>
 </body>
 </html>

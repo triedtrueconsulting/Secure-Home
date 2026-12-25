@@ -1,0 +1,23 @@
+#!/bin/sh
+# Start a system that came with an update. It is in a folder on the main partition, and
+# shares the clips with the others. See secure_home/update.py.
+[ "$1" = prereqs ] && exit 0
+. /scripts/functions
+
+system=
+for option in $(cat /proc/cmdline); do
+	case $option in
+	secure_home.system=/systems/*) system=${option#secure_home.system=} ;;
+	esac
+done
+[ -n "$system" ] || exit 0
+
+mount -o remount,rw "$rootmnt" || panic "The drive can't be written to."
+mkdir -p /whole
+mount -o move "$rootmnt" /whole
+mount -o bind "/whole$system" "$rootmnt" || panic "The updated system is missing."
+mount -o bind /whole/srv "$rootmnt/srv" || panic "The clips are missing."
+mount -o bind /whole "$rootmnt/disk" || panic "The updated system is damaged."
+umount /whole
+# Without this, Ubuntu would open a command prompt and wait there.
+[ -x "$rootmnt/usr/lib/systemd/systemd" ] || panic "The updated system is damaged."

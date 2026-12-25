@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the Secure-Home installer (.iso) and USB image (.img). Run as root on Ubuntu or Debian:
 #   sudo ./build.sh [output-folder]
+# SIGNING_KEY=<private key> makes an .iso that can also update installed computers.
 # It only writes to the output folder. It never touches a disk or USB stick.
 set -euo pipefail
 
@@ -16,6 +17,9 @@ out=$(realpath -m "${1:-$here/build}")
 root=$out/root
 image=$out/secure-home.img
 iso=$out/secure-home.iso
+# An update has to have a higher number than the version it replaces.
+build=$(($(date +%s) / 60))
+version=$(date -u +%Y.%m.%d.%H%M)
 
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 [ -d "$bridge/tapo_bridge" ] || { echo "tapo-bridge not found at $bridge" >&2; exit 1; }
@@ -96,10 +100,12 @@ add_secure_home() {
   in_root sh -c 'for version in /usr/lib/modules/*; do depmod "$(basename "$version")"; done'
 
   in_root sh -ec '
-    id kiosk >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups video,audio,input,render kiosk
-    id secure-home >/dev/null 2>&1 || useradd --system --home-dir /srv/secure-home --shell /usr/sbin/nologin secure-home
+    # The same numbers in every version, because an update keeps the files.
+    groupadd -f --system -g 990 secure-home
+    id kiosk >/dev/null 2>&1 || useradd --uid 1000 --create-home --shell /bin/bash --groups video,audio,input,render kiosk
+    id secure-home >/dev/null 2>&1 || useradd --system --uid 999 --gid 990 --home-dir /srv/secure-home --shell /usr/sbin/nologin secure-home
     # The password is chosen on the first start. Until then the account is locked.
-    id owner >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --groups sudo owner
+    id owner >/dev/null 2>&1 || useradd --uid 1001 --create-home --shell /bin/bash --groups sudo owner
     chown -R kiosk:kiosk /home/kiosk
     install -d -m 755 -o secure-home -g secure-home /srv/secure-home /srv/secure-home/clips
     install -d -m 755 /var/lib/secure-home /etc/secure-home
@@ -116,7 +122,8 @@ add_secure_home() {
 LABEL=$ROOT_LABEL / ext4 noatime,commit=30,errors=remount-ro 0 1
 LABEL=$BOOT_LABEL /boot/efi vfat umask=0077,nofail 0 2
 EOF
-  mkdir -p "$root/boot/efi"
+  mkdir -p "$root/boot/efi" "$root/disk"
+  printf '{"version": "%s", "build": %s}\n' "$version" "$build" >"$root/usr/lib/secure-home/version.json"
   echo secure-home >"$root/etc/hostname"
   printf '127.0.0.1 localhost\n127.0.1.1 secure-home\n' >"$root/etc/hosts"
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Secure-Home OS (based on Ubuntu 24.04)"/' "$root/usr/lib/os-release"
@@ -163,7 +170,7 @@ EOF
   cp "$boot/debs/usr/lib/shim/mmx64.efi" "$efi/BOOT/mmx64.efi"
   cp "$grub/x86_64-efi-signed/grubx64.efi.signed" "$efi/BOOT/grubx64.efi"
 
-  local modules="part_msdos part_gpt fat iso9660 ext2 search search_label normal configfile linux all_video gfxterm echo test sleep reboot halt"
+  local modules="part_msdos part_gpt fat iso9660 ext2 search search_label normal configfile linux all_video gfxterm loadenv echo test sleep reboot halt"
   local mkimage=$boot/debs/usr/bin/grub-mkimage
   # 32-bit UEFI, which many small Atom netbooks have despite a 64-bit processor.
   # Linux can crash when it calls such firmware later on, and nothing here needs that.
@@ -186,6 +193,13 @@ EOF
   # The installer puts these on the computer's drive.
   mkdir -p "$root/usr/lib/secure-home/boot"
   cp -r "$boot/boot.img" "$boot/core.img" "$boot/esp/EFI" "$root/usr/lib/secure-home/boot/"
+
+  # Computers installed with an older version don't have this in their start-up file.
+  for platform in i386-pc i386-efi; do
+    mkdir -p "$root/boot/grub/$platform"
+    # loadenv needs disk.
+    cp "$grub/$platform"/{loadenv,disk}.mod "$root/boot/grub/$platform/"
+  done
 
   # The same for the installer .iso, which is found by a file on it.
   local cd=$boot/iso
@@ -228,15 +242,23 @@ EOF
 
 make_iso() {
   unmount_all
-  local cd=$out/boot/iso version
-  version=$(basename "$(readlink "$root/boot/vmlinuz")" | sed 's/^vmlinuz-//')
-  echo "$version" >"$cd/secure-home/kernel-version"
-  cp "$root/boot/vmlinuz-$version" "$cd/secure-home/vmlinuz"
-  cp "$root/boot/initrd.img-$version" "$cd/secure-home/initrd.img"
+  local cd=$out/boot/iso kernel
+  kernel=$(basename "$(readlink "$root/boot/vmlinuz")" | sed 's/^vmlinuz-//')
+  echo "$kernel" >"$cd/secure-home/kernel-version"
+  cp "$root/boot/vmlinuz-$kernel" "$cd/secure-home/vmlinuz"
+  cp "$root/boot/initrd.img-$kernel" "$cd/secure-home/initrd.img"
   rm -f "$cd/secure-home/system.squashfs" "$iso" "$out/iso-efi.part"
   # The kernel is on the .iso already. The installer copies it from there.
   mksquashfs "$root" "$cd/secure-home/system.squashfs" -quiet -no-progress -comp xz -Xbcj x86 -b 1M \
     -wildcards -e "boot/vmlinuz-*" "boot/initrd.img-*"
+  rm -f "$cd"/secure-home/manifest.*
+  if [ -n "${SIGNING_KEY:-}" ]; then
+    printf '{"product": "secure-home-laptop", "version": "%s", "build": %s, "kernel": "%s", "unpacked": %s}\n' \
+      "$version" "$build" "$kernel" "$(du -sB1 "$root" | cut -f1)" >"$out/details.json"
+    (cd "$here" && python3 -m secure_home.signed "$SIGNING_KEY" "$cd/secure-home" "$out/details.json")
+  else
+    echo "No SIGNING_KEY, so this .iso can install Secure-Home but not update it." >&2
+  fi
   truncate -s 12M "$out/iso-efi.part"
   mkfs.vfat -n SH-INSTALL "$out/iso-efi.part" >/dev/null
   mcopy -s -i "$out/iso-efi.part" "$cd/EFI" ::

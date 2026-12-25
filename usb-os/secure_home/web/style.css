@@ -225,6 +225,7 @@ input:not([type=checkbox]), select, textarea { font: inherit; color: inherit; ba
 input:not([type=checkbox]), select { min-height: 40px; padding: 0 12px; width: 220px; max-width: 100%; }
 textarea { width: 100%; padding: 8px 12px; }
 .unit input:not([type=checkbox]) { width: 92px; }
+progress { accent-color: var(--text); width: 100%; margin: 8px 0; }
 input[type=checkbox] { accent-color: var(--text); width: 20px; height: 20px; flex: none; }
 
 #asleep { position: fixed; inset: 0; z-index: 1; background: #000; color: #8a8a8a; display: grid; place-content: center; text-align: center; cursor: none; }

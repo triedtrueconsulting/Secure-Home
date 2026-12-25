@@ -23,6 +23,17 @@ This erases the computer's own drive, Windows included. Copy anything you want t
 
 There are no questions after that. The computer runs in Lite mode, and its Wi-Fi card makes the camera network `SecureHome-Cameras` with a password of its own, shown on the System page. **Run setup again** on that page opens the questions below, to change this or to set a maintenance password. Until then the repair account is locked.
 
+## Update it
+
+An update keeps the clips, cameras, connected phones, passwords, logs and settings. It needs no internet, because it comes on a USB stick.
+
+- **From the dashboard:** put the new `secure-home.iso` on a stick, with Rufus or by copying the file. Plug it into the running computer. On the System page, press **Look for an update on a USB stick**, then **Install**. The cameras keep recording until the restart.
+- **From the stick:** start the computer from it, as for a new installation, and choose **Update it, and keep the clips and settings**. Use this for versions older than 25 December 2026, which don't have the button yet.
+
+Only versions signed with Secure-Home's own key are accepted, and each file is checked while it is copied. The dashboard refuses older versions.
+
+The new version is written next to the old one, which stays as it is. If the new one doesn't open the dashboard and start everything that ran before, or the power fails halfway, the computer goes back to the old one by itself. The start menu also offers the version before the last update, with the settings and passwords from before the update. A phone that was removed stays removed. An update needs about 2.5 GB of free space, and in Full mode it downloads Docker and Frigate again.
+
 ## Run it from a stick instead
 
 This leaves the computer's own drive alone. It uses the other file, `secure-home.img.xz`, and a stick of 32 GB or more. Write it with Rufus or [balenaEtcher](https://etcher.balena.io). You do not need to unpack it.
@@ -187,6 +198,7 @@ Faces, phones and Bluetooth devices are never matched between incidents, and nob
 - If the computer freezes, it restarts by itself, usually within a few minutes. A program that stops is started again within seconds.
 - If the battery runs empty, the computer stays off when the power returns, unless its BIOS has a setting such as "Restore on AC power loss". Many laptops don't have one.
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
+- An update brings the Ubuntu packages of the day it was built. Newer security updates then install again by themselves, which needs internet.
 - For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
 - Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
 - The stick holds camera and Wi-Fi passwords and is not encrypted.
@@ -203,7 +215,9 @@ sudo ./build.sh
 
 The results are `build/secure-home.iso`, the installer, and `build/secure-home.img.xz`, which runs from the stick. Set `ISO_ONLY=1` for the installer only. The build only writes to its own folder.
 
-Tests: `pip install pyyaml ruamel.yaml`, then `python3 -m unittest discover -s tests` in this folder.
+Set `SIGNING_KEY` to the private key file to make an `.iso` that can also update installed computers. The key belongs to `secure_home/update-key.pem` and must never be in this repository. Without it, the `.iso` can still install Secure-Home. For a version that others will use, build in a new, empty folder, so that it gets the newest Ubuntu packages. See `secure_home/signed.py` for how a version is checked, and `secure_home/update.py` for how it is put on the drive.
+
+Tests: `pip install pyyaml ruamel.yaml cryptography`, then `python3 -m unittest discover -s tests` in this folder.
 
 ## What has been tested
 
@@ -214,6 +228,8 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Start from USB | Older BIOS, 64-bit UEFI with Secure Boot on, and 32-bit UEFI |
 | First start | All questions, and the system grows to fill the stick |
 | Install on a drive | From the `.iso`, on an empty drive and on one with Windows partitions. A memory card in the same computer was not offered. The dashboard opened afterwards without the stick |
+| Update | From the version of 24 December, started from the stick, with older BIOS and with 64-bit UEFI and Secure Boot. Then from the dashboard, with the `.iso` copied on a FAT32 stick. Clips, cameras, phone and passwords were kept |
+| Update that fails | A faked and a damaged one were refused. After losing power during the installation, losing power during the first start and a version that could not start, the old one came back |
 | The computer's own drive | Unchanged after running from the stick |
 | Lite mode | On an emulated Intel Atom without AVX. About 640 MB of memory in use |
 | Clips | H.264 and H.265 clips play in the dashboard |
@@ -229,5 +245,6 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Copies with TrueNAS itself | None was available |
 | Sound, including the Sounds page | The virtual machine has no sound card. FFmpeg passed a whole sound to a stand-in for one |
+| Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment |

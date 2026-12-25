@@ -33,6 +33,7 @@ from . import (
     overview,
     phones,
     sounds,
+    update,
     watch,
 )
 from .live import LiveError, LiveProxy
@@ -74,6 +75,7 @@ CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
 mains_watch = mains.PowerWatch()
+updater = update.Updater()
 
 
 class RequestError(ValueError):
@@ -229,6 +231,7 @@ def incident_alert() -> dict[str, Any] | None:
 
 
 def status() -> dict[str, Any]:
+    files.DASHBOARD.touch()
     settings = files.load_settings()
     disk = shutil.disk_usage(files.DATA)
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
@@ -401,6 +404,7 @@ READ = {
     "/api/copies": copies.view,
     "/api/cases": cases.view,
     "/api/sounds": sounds.view,
+    "/api/update": updater.view,
 }
 BLUETOOTH = "/api/bluetooth"
 INCIDENTS = "/api/incidents"
@@ -427,6 +431,8 @@ CHANGE = {
     "/api/power": power,
     "/api/sounds/play": sounds.play,
     "/api/sounds/stop": sounds.stop,
+    "/api/update/look": updater.look,
+    "/api/update/install": updater.install,
 }
 
 
