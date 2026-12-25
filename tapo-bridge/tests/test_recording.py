@@ -199,6 +199,15 @@ class RecordingTest(unittest.TestCase):
         self.assertIsNone(self.view.record())
         self.wait_until(self.store.pending_clips)
 
+    def test_says_when_a_recording_could_not_be_saved(self):
+        full = patch.object(
+            live.shutil, "disk_usage", return_value=SimpleNamespace(free=0)
+        )
+        with full, patch.object(live, "save", return_value=False):
+            self.view.record()
+            self.wait_until(lambda: self.failed)
+        self.assertEqual(self.failed, ["This computer's storage is full"])
+
     def test_the_board_forgets_numbers_from_before_the_clock_was_set_back(self):
         board = MotionBoard()
         with patch("tapo_bridge.motion.time.time", lambda: 2_000_000_000):

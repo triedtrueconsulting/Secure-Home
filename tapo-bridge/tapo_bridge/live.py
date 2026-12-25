@@ -7,6 +7,7 @@ Limits keep it from draining the battery.
 import contextlib
 import logging
 import re
+import shutil
 import threading
 import time
 from collections import deque
@@ -34,6 +35,8 @@ LOW_BATTERY_GAP_SECONDS = 60
 RETRY_SECONDS = 1
 MAX_RESUMES = 3
 MIN_RESUME_SECONDS = 5
+# With less than this, a recording that could not be saved was too big.
+FULL_BYTES = 50_000_000
 
 
 class LiveRefusedError(Exception):
@@ -265,7 +268,10 @@ class LiveView:
                     str(stream.error) if busy else "The camera sent no live video"
                 )
         else:
-            clip = Clip(int(stream.started_at), round(stream.ended_at))
+            clip = Clip(
+                int(stream.started_at),
+                max(round(stream.ended_at), int(stream.started_at) + 1),
+            )
             finished = self._store.incoming / clip.filename
             if save(stream.path, finished):
                 if stream.taken:
@@ -274,6 +280,8 @@ class LiveView:
                 if stream.played_at:
                     self._store.finish(clip, stream.played_at)
                 logger.info("Recorded %s from live video", clip.filename)
+            elif shutil.disk_usage(self._store.incoming).free < FULL_BYTES:
+                self._on_failed("This computer's storage is full")
         # The camera is awake anyway, so this is the cheapest moment to check on it.
         with contextlib.suppress(Exception):
             self._on_recorded()

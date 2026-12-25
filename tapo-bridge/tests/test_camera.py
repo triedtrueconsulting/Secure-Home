@@ -1,5 +1,6 @@
 """Run pytapo's real downloader against a stand-in for the camera connection."""
 
+import asyncio
 import json
 import subprocess
 import tempfile
@@ -30,9 +31,12 @@ class FakeSession:
         pass
 
     async def __aenter__(self):
+        self._sessions, self._sequence_numbers = {}, {}
+        self._response_handler_task = asyncio.create_task(asyncio.sleep(60))
         return self
 
     async def __aexit__(self, *_):
+        self._response_handler_task.cancel()
         pass
 
     async def transceive(self, payload):

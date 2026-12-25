@@ -490,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             action(body)
         except ValueError as error:  # includes unreadable JSON
             self._send_json(400, {"error": str(error)})
-        except (OSError, sqlite3.Error, subprocess.SubprocessError) as error:
+        except Exception as error:  # the page must hear about any failure
             logger.exception("Could not carry out %s", self.path)
             text = "That did not work. Try again in a minute"
             if getattr(error, "errno", None) == errno.ENOSPC:
@@ -523,7 +523,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "No picture"})
 
     def _send_incident(self, number: str) -> None:
-        found = incidents_view.detail(int(number)) if number.isdecimal() else None
+        known = re.fullmatch(r"\d{1,15}", number)
+        found = incidents_view.detail(int(number)) if known else None
         if found:
             self._send_json(200, found)
         else:

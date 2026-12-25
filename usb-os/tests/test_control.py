@@ -109,6 +109,7 @@ class ControlTest(unittest.TestCase):
         for error, text in (
             (OSError(28, "No space left on device"), "storage is full"),
             (OSError(5, "Input/output error"), "did not work"),
+            (TypeError("unexpected"), "did not work"),
         ):
             with mock.patch.object(files, "save_settings", side_effect=error):
                 with self.assertLogs(control.logger, "ERROR"):

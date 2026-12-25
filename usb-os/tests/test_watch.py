@@ -102,6 +102,15 @@ class WatchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             watch.dismiss_camera_alerts({})
 
+    def test_tapo_clips_are_shown_while_frigate_is_down(self):
+        self.frigate({})
+        files.write_json(files.SETTINGS, {"mode": "full"})
+        files.TAPO_CONFIG.write_text("cameras: {barn: {host: x}}")
+        self.add_clip("barn", int(time.time()) - 60)
+        shown = watch.summary()
+        self.assertTrue(shown["cameras"][0]["can_go_live"])
+        self.assertEqual(len(shown["activity"]), 1)
+
     def test_pictures_are_made_once_and_removed_with_their_clip(self):
         done = subprocess.CompletedProcess([], 0, stdout=b"jpeg")
         run = self.patch(mock.patch.object(watch.subprocess, "run", return_value=done))

@@ -33,8 +33,9 @@ class LiveStream:
         self._key_picture: int | None = None
 
     def write(self, data: bytes) -> None:
+        self.ended_at = time.time()  # a connection can break off long before we notice
         if self.started_at is None:
-            self.started_at = time.time()
+            self.started_at = self.ended_at
         self._file.write(data)
         self._scan(data)
         with self._changed:
@@ -43,7 +44,6 @@ class LiveStream:
 
     def close(self, error: Exception | None = None) -> None:
         self._file.close()
-        self.ended_at = time.time()
         self.error = error
         with self._changed:
             self.done = True
