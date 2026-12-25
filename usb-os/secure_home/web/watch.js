@@ -185,7 +185,7 @@ export function drawWatch(now, history, status, { cameras, activity, overview },
   history.replaceChildren(
     dayChart(overview, status.time, alert?.start),
     weekChart(overview, status.time),
-    nearbyChart(overview),
+    ...(status.windows ? [] : [nearbyChart(overview)]),
     systemsCheck(status, overview, cameras),
     make("section", { className: "panel" }, make("h2", { textContent: "Log" }), logList(activity, 7)));
 }

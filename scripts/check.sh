@@ -2,7 +2,8 @@
 # Run the checks from .github/workflows on this computer, without GitHub.
 #
 #   scripts/check.sh            everything
-#   scripts/check.sh python     one group: python, parts, web or android
+#   scripts/check.sh python     one group: python, parts, web, android or
+#                               windows
 #
 # Run it as root in a throwaway Linux container or virtual machine, because
 # Frigate's tests need a few files outside the repository. It needs bash, git,
@@ -132,12 +133,18 @@ run_android() {
   check "Android app" . env PYTHON="$python" android/build.sh test
 }
 
+run_windows() {
+  # The app's own logic. Making the installer needs more tools: see windows/README.md
+  check "Windows app tests" windows/app node --test
+  check "Windows engine scripts" windows bash -c 'for file in engine/build.sh app/prepare.sh engine/rootfs/usr/local/sbin/*; do bash -n "$file" || exit 1; done'
+}
+
 group=${1:-all}
 case $group in
-  all | python | parts | web | android) ;;
-  *) echo "Unknown group: $group. Use python, parts, web or android"; exit 2 ;;
+  all | python | parts | web | android | windows) ;;
+  *) echo "Unknown group: $group. Use python, parts, web, android or windows"; exit 2 ;;
 esac
-if [ "$group" != web ]; then
+if [ "$group" != web ] && [ "$group" != windows ]; then
   setup_python && setup_system_files || { echo "Could not install the Python tools"; exit 1; }
 fi
 if [ "$group" = all ] || [ "$group" = python ]; then
@@ -147,6 +154,7 @@ fi
 if [ "$group" = all ] || [ "$group" = parts ]; then run_parts; fi
 if [ "$group" = all ] || [ "$group" = web ]; then run_web; fi
 if [ "$group" = all ] || [ "$group" = android ]; then run_android; fi
+if [ "$group" = all ] || [ "$group" = windows ]; then run_windows; fi
 
 echo
 if [ ${#failed[@]} -gt 0 ]; then

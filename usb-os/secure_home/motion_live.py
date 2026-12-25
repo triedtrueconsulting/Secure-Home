@@ -98,7 +98,8 @@ def message(notice: dict[str, Any], now: float) -> tuple[str, str]:
     place = place_of(place_settings(), notice["camera"])
     clock = time.strftime("%H:%M", time.localtime(now))
     if notice["recording"]:
-        text = f"{clock}. Recording now. Watch it live in the app or on the laptop."
+        where = files.computer()
+        text = f"{clock}. Recording now. Watch it live in the app or on the {where}."
     else:
         text = f"{clock}. Not recorded: {notice['reason']}."
     return f"Movement at {place}", f"{text}\nCheck the cameras. Do not go out."

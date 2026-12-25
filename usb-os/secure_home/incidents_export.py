@@ -1,5 +1,7 @@
 """Puts one saved incident on a USB stick, as a single file for the police.
 
+Inside the Windows app it goes in a folder of the PC instead.
+
 The files inside are the copies made when the incident was saved, unchanged,
 with a checksum for each. The report says where every time came from and which
 ones were corrected.
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from . import incidents_store as stores
+from . import windows
 from .incidents import folder_of
 from .incidents_score import Signal
 from .incidents_store import Store, place_of
@@ -90,8 +93,17 @@ def describe(signal: Signal, names: bool, band: bool = True) -> str:
 # USB sticks
 
 
+# Next to the recordings, where Windows shows it
+PC_FOLDER = "For the police"
+
+
 def drives() -> list[dict[str, str]]:
     """USB sticks that can be written to. Never the one this system runs from."""
+    if told := windows.host():
+        if not windows.valid_storage(told["storage"]):
+            return []
+        folder = Path(told["storage"]).with_name(PC_FOLDER)
+        return [{"path": str(folder), "kind": "pc", "name": f"{PC_FOLDER} (this PC)"}]
     result = subprocess.run(
         ["lsblk", "--json", "-o", "PATH,TRAN,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RO"],
         capture_output=True,
@@ -160,6 +172,13 @@ def _opened(drive: str) -> Iterator[Path]:
     chosen = next((d for d in drives() if d["path"] == drive), None)
     if chosen is None:
         raise ValueError("Plug in a USB stick and try again")
+    if chosen["kind"] == "pc":
+        try:
+            Path(chosen["path"]).mkdir(exist_ok=True)
+            yield Path(chosen["path"])
+        except OSError as error:
+            raise ValueError(f"Could not copy: {error.strerror or error}") from None
+        return
     with tempfile.TemporaryDirectory() as mount:
         mounted = subprocess.run(
             ["mount", "-t", chosen["kind"], "-o", "nosuid,nodev,noexec"]

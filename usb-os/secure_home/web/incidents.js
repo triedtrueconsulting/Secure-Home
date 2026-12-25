@@ -79,6 +79,10 @@ const orderOf = (timeline) => timeline
   .map((line) => line.place)
   .filter((place, index, all) => place !== all[index - 1]);
 
+/** What to say when a copy for the police is ready. */
+export const copiedTo = (select) =>
+  select.value.startsWith("/dev/") ? "Copied. You can take the USB stick out." : `Copied to ${select.value.split("/").slice(3).join(" > ")}.`;
+
 export function mount(root) {
   let page = null; // the list, as the server last gave it
   let chosen = null; // the incident that is open
@@ -214,7 +218,7 @@ export function mount(root) {
     }));
     if (!one.saved) {
       return make("section", {}, make("h2", { textContent: "Keep it" }),
-        make("p", { textContent: "Copies the clips and pictures here, so they are not deleted. After that you can copy everything to a USB stick for the police." }), save);
+        make("p", { textContent: "Copies the clips and pictures here, so they are not deleted. After that you can copy everything for the police." }), save);
     }
 
     const { copied, waiting, missing, bytes } = one.files;
@@ -228,13 +232,13 @@ export function mount(root) {
     const drive = make("select", { name: "drive" }, ...one.drives.map((d) => make("option", { value: d.id, textContent: d.name })));
     const names = make("input", { type: "checkbox", name: "names" });
     const copy = make("form", {},
-      make("label", {}, "USB stick", drive),
+      make("label", {}, "Copy to", drive),
       make("label", { className: "check" }, names, "Include names of workers and known vehicles"),
       make("button", { textContent: "Copy for the police" }), copyProblem, done);
     copy.addEventListener("submit", doing(copyProblem, async () => {
       done.textContent = copiedNote = "";
       await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
-      done.textContent = copiedNote = "Copied. You can take the USB stick out.";
+      done.textContent = copiedNote = copiedTo(drive);
     }, "Copying"));
     const release = make("p", { className: "actions" });
     const ask_first = button("Stop keeping it", () => release.replaceChildren(

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<link rel="stylesheet" href="style.css">
+<title>Set up Secure Home</title>
+<main>
+  <div class="brand"><img src="../assets/generated/logo.svg" alt=""> Secure Home</div>
+  <section id="looking"><h1>Looking at this PC</h1><p class="hint">This takes a few seconds.</p></section>
+
+  <section id="blocked" hidden>
+    <h1>This PC can't run Secure Home yet</h1>
+    <ul class="found" id="problems"></ul>
+    <div class="actions"><button id="again">Check again</button></div>
+  </section>
+
+  <form id="choose" hidden>
+    <h1>Where should recordings go?</h1>
+    <p>Secure Home watches your cameras, runs the AI and stores the video on this PC. When the space is full, the oldest recordings are deleted first.</p>
+    <ul class="found" id="warnings"></ul>
+    <label>Drive <select name="drive"></select></label>
+    <label>Space for recordings <span class="unit"><input type="number" name="size" min="20" step="1" required> GB</span></label>
+    <p class="hint" id="most"></p>
+    <p class="error" id="choice-error"></p>
+    <div class="actions"><button>Install</button></div>
+  </form>
+
+  <section id="working" hidden>
+    <h1>Setting up</h1>
+    <p>Keep this window open. Windows may ask for permission. Choose Yes.</p>
+    <ol class="steps">
+      <li data-step="windows"><span>Check Windows</span><span></span></li>
+      <li data-step="download"><span>Download Microsoft's Linux package (250 MB)</span><span></span></li>
+      <li data-step="permission"><span>Turn on what Windows needs</span><span></span></li>
+      <li data-step="engine"><span>Install the camera and AI engine</span><span></span></li>
+      <li data-step="program"><span>Install Secure Home in it</span><span></span></li>
+    </ol>
+  </section>
+
+  <section id="restart" hidden>
+    <h1>Restart the PC to finish</h1>
+    <p>Windows has to restart once. Save your work first. After you sign in again, Secure Home opens and continues by itself.</p>
+    <div class="actions"><button id="restart-now">Restart now</button></div>
+  </section>
+
+  <section id="failed" hidden>
+    <h1>Setup stopped</h1>
+    <p class="error" id="reason"></p>
+    <p id="saved" role="status"></p>
+    <div class="actions"><button id="retry">Try again</button><button class="quiet" id="report">Save a report</button></div>
+  </section>
+</main>
+<script src="setup.js" type="module"></script>
+</html>

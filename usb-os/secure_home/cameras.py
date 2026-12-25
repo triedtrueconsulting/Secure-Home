@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 from ruamel.yaml import YAML
 
-from . import camera_net, files
+from . import camera_net, files, windows
 
 # Smaller than the camera's own picture. Making the stream costs processor time all
 # day, and Frigate looks for people and vehicles in a much smaller picture anyway.
@@ -97,10 +97,9 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
         )
     if name in cameras:
         raise CameraError("There is already a camera with that name")
-    if len(cameras) >= MAX_CAMERAS:
-        raise CameraError(
-            f"Secure-Home runs up to {MAX_CAMERAS} cameras. Remove one first"
-        )
+    most = windows.MAX_CAMERAS if files.on_windows() else MAX_CAMERAS
+    if len(cameras) >= most:
+        raise CameraError(f"Secure-Home runs up to {most} cameras. Remove one first")
     try:
         ipaddress.IPv4Address(host)
     except ValueError:
@@ -133,7 +132,8 @@ def remove_camera(name: str, mode: str) -> None:
 def ensure_frigate_config() -> None:
     if not files.FRIGATE_CONFIG.exists():
         files.FRIGATE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
-        files.write_text(files.FRIGATE_CONFIG, BASE_FRIGATE_CONFIG)
+        text = windows.FRIGATE_CONFIG if files.on_windows() else BASE_FRIGATE_CONFIG
+        files.write_text(files.FRIGATE_CONFIG, text)
 
 
 def restart_services(mode: str) -> None:
@@ -158,6 +158,8 @@ def _save(cameras: dict[str, str], mode: str) -> None:
     }
     if mode in CLIPS_GB:
         config["max_gb"] = CLIPS_GB[mode]
+    if files.on_windows():
+        config |= windows.BRIDGE | {"max_gb": windows.CLIPS_GB}
     # The bridge runs without administrator rights and has to read this.
     files.write_text(files.TAPO_CONFIG, yaml.safe_dump(config, sort_keys=False), 0o644)
 
@@ -184,7 +186,8 @@ def detect_size() -> tuple[int, int]:
     """The picture Frigate searches. Recordings keep their full size."""
     if core_count() < ENOUGH_CORES:
         return SMALL_WIDTH, SMALL_HEIGHT
-    return WIDTH, HEIGHT
+    # A larger picture, so that plates and faces can be read further away
+    return windows.DETECT if files.on_windows() else (WIDTH, HEIGHT)
 
 
 def _add_to_frigate(config: dict, name: str) -> None:
@@ -217,6 +220,9 @@ def _add_to_frigate(config: dict, name: str) -> None:
             }
         },
     }
+    if files.on_windows():
+        # Between clips this is only a gray picture, which is not worth keeping.
+        config["cameras"][name]["record"] = {"continuous": {"days": 0}}
 
 
 def _remove_from_frigate(config: dict, name: str) -> None:

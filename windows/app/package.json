@@ -1,0 +1,19 @@
+{
+  "name": "secure-home",
+  "productName": "Secure Home",
+  "version": "1.0.0",
+  "description": "Command station for the Secure-Home cameras",
+  "author": "Tried True Consulting",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

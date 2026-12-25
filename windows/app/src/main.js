@@ -1,0 +1,461 @@
+"use strict";
+// The Secure Home window, its tray icon, and everything that ties the parts together.
+
+const { execFile } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray } = require("electron");
+
+const { Alerts } = require("./alerts");
+const { Door, PhoneEntrance, WindowProxy } = require("./door");
+const host = require("./host");
+const { Link } = require("./link");
+const { KEEP_FREE_GB, Settings, engineFolder, largestSize, storageProblem, suggestSize, suggestStorage } = require("./settings");
+const { Setup, SetupError } = require("./setup");
+const wsl = require("./wsl");
+
+const HOME = "http://127.0.0.1:8080/";
+const FRIGATE = "http://127.0.0.1:5000/";
+const FOLDER = "Secure-Home";
+const NETWORK_MS = 10_000;
+const LOG_BYTES = 2_000_000;
+const RETRY_PAGE_MS = 2000;
+// Installed next to the program, or collected by prepare.sh in the repository
+const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, "..", "engine");
+const SCRIPTS = app.isPackaged ? path.join(process.resourcesPath, "setup") : path.join(__dirname, "..", "setup");
+const PAGES = path.join(__dirname, "..", "pages");
+const ASSETS = path.join(__dirname, "..", "assets", "generated");
+
+app.setAppUserModelId("com.triedtrueconsulting.securehome");
+app.commandLine.appendSwitch("disable-component-update"); // nothing here needs downloads from Google
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+if (!app.requestSingleInstanceLock()) app.exit();
+
+let window = null;
+let speaker = null;
+let tray = null;
+let settings = null;
+let setup = null;
+let link = null;
+let quitting = false;
+let shown = null; // which page the window shows: "setup", "starting", "settings" or "home"
+let ready = false;
+let installing = false;
+let silent = false;
+let lastProblem = null;
+let engineSaid = null;
+const door = new Door();
+const proxy = new WindowProxy(door);
+const phones = new PhoneEntrance(door);
+
+function log(text) {
+  try {
+    const file = path.join(app.getPath("logs"), "secure-home.log");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file) && fs.statSync(file).size > LOG_BYTES) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${text}\n`);
+  } catch {
+    // A full disk must not stop the app.
+  }
+}
+process.on("uncaughtException", (error) => log(`Unexpected: ${error.stack}`));
+process.on("unhandledRejection", (error) => log(`Unexpected: ${error?.stack ?? error}`));
+
+// The window
+
+/** The engine's page and the app's own pages may ask for different things, which is fixed here. */
+function createWindow(home) {
+  window = new BrowserWindow({
+    title: "Secure Home",
+    icon: path.join(ASSETS, "icon.png"),
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 600,
+    show: false,
+    backgroundColor: "#141415",
+    autoHideMenuBar: true,
+    webPreferences: {
+      session: home ? session.fromPartition("persist:home") : session.defaultSession,
+      preload: path.join(__dirname, home ? "preload.js" : "preload-app.js"),
+      sandbox: true,
+      contextIsolation: true,
+      spellcheck: false,
+    },
+  });
+  window.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault(); // it keeps watching from the tray
+    window.hide();
+    if (!settings.values.toldAboutTray) {
+      settings.save({ toldAboutTray: true });
+      new Notification({ title: "Secure Home keeps recording", body: "Open it again from its icon next to the clock. To stop recording, right-click the icon and choose Quit." }).show();
+    }
+  });
+  window.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || input.key !== "F11") return;
+    event.preventDefault();
+    window.setFullScreen(!window.isFullScreen());
+  });
+  if (settings.values.fullScreen) window.setFullScreen(true);
+}
+
+/** Only our own pages, and Frigate inside them. */
+function guard(contents) {
+  const allowed = (address) => address.startsWith(HOME) || address.startsWith(FRIGATE) || address === "about:blank" || address === "about:srcdoc";
+  contents.on("will-frame-navigate", (event) => { if (!allowed(event.url)) event.preventDefault(); });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+}
+
+async function show(page) {
+  if (shown === page) return;
+  const before = shown;
+  shown = page;
+  if ((page === "home") !== (before === "home") && before !== null) rebuildWindow(page === "home");
+  if (page !== "home") {
+    await window.loadFile(path.join(PAGES, `${page}.html`)).catch((error) => log(`Page ${page}: ${error.message}`));
+    return;
+  }
+  await loadHome();
+}
+
+function rebuildWindow(home) {
+  const old = window;
+  const visible = old.isVisible();
+  const bounds = old.getNormalBounds();
+  const state = { maximized: old.isMaximized(), full: old.isFullScreen(), minimized: old.isMinimized() };
+  createWindow(home);
+  window.setBounds(bounds);
+  if (state.full) window.setFullScreen(true);
+  else if (state.maximized && visible) window.maximize();
+  if (state.minimized) window.minimize();
+  else if (visible) window.show();
+  old.destroy();
+}
+
+async function loadHome() {
+  const contents = window.webContents;
+  try {
+    await contents.loadURL(HOME);
+  } catch (error) {
+    if (contents.isDestroyed() || shown !== "home") return;
+    log(`The dashboard did not open yet: ${error.message}`);
+    setTimeout(() => { if (shown === "home" && !contents.isDestroyed()) loadHome(); }, RETRY_PAGE_MS);
+  }
+}
+
+function bringUp() {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.moveTop();
+  window.focus();
+}
+
+// Alerts
+
+function raise({ title, text, urgent, repeated }) {
+  const { sound, openOnAlert } = settings.values;
+  if (sound && !repeated) speaker?.webContents.send("sound", urgent ? "urgent" : "notice");
+  const note = new Notification({ title, body: text.replace(/\n/g, " "), silent: true, urgency: urgent ? "critical" : "normal", timeoutType: urgent ? "never" : "default" });
+  note.on("click", () => openPage("watch"));
+  note.show();
+  if (openOnAlert) {
+    openPage("watch");
+    window.flashFrame(true);
+    window.once("focus", () => window.flashFrame(false));
+  }
+}
+
+function openPage(page) {
+  bringUp();
+  if (shown === "home") window.webContents.send("open-page", page);
+}
+
+function seen(status) {
+  if (status.silent === silent) return;
+  silent = status.silent;
+  updateTray();
+}
+
+const alerts = new Alerts(door, raise, seen);
+
+// The tray
+
+function updateTray() {
+  if (!tray) return;
+  const state = lastProblem ? "Not recording: needs attention" : !ready ? "Starting" : silent ? "Silent mode is on" : "Watching";
+  tray.setToolTip(`Secure Home. ${state}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: state, enabled: false },
+    { type: "separator" },
+    { label: "Open Secure Home", click: bringUp },
+    { label: "Storage and app settings", click: openSettings, enabled: settings.values.setUp },
+    { type: "separator" },
+    { label: "Quit and stop recording", click: () => quit(true) },
+  ]));
+}
+
+function openSettings() {
+  bringUp();
+  show("settings");
+}
+
+async function quit(ask) {
+  if (ask && settings.values.setUp) {
+    const { response } = await dialog.showMessageBox({ type: "warning", title: "Secure Home", message: "Stop recording?", detail: "The cameras are not watched and nothing is recorded until you open Secure Home again.", buttons: ["Keep recording", "Quit and stop recording"], defaultId: 0, cancelId: 0 });
+    if (response !== 1) return;
+  }
+  quitting = true;
+  alerts.stop();
+  phones.close();
+  tray?.destroy();
+  if (link) await link.stop().catch((error) => log(`Stopping the engine: ${error.message}`));
+  app.quit();
+}
+
+// The engine
+
+function describe() {
+  const { storage, maxGb } = settings.values;
+  const addresses = host.lanAddresses();
+  return {
+    address: addresses[0] ?? null,
+    networks: host.networks(addresses),
+    storage: engineFolder(path.win32.join(storage, "Recordings")),
+    max_gb: maxGb,
+    keep_free_gb: KEEP_FREE_GB,
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
+function makeStorage() {
+  try {
+    fs.mkdirSync(path.join(settings.values.storage, "Recordings"), { recursive: true });
+  } catch (error) {
+    log(`The folder for recordings: ${error.message}`); // the dashboard shows it is missing
+  }
+}
+
+function startEngine() {
+  if (link) return;
+  makeStorage();
+  link = new Link(wsl, door, describe, log);
+  link.on("ready", () => {
+    ready = true;
+    updateTray();
+    if (shown === "starting") show("home");
+  });
+  link.on("lost", () => {
+    ready = false;
+    updateTray();
+    if (shown === "home") show("starting");
+  });
+  link.on("problem", (text) => { engineSaid = text; });
+  link.start();
+  alerts.start();
+  const network = () => {
+    phones.listenOn(host.lanAddresses());
+    link.update();
+  };
+  network();
+  setInterval(network, NETWORK_MS);
+}
+
+/** Make this PC ready, or find out that it is. Runs at every start, which also installs a new version. */
+async function prepare() {
+  if (installing) return { result: "busy" };
+  installing = true;
+  lastProblem = null;
+  updateTray();
+  try {
+    const result = await setup.run((step, percent) => window.webContents.send("progress", step, percent));
+    if (result === "ready") {
+      app.setLoginItemSettings({ openAtLogin: settings.values.startWithWindows, args: ["--hidden"] });
+      startEngine();
+    } else {
+      // Setup goes on by itself after the restart.
+      app.setLoginItemSettings({ openAtLogin: true });
+    }
+    return { result };
+  } catch (error) {
+    log(`Setup stopped: ${error.stack}`);
+    lastProblem = error instanceof SetupError ? error.message : "Something unexpected went wrong. Restart the PC and open Secure Home again. If that does not help, save a report on this page.";
+    return { result: "problem", text: lastProblem };
+  } finally {
+    installing = false;
+    updateTray();
+  }
+}
+
+// What the app's own pages may ask
+
+function answer(name, action) {
+  ipcMain.handle(name, (event, ...details) => {
+    if (!event.senderFrame?.url.startsWith("file:") || shown === "home") throw new Error("Not allowed");
+    return action(...details);
+  });
+}
+
+answer("inspect", async () => {
+  const seenHere = await setup.inspect();
+  const { drives } = seenHere.pc;
+  return {
+    ...seenHere,
+    drives: drives.map((drive) => ({ ...drive, most: largestSize(drive), suggested: suggestSize(drive) })),
+    suggestion: suggestStorage(drives),
+    chosen: settings.values.storage ? { drive: settings.values.storage.slice(0, 2), maxGb: settings.values.maxGb } : null,
+  };
+});
+
+answer("install", async ({ drive, maxGb }) => {
+  const { pc } = await setup.inspect();
+  const text = storageProblem(pc.drives, drive, maxGb);
+  if (text) return { result: "choice", text };
+  settings.save({ storage: `${drive}\\${FOLDER}`, maxGb, engineFolder: chooseEngineFolder(pc.drives, drive) });
+  makeStorage();
+  const answered = await prepare();
+  if (answered.result === "ready") show(ready ? "home" : "starting");
+  return answered;
+});
+
+/** The engine itself is about 25 GB with Frigate. It is quickest on the drive Windows is on. */
+function chooseEngineFolder(drives, storageDrive) {
+  if (settings.values.engineFolder) return settings.values.engineFolder;
+  const local = app.getPath("userData");
+  const own = drives.find(({ name }) => local.toUpperCase().startsWith(name.toUpperCase()));
+  return own && own.free > 60e9 ? path.join(process.env.LOCALAPPDATA ?? local, "Secure Home", "engine") : `${storageDrive}\\${FOLDER}\\Engine`;
+}
+
+answer("retry", async () => {
+  const answered = await prepare();
+  if (answered.result === "ready") show(ready ? "home" : "starting");
+  return answered;
+});
+answer("restart-pc", () => execFile("shutdown.exe", ["/r", "/t", "0"]));
+answer("back", () => show(ready ? "home" : "starting"));
+answer("open-folder", () => shell.openPath(settings.values.storage));
+
+async function currentState() {
+  const { storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen } = settings.values;
+  const { drives } = await host.look(SCRIPTS);
+  const drive = drives.find(({ name }) => name === storage.slice(0, 2));
+  const status = await door.getJson("/api/status").catch(() => null);
+  return {
+    storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen,
+    drives: drives.map((one) => ({ ...one, most: largestSize(one), suggested: suggestSize(one) })),
+    drive: drive ?? null,
+    used: status ? Math.max(maxGb * status.disk_used_percent / 100, 0) : 0,
+    version: app.getVersion(),
+    engine: setup.version,
+    phones: phones.problem,
+    problem: engineSaid,
+  };
+}
+answer("settings", currentState);
+
+answer("save-settings", async (wanted) => {
+  const state = await currentState();
+  const drive = String(wanted.drive);
+  const same = state.storage.startsWith(drive);
+  // Making the limit smaller is always possible: the oldest recordings go.
+  const smaller = same && Number.isInteger(wanted.maxGb) && wanted.maxGb >= 20 && wanted.maxGb <= state.maxGb;
+  const text = smaller ? null : storageProblem(state.drives, drive, wanted.maxGb, same ? state.used : 0);
+  if (text) return { text };
+  const flags = Object.fromEntries(["startWithWindows", "openOnAlert", "sound", "fullScreen"].map((key) => [key, wanted[key] === true]));
+  settings.save({ ...flags, maxGb: wanted.maxGb, storage: same ? state.storage : `${drive}\\${FOLDER}` });
+  app.setLoginItemSettings({ openAtLogin: flags.startWithWindows, args: ["--hidden"] });
+  makeStorage();
+  engineSaid = null;
+  link?.update();
+  return { saved: true };
+});
+
+/** A file with the logs, for finding out what went wrong. It has no passwords or pictures. */
+answer("report", async () => {
+  const { filePath } = await dialog.showSaveDialog(window, { defaultPath: path.join(app.getPath("desktop"), "secure-home-report.txt") });
+  if (!filePath) return { text: "" };
+  const parts = [`Secure Home ${app.getVersion()}, engine ${setup.version}, Windows ${os.release()}`];
+  const add = async (title, work) => {
+    parts.push(`\n== ${title}`);
+    parts.push(String(await work().catch((error) => error.message)));
+  };
+  await add("This PC", async () => JSON.stringify(await host.look(SCRIPTS), null, 2));
+  await add("The app", async () => fs.readFileSync(path.join(app.getPath("logs"), "secure-home.log"), "utf8").slice(-100_000));
+  await add("WSL", async () => (await wsl.run(["--version"], { timeout: 20_000 })).output);
+  await add("WSL systems", async () => (await wsl.run(["--list", "--verbose"], { timeout: 20_000 })).output);
+  if (settings.values.setUp) {
+    await add("The engine", async () => (await wsl.run(wsl.inside("/bin/sh", "-c", "systemctl --no-pager list-units 'secure-home*' docker.service; docker ps -a; df -h / /srv; journalctl --no-pager -n 400 -u 'secure-home*'"), { timeout: 60_000 })).output);
+  }
+  fs.writeFileSync(filePath, parts.join("\r\n"));
+  return { text: `Saved to ${filePath}` };
+});
+
+ipcMain.on("open-settings", (event) => {
+  if (event.senderFrame?.url.startsWith(HOME)) openSettings();
+});
+
+// Start
+
+app.on("login", (event, _contents, _details, about, answered) => {
+  if (!about.isProxy) return;
+  event.preventDefault();
+  answered(proxy.user, proxy.password);
+});
+app.on("web-contents-created", (_event, contents) => {
+  guard(contents);
+  contents.on("render-process-gone", (_gone, { reason }) => {
+    if (quitting || contents !== window?.webContents || reason === "clean-exit") return;
+    log(`The page stopped: ${reason}`);
+    setTimeout(() => { if (!contents.isDestroyed()) contents.reload(); }, RETRY_PAGE_MS);
+  });
+});
+app.on("second-instance", bringUp);
+app.on("window-all-closed", () => {});
+app.on("before-quit", () => { quitting = true; });
+
+app.whenReady().then(async () => {
+  settings = new Settings(app.getPath("userData"));
+  await proxy.start();
+  const home = session.fromPartition("persist:home");
+  await home.setProxy({ proxyRules: `http://127.0.0.1:${proxy.port}`, proxyBypassRules: "<-loopback>" });
+  home.setPermissionRequestHandler((_contents, permission, answered) => answered(["fullscreen", "clipboard-sanitized-write"].includes(permission)));
+
+  setup = new Setup({
+    parts: {
+      wsl,
+      look: () => host.look(SCRIPTS),
+      elevate: async (file, sha256) => (await host.runScript(path.join(SCRIPTS, "elevate.ps1"), ["-Package", file, "-Sha256", sha256], 45 * 60_000)).code,
+      fetch: (url) => fetch(url),
+      uptime: os.uptime,
+    },
+    settings,
+    resources: RESOURCES,
+    temporary: app.getPath("temp"),
+    local: path.join(process.env.LOCALAPPDATA ?? app.getPath("userData"), "Secure Home"),
+    log,
+  });
+
+  tray = new Tray(path.join(ASSETS, process.platform === "win32" ? "icon.ico" : "icon.png"));
+  tray.on("click", bringUp);
+  updateTray();
+  speaker = new BrowserWindow({ show: false, webPreferences: { preload: path.join(__dirname, "preload-app.js"), sandbox: true, backgroundThrottling: false } });
+  speaker.loadFile(path.join(PAGES, "speaker.html"));
+  createWindow(false);
+  powerSaveBlocker.start("prevent-app-suspension"); // the PC must not go to sleep
+  powerMonitor.on("resume", () => link?.woke());
+
+  const hidden = process.argv.includes("--hidden") && settings.values.setUp;
+  await show(settings.values.setUp ? "starting" : "setup");
+  if (!hidden) window.show();
+  if (settings.values.setUp) {
+    // Also installs what a new version of the app brought along.
+    const { result } = await prepare();
+    if (result !== "ready") {
+      await show("setup");
+      bringUp();
+    }
+  }
+});

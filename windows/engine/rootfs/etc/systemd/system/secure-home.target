@@ -1,0 +1,8 @@
+[Unit]
+Description=Secure-Home
+# The Windows program says what the PC looks like before anything starts.
+ConditionPathExists=/etc/secure-home/ready
+Wants=secure-home-control.service secure-home-phones.service secure-home-incidents.service secure-home-bridge.service secure-home-frigate.service
+
+[Install]
+WantedBy=multi-user.target

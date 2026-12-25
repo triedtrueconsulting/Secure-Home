@@ -1,6 +1,7 @@
 """Handle storage retention and usage."""
 
 import logging
+import os
 import shutil
 import threading
 from multiprocessing.synchronize import Event as MpEvent
@@ -19,6 +20,11 @@ bandwidth_equation = Recordings.segment_size / (
 )
 
 MAX_CALCULATED_BANDWIDTH = 10000  # 10Gb/hr
+
+# Limits for a computer that also stores other things, in GB. 0 means no limit.
+MB_PER_GB = 1e9 / pow(2, 20)
+MAX_RECORDINGS_GB = float(os.environ.get("FRIGATE_MAX_RECORDINGS_GB") or 0)
+KEEP_FREE_GB = float(os.environ.get("FRIGATE_KEEP_FREE_GB") or 0)
 
 
 class StorageMaintainer(threading.Thread):
@@ -104,6 +110,16 @@ class StorageMaintainer(threading.Thread):
 
         return usages
 
+    def remaining_storage(self) -> float:
+        """Return the space recordings may still use, in MB."""
+        free = (
+            shutil.disk_usage(RECORD_DIR).free / pow(2, 20) - KEEP_FREE_GB * MB_PER_GB
+        )
+        if MAX_RECORDINGS_GB:
+            used = Recordings.select(fn.SUM(Recordings.segment_size)).scalar() or 0
+            free = min(free, MAX_RECORDINGS_GB * MB_PER_GB - used)
+        return round(free, 1)
+
     def check_storage_needs_cleanup(self) -> bool:
         """Return if storage needs cleanup."""
         # currently runs cleanup if less than 1 hour of space is left
@@ -111,7 +127,7 @@ class StorageMaintainer(threading.Thread):
         hourly_bandwidth = sum(
             [b["bandwidth"] for b in self.camera_storage_stats.values()]
         )
-        remaining_storage = round(shutil.disk_usage(RECORD_DIR).free / pow(2, 20), 1)
+        remaining_storage = self.remaining_storage()
         logger.debug(
             f"Storage cleanup check: {hourly_bandwidth} hourly with remaining storage: {remaining_storage}."
         )

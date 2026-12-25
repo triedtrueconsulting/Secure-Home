@@ -13,6 +13,8 @@ RUN = Path("/run/secure-home")
 DATA = Path("/srv/secure-home")
 
 SETTINGS = ETC / "settings.json"
+# Only there when this system runs inside the Windows app
+WINDOWS = ETC / "windows.json"
 TAPO_CONFIG = ETC / "tapo.yml"
 TAPO_PASSWORD = ETC / "tapo.env"
 FRIGATE_CONFIG = DATA / "frigate" / "config.yml"
@@ -90,6 +92,15 @@ def save_settings(settings: dict[str, Any]) -> None:
     write_text(SETTINGS, json.dumps(settings, indent=2) + "\n", 0o640)
     # The sensors run without administrator rights and have to read this.
     shutil.chown(SETTINGS, group="secure-home")
+
+
+def on_windows() -> bool:
+    return WINDOWS.exists()
+
+
+def computer() -> str:
+    """What to call this computer in a message."""
+    return "PC" if on_windows() else "laptop"
 
 
 def is_night(settings: dict[str, Any], moment: float) -> bool:

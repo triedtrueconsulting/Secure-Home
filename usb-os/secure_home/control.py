@@ -30,6 +30,7 @@ from . import (
     overview,
     phones,
     watch,
+    windows,
 )
 from .live import LiveError, LiveProxy
 from .motion_live import WAIT_SECONDS, MotionLive
@@ -107,6 +108,8 @@ def frigate_state(mode: str) -> str:
 
 
 def local_address() -> str | None:
+    if told := windows.host():
+        return told["address"]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         try:
             probe.connect(("192.0.2.1", 9))  # sends nothing, only picks a route
@@ -215,9 +218,36 @@ def dismiss_alert(_body: dict[str, Any]) -> None:
     files.write_json(files.WIFI_SEEN, time.time())
 
 
+def storage() -> dict[str, float]:
+    if files.on_windows():
+        return windows.storage()
+    disk = shutil.disk_usage(files.DATA)
+    return {
+        "free_gb": round(disk.free / 1e9, 1),
+        "used_percent": round(100 * disk.used / disk.total),
+        "missing": False,
+    }
+
+
+def last_wake() -> float:
+    """When an alert last asked for the screen and the sound."""
+    try:
+        return files.WAKE.stat().st_mtime if files.WAKE.stat().st_size else 0
+    except OSError:
+        return 0
+
+
+def newest_alert() -> dict[str, Any] | None:
+    """The last message with a sound that went to the phones, for the Windows app."""
+    if not files.on_windows():
+        return None
+    sent = files.read_json(phones.FOLDER / "alerts.json", [])
+    return next((alert for alert in reversed(sent) if not alert.get("quiet")), None)
+
+
 def status() -> dict[str, Any]:
     settings = files.load_settings()
-    disk = shutil.disk_usage(files.DATA)
+    disk = storage()
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
     bluetooth = bluetooth_view.view() if bluetooth_view else {}
     frigate = frigate_state(settings["mode"])
@@ -234,9 +264,15 @@ def status() -> dict[str, Any]:
         "server": settings["server"],
         "frigate": frigate,
         "address": local_address(),
-        "disk_free_gb": round(disk.free / 1e9, 1),
-        "disk_used_percent": round(100 * disk.used / disk.total),
-        "battery": mains.battery(),
+        "disk_free_gb": disk["free_gb"],
+        "disk_used_percent": disk["used_percent"],
+        "disk_missing": disk["missing"],
+        # Inside the Windows app the sensors for power, Wi-Fi and Bluetooth can't work.
+        "windows": files.on_windows(),
+        "download_percent": windows.progress() if frigate == "downloading" else None,
+        "wake": last_wake(),
+        "newest_alert": newest_alert(),
+        "battery": None if files.on_windows() else mains.battery(),
         "idle_seconds": idle_seconds(),
         "time": time.time(),
         "alerts": {kind: visit for kind, visit in alerts.items() if visit},
@@ -358,6 +394,8 @@ def remove_camera(body: dict[str, Any]) -> None:
 
 
 def power(body: dict[str, Any]) -> None:
+    if files.on_windows():
+        raise RequestError("Use the Start menu of Windows for that")
     action = body.get("action")
     if action == "setup":
         (files.ETC / "ready").unlink(missing_ok=True)
@@ -372,7 +410,22 @@ def live_problem() -> dict[str, str | None]:
     return {"problem": live.problem}
 
 
+def on_windows_only(action: Any) -> Any:
+    """Hide a request on every other computer."""
+
+    def run(*body: dict[str, Any]) -> Any:
+        if not files.on_windows():
+            raise RequestError("This is only for the Windows app")
+        try:
+            return action(*body)
+        except ValueError as error:
+            raise RequestError(str(error)) from None
+
+    return run
+
+
 READ = {
+    "/api/ai": on_windows_only(windows.ai),
     "/api/live": live_problem,
     "/api/status": status,
     "/api/nearby": nearby,
@@ -408,6 +461,7 @@ CHANGE = {
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
     "/api/power": power,
+    "/api/ai": on_windows_only(windows.set_ai),
 }
 
 
@@ -421,8 +475,18 @@ class Handler(BaseHTTPRequestHandler):
         page = PAGES.get(self.path)
         if page and (WEB / page[0]).exists():
             self._send(200, (WEB / page[0]).read_bytes(), page[1])
+        elif self.path == "/api/find-cameras" and files.on_windows():
+            try:
+                self._send_json(200, windows.find_cameras())
+            except ValueError as error:
+                self._send_json(503, {"error": str(error)})
         elif self.path in READ:
-            self._send_json(200, READ[self.path]())
+            try:
+                answer = READ[self.path]()
+            except RequestError as error:
+                self._send_json(404, {"error": str(error)})
+                return
+            self._send_json(200, answer)
         elif self.path == BLUETOOTH and bluetooth_view:
             self._send_json(200, bluetooth_view.view())
         elif self.path.startswith(f"{INCIDENTS}/"):
@@ -582,7 +646,8 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
-    threading.Thread(target=mains_watch.run, daemon=True).start()
+    if not files.on_windows():
+        threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 

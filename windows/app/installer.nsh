@@ -1,0 +1,27 @@
+; Additions to electron-builder's installer: the firewall and the engine.
+
+; Phones on the same private network may reach the phone service, and nothing else may.
+!macro customInstall
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="Secure Home phone app"'
+  Pop $0
+  nsExec::Exec 'netsh advfirewall firewall add rule name="Secure Home phone app" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=8790 profile=private remoteip=localsubnet'
+  Pop $0
+!macroend
+
+; An update removes the old version first. That must not touch the engine.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    nsExec::Exec 'netsh advfirewall firewall delete rule name="Secure Home phone app"'
+    Pop $0
+    ; This installer is a 32-bit program, which finds WSL only by this name.
+    nsExec::Exec '"$WINDIR\Sysnative\wsl.exe" --terminate SecureHome'
+    Pop $0
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete the camera settings, connected phones and saved incidents?$\r$\n$\r$\nChoose No if you want to install Secure Home again. The recordings in your Secure-Home folder stay either way." /SD IDNO IDNO keep
+      nsExec::Exec '"$WINDIR\Sysnative\wsl.exe" --unregister SecureHome'
+      Pop $0
+      SetShellVarContext current
+      RMDir /r "$APPDATA\Secure Home"
+      SetShellVarContext all
+    keep:
+  ${endIf}
+!macroend
