@@ -164,6 +164,17 @@ def remove_everywhere(path: Path) -> None:
         (system / path.relative_to(path.anchor)).unlink(missing_ok=True)
 
 
+def installed(disk: Path) -> str | None:
+    """The version on a drive, or None if it is not ours or was only partly copied."""
+    system = folder(disk, StartMenu(disk).current())
+    # The installer writes this file last, also in the first version.
+    if not (system / "var/lib/secure-home/grown").is_file():
+        return None
+    if not (system / "usr/lib/secure-home/secure_home").is_dir():
+        return None
+    return version(system)["version"] or "an older version"
+
+
 def version(system: Path) -> dict[str, Any]:
     # The first versions didn't have this file.
     return files.read_json(system / VERSION, {"version": "", "build": 0})
@@ -592,11 +603,10 @@ def main() -> None:
         check()
     elif sys.argv[1:2] == ["installed"] and len(sys.argv) == 3:
         # Used by the installer: is this drive one of ours, and what is on it?
-        disk = Path(sys.argv[2])
-        system = folder(disk, StartMenu(disk).current())
-        if not (system / "usr/lib/secure-home/secure_home").is_dir():
+        found = installed(Path(sys.argv[2]))
+        if found is None:
             sys.exit(1)
-        print(version(system)["version"] or "an older version")
+        print(found)
     elif sys.argv[1:2] == ["install"] and len(sys.argv) == 4:
         source, disk = map(Path, sys.argv[2:])
 

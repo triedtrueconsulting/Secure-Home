@@ -171,6 +171,12 @@ class UpdateTest(unittest.TestCase):
         phones.remove({"id": "0123456789abcdef"})
         self.assertFalse(any(copy.exists() for copy in copies))
 
+    def test_a_half_finished_installation_is_not_offered_an_update(self):
+        (self.disk / "usr/lib/secure-home/secure_home").mkdir(parents=True)
+        self.assertIsNone(update.installed(self.disk))
+        write(self.disk / "var/lib/secure-home/grown", "")
+        self.assertEqual(update.installed(self.disk), "v1")
+
     def test_refuses_the_same_version(self):
         with self.assertRaisesRegex(UpdateError, "already installed"):
             self.install(1)
