@@ -123,8 +123,11 @@ EOF
 
   ln -sf "/usr/share/zoneinfo/$zone" "$target/etc/localtime"
   echo "$zone" >"$target/etc/timezone"
-  touch "$target/etc/secure-home/automatic" "$target/var/lib/secure-home/grown"
+  touch "$target/etc/secure-home/automatic"
   say 93 "Writing the last files..."
+  # The last file tells the next start of the installer that everything before it is there.
+  sync
+  touch "$target/var/lib/secure-home/grown"
   umount "$target/boot/efi" && umount "$target" || return 1
   sync
   say 97 "Checking the drive..."
@@ -205,6 +208,9 @@ finish() {
 
 main() {
   dmesg --console-off 2>/dev/null
+  # An installed system restarts when a processor stalls for 20 seconds. Here that would
+  # leave a half-copied drive, and a slow computer goes on by itself.
+  sysctl -q kernel.softlockup_panic=0 kernel.hardlockup_panic=0
   clear
   mapfile -t drives < <(find_drives)
   if [ "${#drives[@]}" = 0 ]; then
