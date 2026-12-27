@@ -220,7 +220,7 @@ Measured with public photos of people, shrunk to the size of a face in the camer
 | 55 pixels, night    | 10%    | 70%         | 85%                       |
 | 40 pixels, night    | not measured | not measured | 65%                  |
 
-A face is about half as wide as a license plate, so 55 pixels is about 10 ft from the wide Tapo C425 in its full 2560 pixel picture. These are 20 to 30 visits for each number, so they can be off by 10 to 20 points. In the same tests the new models named none of 580 visits of strangers, and the old one named 1 of 540. A stranger can still be named by mistake, more so when relatives of theirs are enrolled, so check the picture before you act on a name.
+A face is about half as wide as a license plate, so 55 pixels is about 10 ft from the wide Tapo C425 in its full 2560 pixel picture, and 5 ft in the smaller 1280 pixel one. These are 20 to 30 visits for each number, so they can be off by 10 to 20 points. In the same tests the new models named none of 660 visits of strangers, and the old one named 1 of 540. A stranger can still be named by mistake, more so when relatives of theirs are enrolled, so check the picture before you act on a name.
 
 Each look takes about 0.03 seconds of one processor core with the small model, half of what it was, and about 0.6 seconds with the large one. Nothing runs while nobody is in view.
 
