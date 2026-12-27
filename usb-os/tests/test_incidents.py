@@ -440,7 +440,7 @@ class WholeTest(Case):
     def test_a_person_alone_by_day_alerts_and_movement_does_not(self):
         send = incidents.alerts.send
         self.store.add(
-            [signal("m", "motion", DAY, camera="pen", place="Pen")], DAY + 30
+            [signal("m", "motion", DAY, camera="yard", place="Yard")], DAY + 30
         )
         number = self.rows()[0]["id"]
         self.always()
