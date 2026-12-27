@@ -53,6 +53,16 @@ class MotionLiveTest(unittest.TestCase):
         self.assertEqual(self.sent[0][0], "Movement at North gate")
         self.assertIn("Recording now", self.sent[0][1])
 
+    def test_alerts_by_day_when_chosen(self):
+        self.night = False
+        files.write_json(files.SETTINGS, {"alert_hours": {"when": "always"}})
+        number = self.move()
+        self.assertEqual(self.motion.offer(), {"id": number, "camera": "north_gate"})
+        self.assertEqual(len(self.sent), 1)
+        self.is_silent = True
+        self.move("yard")
+        self.assertEqual(len(self.sent), 1)
+
     def test_nothing_by_day_or_in_silent_mode(self):
         self.night = False
         self.move()

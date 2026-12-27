@@ -46,7 +46,7 @@ def ask_frigate(path: str, body: dict[str, Any] | None = None, **query: Any) -> 
 
 
 def camera_alert(settings: dict[str, Any]) -> dict | None:
-    """The newest night alert from Frigate that nobody has marked as seen."""
+    """The newest alert from Frigate in the alert hours that nobody marked as seen."""
     if settings["mode"] != "full":
         return None
     reviews = ask_frigate(
@@ -54,7 +54,7 @@ def camera_alert(settings: dict[str, Any]) -> dict | None:
     )
     for review in sorted(reviews or [], key=lambda r: -float(r["start_time"])):
         start = float(review["start_time"])
-        if not files.is_night(settings, start):
+        if not files.may_alert(settings, start):
             continue
         data = review.get("data") or {}
         return {
@@ -62,7 +62,7 @@ def camera_alert(settings: dict[str, Any]) -> dict | None:
             "start": start,
             "place": review["camera"],
             "distance": None,
-            "night": True,
+            "night": files.is_night(settings, start),
             "objects": sorted(
                 {o.removesuffix("-verified") for o in data.get("objects", [])}
             ),
@@ -82,7 +82,7 @@ def dismiss_camera_alerts(_body: dict[str, Any]) -> None:
     ids = [
         review["id"]
         for review in reviews
-        if files.is_night(settings, float(review["start_time"]))
+        if files.may_alert(settings, float(review["start_time"]))
     ]
     if ids and ask_frigate("reviews/viewed", {"ids": ids, "reviewed": True}) is None:
         raise ValueError("Frigate did not save that. Try again in a minute")

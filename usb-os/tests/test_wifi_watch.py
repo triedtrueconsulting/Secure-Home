@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -83,6 +84,23 @@ class NightTest(unittest.TestCase):
         settings = {"night": {"from": "01:00", "to": "03:00"}}
         nights = [hour for hour in range(24) if files.is_night(settings, at(hour))]
         self.assertEqual(nights, [1, 2])
+
+    def test_alert_hours_can_differ_from_the_night(self):
+        def at(hour):
+            return time.mktime((2026, 1, 5, hour, 30, 0, 0, 0, -1))
+
+        def hours(**chosen):
+            settings = files.DEFAULT_SETTINGS | {
+                "alert_hours": files.DEFAULT_SETTINGS["alert_hours"] | chosen
+            }
+            return [hour for hour in range(24) if files.may_alert(settings, at(hour))]
+
+        self.assertEqual(hours(), [0, 1, 2, 3, 4, 5, 20, 21, 22, 23])
+        self.assertEqual(hours(when="always"), list(range(24)))
+        chosen = {"when": "hours", "from": "09:00", "to": "12:00"}
+        self.assertEqual(hours(**chosen), [9, 10, 11])
+        chosen = {"when": "hours", "from": "22:00", "to": "02:00"}
+        self.assertEqual(hours(**chosen), [0, 1, 22, 23])
 
 
 if __name__ == "__main__":

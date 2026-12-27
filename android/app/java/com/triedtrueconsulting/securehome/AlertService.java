@@ -6,6 +6,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
 import android.os.IBinder;
@@ -59,6 +60,22 @@ public final class AlertService extends Service {
     private PowerManager.WakeLock awake;
     private WifiFinder wifi;
 
+    /** Away from the farm: Tailscale or the phone's internet came back, or went. */
+    private final ConnectivityManager.NetworkCallback internet =
+            new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    hurry();
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    if (Laptop.viaAway) {
+                        drop();
+                    }
+                }
+            };
+
     static void start(Context context) {
         if (!Laptop.isPaired(context)) {
             return;
@@ -100,6 +117,7 @@ public final class AlertService extends Service {
                         drop();
                     }
                 };
+        getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(internet);
         running = true;
         worker =
                 new Thread("alerts") {
@@ -139,6 +157,7 @@ public final class AlertService extends Service {
         drop();
         getSystemService(AlarmManager.class).cancel(alarm());
         wifi.close();
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(internet);
         if (state != State.REMOVED) {
             Notices.hideLost(this);
         }
@@ -196,6 +215,10 @@ public final class AlertService extends Service {
         if (message.has("silent")) {
             silent = message.getBoolean("silent");
             changed();
+        }
+        String away = message.optString("away");
+        if (!away.isEmpty() && !away.equals(Laptop.saved(this).getString("away", ""))) {
+            Laptop.saved(this).edit().putString("away", away).apply();
         }
         JSONObject alert = message.optJSONObject("alert");
         if (alert != null) {

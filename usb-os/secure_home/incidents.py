@@ -127,8 +127,10 @@ class Joiner:
         level = LEVELS[row["level"]]
         if level <= row["alerted"]:
             return
-        if row["level"] == "check" and not row["night"]:
-            return  # by day this is only listed
+        if row["level"] == "check" and not files.may_alert(
+            files.load_settings(), row["end"]
+        ):
+            return  # outside the alert hours this is only listed
         self.store.database.execute(
             "UPDATE incidents SET alerted = ? WHERE id = ?", (level, incident)
         )

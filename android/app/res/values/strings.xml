@@ -19,7 +19,7 @@
     <string name="state_connected">Connected</string>
     <string name="state_connecting">Looking for the laptop</string>
     <string name="state_lost">Lost the laptop at %1$s</string>
-    <string name="state_lost_hint">You won\'t get alerts until it is back. Check that this phone is on the laptop\'s Wi-Fi, and that the laptop is on.</string>
+    <string name="state_lost_hint">You won\'t get alerts until it is back. Check that this phone is on the laptop\'s Wi-Fi, or that Tailscale is on if you are away. Then check that the laptop is on.</string>
     <string name="state_silent">Silent mode is on. You won\'t be alerted</string>
     <string name="state_silent_hint">It was turned on at the laptop, and is turned off there. Everything is still recorded.</string>
     <string name="state_removed">This phone was removed at the laptop. It gets no more alerts.</string>

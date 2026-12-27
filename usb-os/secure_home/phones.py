@@ -107,6 +107,11 @@ def phones() -> list[dict[str, Any]]:
     return sorted((p for p in found if "id" in p), key=lambda phone: phone["added"])
 
 
+def away_address() -> str | None:
+    """Where phones reach this computer from anywhere, if Tailscale runs on the PC."""
+    return files.read_json(files.WINDOWS, {}).get("away")
+
+
 # Used by the control center, which has administrator rights
 
 
@@ -122,6 +127,7 @@ def view() -> dict[str, Any]:
         ],
         "code": "-".join(re.findall("....", code["code"])) if waiting else None,
         "minutes_left": round((code["expires"] - now) / 60) if waiting else None,
+        "away": away_address(),
     }
 
 
@@ -419,7 +425,9 @@ class Handler(BaseHTTPRequestHandler):
             now = time.monotonic()
             if quiet != is_silent() or now - said >= PING_SECONDS:
                 quiet, said = is_silent(), now
-                self._send_line({"silent": quiet})
+                # The app keeps this address for when the phone leaves the network.
+                away = away_address()
+                self._send_line({"silent": quiet} | ({"away": away} if away else {}))
             for alert in board.after(after, 5):
                 after = alert["id"]
                 # The phone's own clock may be wrong when there is no internet.

@@ -27,6 +27,13 @@ function lanAddresses(interfaces = os.networkInterfaces()) {
   return found.sort((a, b) => rank(a) - rank(b));
 }
 
+/** The PC's address in the owner's own Tailscale network, for the phone away from home. */
+function awayAddress(interfaces = os.networkInterfaces()) {
+  // Some internet providers use the same range of addresses, so the name counts too.
+  const entries = Object.entries(interfaces).filter(([name]) => /^tailscale/i.test(name)).flatMap(([, found]) => found);
+  return entries.find(({ address }) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address))?.address ?? null;
+}
+
 /** The 254 addresses around each of the PC's own, which is what a home router uses. */
 const networks = (addresses) => [...new Set(addresses.map((address) => address.replace(/\.\d+$/, ".0/24")))].slice(0, 4);
 
@@ -69,4 +76,4 @@ function warnings(pc) {
   return found;
 }
 
-module.exports = { lanAddresses, look, networks, problems, runScript, warnings };
+module.exports = { awayAddress, lanAddresses, look, networks, problems, runScript, warnings };

@@ -301,6 +301,8 @@ def status() -> dict[str, Any]:
         "silent": bool(silent and silent.get()),
         "motion_live": motion.offer(),
         "motion_live_enabled": settings["motion_live"],
+        "alert_hours": settings["alert_hours"],
+        "night": settings["night"],
     }
 
 
@@ -353,6 +355,10 @@ def forget(body: dict[str, Any]) -> None:
     EventLog(files.WIFI_EVENTS, 0).forget_person(str(body.get("name")))
 
 
+def is_clock(text: Any) -> bool:
+    return bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(text)))
+
+
 def save_wifi(body: dict[str, Any]) -> None:
     settings = files.load_settings()
     signal, days = body.get("min_signal"), body.get("keep_days")
@@ -361,9 +367,8 @@ def save_wifi(body: dict[str, Any]) -> None:
     night = {"from": body.get("night_from"), "to": body.get("night_to")}
     if not 1 <= len(place) <= 40:
         raise RequestError("Enter where the adapter is")
-    for clock in night.values():
-        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(clock)):
-            raise RequestError("Night hours should look like 20:00")
+    if not all(is_clock(clock) for clock in night.values()):
+        raise RequestError("Night hours should look like 20:00")
     if type(signal) is not int or not -95 <= signal <= -30:
         raise RequestError("Range must be from -95 to -30")
     if type(days) is not int or not 1 <= days <= 90:
@@ -386,6 +391,21 @@ def set_motion_live(body: dict[str, Any]) -> None:
     if type(body.get("enabled")) is not bool:
         raise RequestError("Choose on or off")
     files.save_settings(files.load_settings() | {"motion_live": body["enabled"]})
+
+
+def set_alert_hours(body: dict[str, Any]) -> None:
+    """When what the cameras see raises an alert."""
+    settings = files.load_settings()
+    hours = settings["alert_hours"] | {"when": body.get("when")}
+    if hours["when"] not in ("night", "always", "hours"):
+        raise RequestError("Choose when to alert")
+    if hours["when"] == "hours":
+        hours |= {"from": body.get("from"), "to": body.get("to")}
+        if not (is_clock(hours["from"]) and is_clock(hours["to"])):
+            raise RequestError("Hours should look like 20:00")
+        if hours["from"] == hours["to"]:
+            raise RequestError("Choose two different times, or alerts day and night")
+    files.save_settings(settings | {"alert_hours": hours})
 
 
 def clips() -> list[dict[str, Any]]:
@@ -524,6 +544,7 @@ CHANGE = {
     "/api/cameras/light-video": set_light_video,
     "/api/camera-network/internet": set_camera_internet,
     "/api/motion-live": set_motion_live,
+    "/api/alert-hours": set_alert_hours,
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
     "/api/copies/connect": copies.connect,

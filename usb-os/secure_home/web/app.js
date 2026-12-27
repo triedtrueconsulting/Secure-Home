@@ -361,6 +361,7 @@ async function showSystem() {
     "Network address": status.address ?? "Not connected",
     Storage: status.disk_missing ? "The drive for the recordings is missing" : `${status.disk_free_gb} GB free, ${status.disk_used_percent}% used`,
   });
+  showAlertHours();
   if (status.windows) await showAi();
   $("#phone-address").textContent = `https://${status.address ?? "secure-home.local"}:8971`;
   $("#motion-live").hidden = status.motion_live_enabled === undefined;
@@ -379,6 +380,24 @@ async function showSystem() {
     item.textContent = `http://${status.address ?? "secure-home.local"}:8710/${name}.ts`;
     return item;
   }));
+}
+
+function showAlertHours() {
+  const { alert_hours: hours, night } = status;
+  // Only when something changed, so that this doesn't undo what somebody is typing
+  if (!hours || !changed("alert-hours", hours, night)) return;
+  const form = $("#alert-hours form");
+  form.when.options[0].textContent = `At night, ${night.from} to ${night.to}`;
+  for (const name of ["when", "from", "to"]) form.elements[name].value = hours[name];
+  chooseAlertHours();
+}
+
+/** The two times are only needed, and only checked, for hours of one's own. */
+function chooseAlertHours() {
+  const form = $("#alert-hours form");
+  const own = form.when.value === "hours";
+  form.querySelector("div").hidden = !own;
+  for (const name of ["from", "to"]) form.elements[name].disabled = !own;
 }
 
 const QUALITIES = {
@@ -522,7 +541,10 @@ function facts(selector, values) {
   }));
 }
 
-function showPhones({ phones, code, minutes_left: minutes }, network) {
+function showPhones({ phones, code, minutes_left: minutes, away }, network) {
+  $("#phone-away").textContent = away
+    ? "Away from the farm, it works through Tailscale. The app learns how by itself while it is connected here, and Tailscale has to be on at the phone."
+    : "It works on the same network as this PC. To use it away from the farm too, install Tailscale on this PC and on the phone, and sign in to the same account on both.";
   fillTable("#phone-list", phones.map(({ id, name, added }) => [
     name, `Since ${dayAndTime(added)}`,
     button("Remove", async () => {
@@ -687,6 +709,9 @@ onSubmit($("#enroll"), async ({ name, agreed }) => {
   $("#enroll").hidden = true;
 });
 $("#enroll-cancel").addEventListener("click", () => { $("#enroll").hidden = true; });
+onSubmit($("#alert-hours form"), async ({ when, from, to }) => {
+  await post("/api/alert-hours", { when: when.value, from: from.value, to: to.value });
+});
 onSubmit($("#wifi-settings"), async ({ enabled, place, night_from, night_to, min_signal, keep_days, camera }) => {
   await post("/api/nearby/settings", {
     enabled: enabled.checked,
@@ -759,6 +784,7 @@ for (const step of ["look", "install"]) {
     }
   });
 }
+$("#alert-hours select").addEventListener("change", chooseAlertHours);
 $("#motion-live input").addEventListener("change", async (event) => {
   const error = $("#motion-live .error");
   error.textContent = "";

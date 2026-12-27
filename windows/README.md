@@ -47,9 +47,27 @@ settings, phones, incidents and recordings.
   them. The engine has one open port, `18790`, which wants a key that changes at every start.
 - The window reaches both through a proxy in the app with its own password. It can't open
   anything else.
-- Phones use port `8790`. The firewall rule covers private networks and the local subnet.
+- Phones use port `8790`. The firewall rules cover private networks with the local subnet, and
+  Tailscale's own addresses.
 - Somebody who takes the PC has the recordings. BitLocker or device encryption helps.
 - The installer has no code signature, so Windows shows "Windows protected your PC".
+
+## Away from the farm
+
+The phone app also works through [Tailscale](https://tailscale.com), which needs no change to
+the router. The app on the PC finds Tailscale's address by itself within a minute, listens
+there too, and tells every connected phone. The phone tries the farm's own address and this
+one, and stays with the one that works. It accepts only the PC's own certificate at both.
+
+1. Install Tailscale on the PC, and sign in. Right-click its icon next to the clock, and
+   choose Preferences, Run unattended.
+2. On Tailscale's Machines page, choose Disable key expiry for the PC. Otherwise it needs a
+   new sign-in after 180 days, and the alerts stop until then.
+3. Install Tailscale on the phone, sign in to the same account and turn it on. In Android's
+   settings, let it run in the background without battery limits.
+4. Open the Secure Home app once while the phone is on the farm's network.
+
+Not tried yet with a real PC, a real phone or Tailscale itself.
 
 ## What it does not do
 

@@ -25,6 +25,7 @@ from secure_home import (
 
 TOLD = {
     "address": "192.168.1.20",
+    "away": "100.101.102.103",
     "networks": ["192.168.1.0/24"],
     "storage": "/mnt/d/Secure-Home/Recordings",
     "max_gb": 500,
@@ -65,10 +66,14 @@ class HostTest(WindowsCase):
         self.assertEqual(windows_link.read_host(TOLD | {"zone": "x"}), TOLD)
         offline = windows_link.read_host(TOLD | {"address": None, "networks": []})
         self.assertIsNone(offline["address"])
+        older = {key: value for key, value in TOLD.items() if key != "away"}
+        self.assertIsNone(windows_link.read_host(older)["away"])
 
     def test_refuses_what_it_cannot_use(self):
         for wrong in (
             {"address": "192.168.1.300"},
+            {"away": "192.168.1.20"},
+            {"away": "farm"},
             {"networks": ["8.8.8.0/24"]},
             {"networks": ["10.0.0.0/8"]},
             {"storage": "/etc"},

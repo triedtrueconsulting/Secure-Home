@@ -406,6 +406,17 @@ class WholeTest(Case):
         incidents_view.act("seen", {})
         self.assertIsNone(incidents_view.alert())
 
+    def test_a_person_by_day_alerts_only_in_the_alert_hours(self):
+        self.store.add([signal("p", start=DAY)], DAY + 30)
+        number = self.rows()[0]["id"]
+        self.assertEqual(self.rows()[0]["level"], "check")
+        self.joiner.alert(number, DAY + 30)
+        incidents.alerts.send.assert_not_called()
+        settings = files.load_settings() | {"alert_hours": {"when": "always"}}
+        files.write_json(files.SETTINGS, settings)
+        self.joiner.alert(number, DAY + 30)
+        incidents.alerts.send.assert_called_once()
+
     def test_silent_mode_and_old_news_send_nothing(self):
         self.wifi(NIGHT, enrolled_nearby=["Sam"])
         self.add_clip("pen", "c.mp4", NIGHT, NIGHT + 30, None)

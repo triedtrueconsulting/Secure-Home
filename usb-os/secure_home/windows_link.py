@@ -42,6 +42,8 @@ KEY_SECONDS = 5
 CHUNK = 256 * 1024
 # A clock that is off by less than this is not worth a jump.
 CLOCK_SECONDS = 1.0
+# Tailscale gives every device an address from this range.
+TAILSCALE = ipaddress.IPv4Network("100.64.0.0/10")
 ZONES = Path("/usr/share/zoneinfo")
 # How long Windows waits before it stops a system that nobody uses is not documented.
 HOLD = ["sleep", "infinity"]
@@ -57,6 +59,13 @@ def read_host(told: dict[str, Any]) -> dict[str, Any]:
         address = told["address"]
         if address is not None:
             address = str(ipaddress.IPv4Address(address))
+        # An app from before this was added doesn't send it.
+        away = told.get("away")
+        if away is not None:
+            away = ipaddress.IPv4Address(away)
+            if away not in TAILSCALE:
+                raise HostError("That is not a Tailscale address")
+            away = str(away)
         networks = [ipaddress.IPv4Network(one) for one in told["networks"]]
         if any(not one.is_private or one.prefixlen < 22 for one in networks):
             raise HostError("Only small private networks can be searched")
@@ -70,6 +79,7 @@ def read_host(told: dict[str, Any]) -> dict[str, Any]:
         raise HostError("The storage limit is not usable")
     return {
         "address": address,
+        "away": away,
         "networks": [str(one) for one in networks],
         "storage": folder,
         "max_gb": round(limits["max_gb"]),

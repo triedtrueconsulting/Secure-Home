@@ -230,6 +230,7 @@ function describe() {
   const addresses = host.lanAddresses();
   return {
     address: addresses[0] ?? null,
+    away: host.awayAddress(),
     networks: host.networks(addresses),
     storage: engineFolder(path.win32.join(storage, "Recordings")),
     max_gb: maxGb,
@@ -267,7 +268,7 @@ function startEngine() {
   alerts.start();
   sounds.start();
   const network = () => {
-    phones.listenOn(host.lanAddresses());
+    phones.listenOn([...host.lanAddresses(), host.awayAddress()].filter(Boolean));
     link.update();
   };
   network();
