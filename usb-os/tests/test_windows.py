@@ -18,6 +18,7 @@ from secure_home import (
     control,
     files,
     incidents_export,
+    moved,
     windows,
     windows_download,
     windows_link,
@@ -294,6 +295,70 @@ class SettingsTest(WindowsCase):
         windows.save_host(TOLD | {"networks": []})
         with self.assertRaisesRegex(ValueError, "not connected"):
             windows.find_cameras()
+
+
+class MovedCameraTest(WindowsCase):
+    """The router gives cameras new addresses. The network here is made up."""
+
+    def setUp(self):
+        super().setUp()
+        self.patch(files, "CAMERA_IDS", self.base / "ids.json")
+        self.ran = self.patch(cameras.subprocess, "run", mock.Mock())
+        files.write_json(files.SETTINGS, {"mode": "full"})
+        self.network = {"192.168.1.50": "GATE", "192.168.1.51": "BARN"}
+
+        def find(networks=None):
+            asked = [one.removesuffix("/32") for one in networks or self.network]
+            return [
+                {"address": host, "id": number, "model": "C425"}
+                for host, number in self.network.items()
+                if host in asked
+            ]
+
+        self.patch(windows, "find_cameras", find)
+        cameras.add_camera("gate", "192.168.1.50", "secret", "full")
+        cameras.add_camera("barn", "192.168.1.51", "", "full")
+        moved.look()
+        self.ran.reset_mock()
+
+    def look(self, **network):
+        self.network = {f"192.168.1.{a[1:]}": number for a, number in network.items()}
+        moved.look()
+        found = cameras.list_cameras()
+        return found["gate"][10:], found["barn"][10:]
+
+    def test_nothing_happens_while_everybody_is_in_place(self):
+        self.assertEqual(self.look(_50="GATE", _51="BARN"), ("50", "51"))
+        self.ran.assert_not_called()
+
+    def test_a_moved_camera_is_found_and_only_the_bridge_restarts(self):
+        self.assertEqual(self.look(_77="GATE", _51="BARN"), ("77", "51"))
+        self.ran.assert_called_once()
+        self.assertEqual(self.ran.call_args.args[0][-1], "secure-home-bridge")
+
+    def test_two_that_changed_places(self):
+        self.assertEqual(self.look(_50="BARN", _51="GATE"), ("51", "50"))
+
+    def test_one_took_the_address_of_one_that_is_off(self):
+        self.assertEqual(self.look(_51="GATE"), ("51", "50"))
+        self.assertEqual(self.look(_51="GATE", _60="BARN"), ("51", "60"))
+
+    def test_one_that_is_off_or_doubtful_stays(self):
+        self.assertEqual(self.look(_51="BARN"), ("50", "51"))
+        self.assertEqual(self.look(_51="BARN", _7="GATE", _8="GATE"), ("50", "51"))
+        self.assertEqual(self.look(_51="BARN", _9="NEW"), ("50", "51"))
+        self.ran.assert_not_called()
+
+    def test_a_replaced_camera_can_have_the_same_name(self):
+        cameras.remove_camera("gate", "full")
+        cameras.add_camera("gate", "192.168.1.90", "", "full")
+        self.assertEqual(self.look(_90="SPARE", _51="BARN"), ("90", "51"))
+        self.assertEqual(self.look(_91="SPARE", _51="BARN"), ("91", "51"))
+
+    def test_a_camera_removed_during_the_search_stays_removed(self):
+        cameras.remove_camera("gate", "full")
+        cameras.move({"gate": ("192.168.1.50", "192.168.1.77")}, "full")
+        self.assertEqual(list(cameras.list_cameras()), ["barn"])
 
 
 class DownloadTest(unittest.TestCase):

@@ -5,7 +5,13 @@ from unittest import mock
 from tapo_bridge import find
 from tapo_bridge.discovery import HEADER
 
-CAMERA = {"result": {"device_type": "SMART.IPCAMERA", "device_model": "C425"}}
+CAMERA = {
+    "result": {
+        "device_type": "SMART.IPCAMERA",
+        "device_model": "C425",
+        "mac": "b8-fb-b3-00-00-01",
+    }
+}
 PLUG = {"result": {"device_type": "SMART.TAPOPLUG", "device_model": "P100"}}
 
 
@@ -15,7 +21,8 @@ def packet(answer):
 
 class FindTest(unittest.TestCase):
     def test_reads_only_cameras(self):
-        self.assertEqual(find.read_answer(packet(CAMERA)), {"model": "C425"})
+        found = {"model": "C425", "id": "B8-FB-B3-00-00-01"}
+        self.assertEqual(find.read_answer(packet(CAMERA)), found)
         for other in (packet(PLUG), packet([]), b"", b"\xff" * 40):
             with self.subTest(other[:20]):
                 self.assertIsNone(find.read_answer(other))
