@@ -163,7 +163,7 @@ The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetoo
 
 - **Score.** Fixed rules add points for what happened, where and when. The page lists the rules, and the points behind each score. 35 or more means check the cameras, and 60 or more is high. It rates the situation, never a person's looks or identity.
 - **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where valuables are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
-- **Alerts.** In your alert hours, an incident that reaches 35 turns the screen on and sends a phone alert. At 60 it sends an urgent one at any hour. Silent mode stops both.
+- **Alerts.** In your alert hours, an incident that reaches 35 turns the screen on and sends a phone alert. So does an unknown person, even one who scores less by day, and again if somebody new comes 30 minutes later. If a camera saw only animals, the phone lists that without a sound. At 60 it sends an urgent one at any hour. Silent mode stops both.
 - **Late signals.** Tapo clips can arrive many minutes late. They are put back at the time they were recorded, and the score is worked out again.
 - **Known people** lower the score a little, but not at night at a place you marked.
 - **Movement alone stays low**, because it is mostly animals and weather.
