@@ -48,6 +48,17 @@ def get_ort_session_options(model_type: str | None = None) -> ort.SessionOptions
         sess_options.intra_op_num_threads = 1
         return sess_options
 
+    if model_type in (
+        EnrichmentModelTypeEnum.arcface.value,
+        EnrichmentModelTypeEnum.sface.value,
+    ):
+        # A face is seen for seconds, so the least work matters more than the fastest
+        # answer. Four cores took almost three times the processor time for no gain.
+        sess_options.intra_op_num_threads = 1
+        # Each start would log a harmless warning for every one of their weights
+        sess_options.log_severity_level = 3
+        return sess_options
+
     if model_type == EnrichmentModelTypeEnum.jina_v2.value:
         # below EXTENDED the CUDA EP returns an identical vector for every image,
         # and ORT_ENABLE_ALL fails to build on CPU with a SimplifiedLayerNormFusion error

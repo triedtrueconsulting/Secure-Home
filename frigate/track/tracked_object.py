@@ -76,6 +76,7 @@ class TrackedObject:
         self.last_updated: float = 0
         self.last_published: float = 0
         self.plate_looks: int = 0
+        self.face_looks: int = 0
         self.frame = None
         self.active = True
         self.pending_loitering = False

@@ -39,6 +39,8 @@ class TestGetOrtSessionOptions(unittest.TestCase):
         for model_type in [
             EnrichmentModelTypeEnum.yolov9_license_plate.value,
             EnrichmentModelTypeEnum.plate_reader.value,
+            EnrichmentModelTypeEnum.arcface.value,
+            EnrichmentModelTypeEnum.sface.value,
         ]:
             with self.subTest(model_type=model_type):
                 options = get_ort_session_options(model_type)
@@ -49,7 +51,6 @@ class TestGetOrtSessionOptions(unittest.TestCase):
         for model_type in [
             None,
             EnrichmentModelTypeEnum.paddleocr.value,
-            EnrichmentModelTypeEnum.arcface.value,
             ModelTypeEnum.rfdetr.value,
         ]:
             with self.subTest(model_type=model_type):

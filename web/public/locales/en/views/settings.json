@@ -247,11 +247,11 @@
         "desc": "The size of the model used for face recognition.",
         "small": {
           "title": "small",
-          "desc": "Using <em>small</em> employs a FaceNet face embedding model that runs efficiently on most CPUs."
+          "desc": "Using <em>small</em> employs an SFace face embedding model that runs efficiently on most CPUs."
         },
         "large": {
           "title": "large",
-          "desc": "Using <em>large</em> employs an ArcFace face embedding model and will automatically run on the GPU if applicable."
+          "desc": "Using <em>large</em> employs an ArcFace face embedding model, which recognizes small and dark faces far better and will automatically run on the GPU if applicable."
         }
       }
     },
@@ -1949,7 +1949,7 @@
     "faceRecognition": {
       "globalDisabled": "The face recognition enrichment must be enabled for face recognition features to function on this camera.",
       "personNotTracked": "Face recognition requires the 'person' object to be tracked. Enable 'person' in Objects for this camera.",
-      "modelSizeLarge": "The 'large' model requires a GPU or NPU for reasonable performance. Use 'small' on CPU-only systems."
+      "modelSizeLarge": "The 'large' model takes about 0.6 seconds of processor time for each look at a face without a GPU or NPU. Use 'small' on slow or busy CPU-only systems."
     },
     "lpr": {
       "globalDisabled": "The license plate recognition enrichment must be enabled for LPR features to function on this camera.",

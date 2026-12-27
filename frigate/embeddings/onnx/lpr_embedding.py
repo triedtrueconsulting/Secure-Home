@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 LPR_EMBEDDING_SIZE = 256
 
 # Models made for license plates (MIT license), from
-# https://github.com/ankandrew/fast-plate-ocr. Two of them read each plate, because
-# they seldom make the same mistake.
+# https://github.com/ankandrew/fast-plate-ocr. Two of them read a plate that is not
+# clear, because they seldom make the same mistake. The thorough one comes first.
 PLATE_READERS = ("cct_s_v2_global.onnx", "cct_xs_v2_global.onnx")
 PLATE_READER_SIZE = (128, 64)
 PLATE_READER_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
@@ -286,10 +286,16 @@ class LicensePlateDetector(BaseEmbedding):
         # Resize maintaining aspect ratio
         if width > height:
             new_height = int(((height / width) * LPR_EMBEDDING_SIZE) // 4 * 4)
-            img = cv2.resize(img, (LPR_EMBEDDING_SIZE, new_height))
+            size = (LPR_EMBEDDING_SIZE, new_height)
         else:
             new_width = int(((width / height) * LPR_EMBEDDING_SIZE) // 4 * 4)
-            img = cv2.resize(img, (new_width, LPR_EMBEDDING_SIZE))
+            size = (new_width, LPR_EMBEDDING_SIZE)
+
+        # averaging keeps the thin characters and removes the noise of night pictures
+        shrinks = max(width, height) > LPR_EMBEDDING_SIZE
+        img = cv2.resize(
+            img, size, interpolation=cv2.INTER_AREA if shrinks else cv2.INTER_LINEAR
+        )
 
         # Get new dimensions after resize
         og_h, og_w, channels = img.shape

@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 # How often, and how many times, a moving vehicle is offered for reading its plate
 PLATE_LOOK_SECONDS = 0.4
 MAX_PLATE_LOOKS = 12
+# The same for finding the face of a person who has no name yet
+FACE_LOOK_SECONDS = 0.5
+MAX_FACE_LOOKS = 12
 
 
 class CameraState:
@@ -462,11 +465,22 @@ class CameraState:
                 and updated_obj.active
                 and updated_obj.plate_looks < MAX_PLATE_LOOKS
             )
+            face_look = (
+                obj_label == "person"
+                and self.face_recognition_min_obj_area > 0
+                and obj_area >= self.face_recognition_min_obj_area
+                and not updated_obj.false_positive
+                and updated_obj.active
+                and updated_obj.obj_data.get("sub_label") is None
+                and updated_obj.face_looks < MAX_FACE_LOOKS
+            )
 
             if plate_look:
                 # A vehicle that drives past is only in view for a few seconds, and
                 # several looks at its plate are read far better than one.
                 publish_threshold = PLATE_LOOK_SECONDS
+            elif face_look:
+                publish_threshold = FACE_LOOK_SECONDS
             elif (
                 obj_label == "person"
                 and self.face_recognition_min_obj_area > 0
@@ -486,6 +500,7 @@ class CameraState:
                     frame_time - updated_obj.last_published > publish_threshold
                     and (
                         plate_look
+                        or face_look
                         or updated_obj.last_updated > updated_obj.last_published
                     )
                 )
@@ -497,6 +512,7 @@ class CameraState:
                     c(self.name, updated_obj, frame_name)
                 updated_obj.last_published = frame_time
                 updated_obj.plate_looks += plate_look
+                updated_obj.face_looks += face_look
 
             # send MQTT snapshot when object first enters a required zone,
             # since the initial snapshot at creation time is blocked before

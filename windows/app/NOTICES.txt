@@ -6,6 +6,8 @@ Secure Home for Windows contains or downloads these programs:
   Each package's license is in /usr/share/doc/<package>/copyright in the engine.
   Source code: https://launchpad.net/ubuntu, or "apt-get source <package>".
 - YOLOX, by Megvii. Apache License 2.0. https://github.com/Megvii-BaseDetection/YOLOX
+- SFace face model, by Yaoyao Zhong and the OpenCV project. Apache License 2.0.
+  Downloaded by Frigate from https://github.com/opencv/opencv_zoo
 - fast-plate-ocr models, by ankandrew. MIT License. Downloaded by Frigate from
   https://github.com/ankandrew/fast-plate-ocr
 - pytapo, by Juraj Nyiri. MIT License. https://github.com/JurajNyiri/pytapo

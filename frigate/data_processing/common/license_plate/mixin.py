@@ -33,7 +33,7 @@ from frigate.models import Event
 from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.file import get_event_plate_path
-from frigate.util.image import area
+from frigate.util.image import area, yuv_box_2_bgr
 from frigate.util.vehicle import match_known_plate
 
 from ...types import DataProcessorMetrics
@@ -58,6 +58,9 @@ TEXT_READER_MARGINS = Margins(vote=-0.2, single=0.0, agreed=-0.1)
 MAX_THRESHOLD = 0.99
 # Looks that agree before a vehicle is left alone, which saves processor time
 ENOUGH_LOOKS = 3
+# When the quick plate reader is this sure of every character, the thorough one agrees
+# with it. That one takes seven times the processor time, so it is left out.
+CLEAR_CHARACTER = 0.95
 
 
 def _reading_weight(confidence: float) -> float:
@@ -333,7 +336,8 @@ class LicensePlateProcessingMixin:
                 cv2.imwrite(str(folder / f"{debug_frame_id}.jpg"), image)
 
             found = []
-            for reader in self.model_runner.plate_readers:
+            # the quickest reader is the last one
+            for reader in reversed(self.model_runner.plate_readers):
                 try:
                     plate, char_confidences = reader.read(image)
                 except Exception as e:
@@ -341,6 +345,11 @@ class LicensePlateProcessingMixin:
                     continue
                 plate = self._apply_replace_rules(camera, plate)
                 found.append((plate, char_confidences, image.shape[0] * image.shape[1]))
+
+                if len(found) == 1 and min(char_confidences or [0]) >= CLEAR_CHARACTER:
+                    # it speaks for the reader that is left out
+                    found *= self._votes_per_look
+                    break
 
         readings = [
             {
@@ -1479,16 +1488,18 @@ class LicensePlateProcessingMixin:
                 if not car_box:
                     return
 
-                rgb = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+                car, (left, top) = yuv_box_2_bgr(frame, car_box)
+
+                if car.size == 0:
+                    return
 
                 # apply motion mask
-                rgb[self.config.cameras[camera].motion.rasterized_mask == 0] = [0, 0, 0]  # type: ignore[attr-defined]
-
-                left, top, right, bottom = car_box
-                car = rgb[top:bottom, left:right]
-
-                # double the size of the car for better box detection
-                car = cv2.resize(car, (int(2 * car.shape[1]), int(2 * car.shape[0])))
+                mask = self.config.cameras[camera].motion.rasterized_mask  # type: ignore[attr-defined]
+                car[mask[top : top + car.shape[0], left : left + car.shape[1]] == 0] = [
+                    0,
+                    0,
+                    0,
+                ]
 
                 if WRITE_DEBUG_IMAGES:
                     cv2.imwrite(
@@ -1519,29 +1530,22 @@ class LicensePlateProcessingMixin:
                 )
 
                 # check that license plate is valid
-                # quadruple the value because we've doubled both dimensions of the car
-                if license_plate_area < self.config.cameras[camera].lpr.min_area * 4:
+                if license_plate_area < self.config.cameras[camera].lpr.min_area:
                     logger.debug(f"{camera}: License plate is less than min_area")
                     return
 
-                # Scale back to original car coordinates and then to frame
-                plate_box_in_car = (
-                    license_plate[0] // 2,
-                    license_plate[1] // 2,
-                    license_plate[2] // 2,
-                    license_plate[3] // 2,
-                )
                 plate_box = (
-                    left + plate_box_in_car[0],
-                    top + plate_box_in_car[1],
-                    left + plate_box_in_car[2],
-                    top + plate_box_in_car[3],
+                    left + license_plate[0],
+                    top + license_plate[1],
+                    left + license_plate[2],
+                    top + license_plate[3],
                 )
 
                 license_plate_frame = car[
                     license_plate[1] : license_plate[3],
                     license_plate[0] : license_plate[2],
                 ]
+                enlarge = 4
             else:
                 # don't run for object without attributes if this isn't dedicated lpr with frigate+
                 if (
@@ -1585,7 +1589,7 @@ class LicensePlateProcessingMixin:
                     )
                     return
 
-                license_plate_frame = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+                enlarge = 2
 
                 # Expand the license_plate_box by 10%
                 box_array = np.array(license_plate_box)
@@ -1597,25 +1601,19 @@ class LicensePlateProcessingMixin:
                         license_plate_box[2] + expansion[0],
                         license_plate_box[3] + expansion[1],
                     ]
-                ).clip(
-                    0, [license_plate_frame.shape[1], license_plate_frame.shape[0]] * 2
-                )
+                ).clip(0, [frame.shape[1], frame.shape[0] * 2 // 3] * 2)
 
                 plate_box = tuple(int(x) for x in expanded_box)  # type: ignore[assignment]
 
                 # Crop using the expanded box
-                license_plate_frame = license_plate_frame[
-                    int(expanded_box[1]) : int(expanded_box[3]),
-                    int(expanded_box[0]) : int(expanded_box[2]),
-                ]
+                license_plate_frame, _ = yuv_box_2_bgr(frame, plate_box)
 
-            # double the size of the license plate frame for better OCR
+                if license_plate_frame.size == 0:
+                    return
+
+            # enlarge the license plate frame for better OCR
             license_plate_frame = cv2.resize(
-                license_plate_frame,
-                (
-                    int(2 * license_plate_frame.shape[1]),
-                    int(2 * license_plate_frame.shape[0]),
-                ),
+                license_plate_frame, None, fx=enlarge, fy=enlarge
             )
 
             if WRITE_DEBUG_IMAGES:

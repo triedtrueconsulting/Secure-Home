@@ -6,8 +6,9 @@ import json
 import logging
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -22,12 +23,12 @@ from frigate.config import FrigateConfig
 from frigate.const import FACE_DIR, MODEL_CACHE_DIR
 from frigate.data_processing.common.face.model import (
     ArcFaceRecognizer,
-    FaceNetRecognizer,
     FaceRecognizer,
+    SFaceRecognizer,
 )
 from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
-from frigate.util.image import area
+from frigate.util.image import area, yuv_box_2_bgr
 from frigate.util.path import safe_join, sanitize_path_component
 
 from ..types import DataProcessorMetrics
@@ -41,6 +42,40 @@ MAX_DETECTION_HEIGHT = 1080
 MAX_PERSON_DETECTION_HEIGHT = 540
 MAX_FACES_ATTEMPTS_AFTER_REC = 6
 MAX_FACE_ATTEMPTS = 12
+# Saved faces get this much of their size around them, so that the eyes and mouth can
+# be found again when the image is added to the library
+FACE_MARGIN = 0.25
+
+
+class DetectedFace(NamedTuple):
+    box: tuple[int, int, int, int]
+    landmarks: np.ndarray
+
+
+@dataclass
+class FaceLooks:
+    """All looks at the face of one person while they are in view.
+
+    Their embeddings are added up and compared once. That cancels out the noise of
+    single frames, so it finds small, dark faces that no single frame could match.
+    """
+
+    embedding: np.ndarray
+    count: int = 0
+
+
+def expand_box(
+    box: tuple[int, int, int, int], shape: tuple[int, ...]
+) -> tuple[int, int, int, int]:
+    """Add the margin to a face box, and keep it inside the image."""
+    margin_x = int((box[2] - box[0]) * FACE_MARGIN)
+    margin_y = int((box[3] - box[1]) * FACE_MARGIN)
+    return (
+        max(0, box[0] - margin_x),
+        max(0, box[1] - margin_y),
+        min(shape[1], box[2] + margin_x),
+        min(shape[0], box[3] + margin_y),
+    )
 
 
 class FaceRealTimeProcessor(RealTimeProcessorApi):
@@ -57,7 +92,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.sub_label_publisher = sub_label_publisher
         self.face_detector: cv2.FaceDetectorYN | None = None
         self.requires_face_detection = "face" not in self.config.objects.all_objects
-        self.person_face_history: dict[str, list[tuple[str, float, int]]] = {}
+        self.person_looks: dict[str, FaceLooks] = {}
         self.camera_current_people: dict[str, list[str]] = {}
         self.recognizer: FaceRecognizer
         self.faces_per_second = EventsPerSecond()
@@ -68,7 +103,6 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         download_path = os.path.join(MODEL_CACHE_DIR, "facedet")
         self.model_files = {
             "facedet.onnx": f"{GITHUB_ENDPOINT}/NickM-27/facenet-onnx/releases/download/v1.0/facedet.onnx",
-            "landmarkdet.yaml": f"{GITHUB_ENDPOINT}/NickM-27/facenet-onnx/releases/download/v1.0/landmarkdet.yaml",
         }
 
         if not all(
@@ -92,7 +126,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.label_map: dict[int, str] = {}
 
         if self.face_config.model_size == "small":
-            self.recognizer = FaceNetRecognizer(self.config)
+            self.recognizer = SFaceRecognizer(self.config)
         else:
             self.recognizer = ArcFaceRecognizer(self.config)
 
@@ -140,8 +174,8 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         input: np.ndarray,
         threshold: float,
         max_height: int = MAX_DETECTION_HEIGHT,
-    ) -> tuple[int, int, int, int] | None:
-        """Detect faces in input image."""
+    ) -> DetectedFace | None:
+        """Find the largest face in an image."""
         if not self.face_detector:
             return None
 
@@ -180,8 +214,9 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 int(min(top + height, input_height)),
             )
 
-            if face is None or area(bbox) > area(face):  # type: ignore[unreachable]
-                face = bbox
+            if face is None or area(bbox) > area(face.box):  # type: ignore[unreachable]
+                landmarks = potential_face[4:14].reshape(5, 2) / scale_factor
+                face = DetectedFace(bbox, landmarks)
 
         return face
 
@@ -208,7 +243,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
         # don't overwrite sub label for objects that have a sub label
         # that is not a face
-        if obj_data.get("sub_label") and id not in self.person_face_history:
+        if obj_data.get("sub_label") and id not in self.person_looks:
             logger.debug(
                 f"Not processing face due to existing sub label: {obj_data.get('sub_label')}."
             )
@@ -216,8 +251,8 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
         # check if we have hit limits
         if (
-            id in self.person_face_history
-            and len(self.person_face_history[id]) >= MAX_FACES_ATTEMPTS_AFTER_REC
+            id in self.person_looks
+            and self.person_looks[id].count >= MAX_FACES_ATTEMPTS_AFTER_REC
         ):
             # if we are at max attempts after rec and we have a rec
             if obj_data.get("sub_label"):
@@ -227,7 +262,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 return
 
             # if we don't have a rec and are at max attempts
-            if len(self.person_face_history[id]) >= MAX_FACE_ATTEMPTS:
+            if self.person_looks[id].count >= MAX_FACE_ATTEMPTS:
                 logger.debug("Not processing due to hitting max rec attempts.")
                 return
 
@@ -237,6 +272,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             return
 
         face: dict[str, Any] | None = None
+        landmarks: np.ndarray | None = None
 
         if self.requires_face_detection:
             logger.debug("Running manual face detection.")
@@ -247,28 +283,28 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 return
 
             # YuNet (cv2.FaceDetectorYN) is trained on BGR
-            bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-            left, top, right, bottom = person_box
-            person = bgr[top:bottom, left:right]
-            face_box = self.__detect_face(
-                person,
+            image, _ = yuv_box_2_bgr(frame, person_box)
+
+            if image.size == 0:
+                logger.debug(f"Empty person crop for {id}")
+                return
+
+            detected = self.__detect_face(
+                image,
                 self.face_config.detection_threshold,
                 MAX_PERSON_DETECTION_HEIGHT,
             )
 
-            if not face_box:
+            if not detected:
                 logger.debug("Detected no faces for person object.")
                 return
 
-            face_frame = person[
-                max(0, face_box[1]) : min(frame.shape[0], face_box[3]),
-                max(0, face_box[0]) : min(frame.shape[1], face_box[2]),
-            ]
+            face_box, landmarks = detected
 
             # check that face is correct size
             if area(face_box) < self.config.cameras[camera].face_recognition.min_area:
                 logger.debug(
-                    f"Detected face that is smaller than the min_area {face} < {self.config.cameras[camera].face_recognition.min_area}"
+                    f"Detected face that is smaller than the min_area {area(face_box)} < {self.config.cameras[camera].face_recognition.min_area}"
                 )
                 return
 
@@ -291,7 +327,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 logger.debug(f"No face attributes found for {id}")
                 return
 
-            face_box = face.get("box")
+            face_box = face["box"]
 
             # check that face is valid
             if (
@@ -302,25 +338,29 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 logger.debug(f"Invalid face box {face}")
                 return
 
-            face_frame = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+            frame_shape = (frame.shape[0] * 2 // 3, frame.shape[1])
+            image, (left, top) = yuv_box_2_bgr(frame, expand_box(face_box, frame_shape))
+            face_box = (
+                max(0, face_box[0] - left),
+                max(0, face_box[1] - top),
+                face_box[2] - left,
+                face_box[3] - top,
+            )
 
-            face_frame = face_frame[
-                max(0, face_box[1]) : min(frame.shape[0], face_box[3]),
-                max(0, face_box[0]) : min(frame.shape[1], face_box[2]),
-            ]
+        face_frame = image[face_box[1] : face_box[3], face_box[0] : face_box[2]]
 
         if face_frame.size == 0:
             logger.debug(f"Empty face crop for {id}")
             return
 
-        res = self.recognizer.classify(face_frame)
+        embedding = self.recognizer.embed_face(image, landmarks)
 
-        if not res:
-            logger.debug(f"Face recognizer returned no result for {id}")
+        if embedding is None:
+            logger.debug(f"The face of {id} is not clear enough to recognize")
             self.__update_metrics(datetime.datetime.now().timestamp() - start)
             return
 
-        sub_label, score = res
+        sub_label, score = self.recognizer.match(embedding)
 
         if score <= self.face_config.unknown_score:
             sub_label = "unknown"
@@ -329,32 +369,34 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             f"Detected best face for person as: {sub_label} with probability {score}"
         )
 
+        left, top, right, bottom = expand_box(face_box, image.shape)
         self.write_face_attempt(
-            face_frame, id, datetime.datetime.now().timestamp(), sub_label, score
+            image[top:bottom, left:right],
+            id,
+            datetime.datetime.now().timestamp(),
+            sub_label,
+            score,
         )
 
-        if id not in self.person_face_history:
-            self.person_face_history[id] = []
+        if id not in self.person_looks:
+            self.person_looks[id] = FaceLooks(np.zeros_like(embedding))
+            self.camera_current_people.setdefault(camera, []).append(id)
 
-            if camera not in self.camera_current_people:
-                self.camera_current_people[camera] = []
-
-            self.camera_current_people[camera].append(id)
-
-        self.person_face_history[id].append(
-            (sub_label, score, face_frame.shape[0] * face_frame.shape[1])
+        # The models give a clear face a longer embedding, so it also counts for more
+        looks = self.person_looks[id]
+        looks.embedding = looks.embedding + embedding * self.recognizer.blur_weight(
+            face_frame
         )
-        (weighted_sub_label, weighted_score) = self.weighted_average(
-            self.person_face_history[id]
-        )
+        looks.count += 1
+        person_name, person_score = self.recognize_person(looks)
 
         self.requestor.send_data(
             "tracked_object_update",
             json.dumps(
                 {
                     "type": TrackedObjectUpdateTypesEnum.face,
-                    "name": weighted_sub_label,
-                    "score": weighted_score,
+                    "name": person_name,
+                    "score": person_score,
                     "id": id,
                     "camera": camera,
                     "timestamp": start,
@@ -362,9 +404,9 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             ),
         )
 
-        if weighted_score >= self.face_config.recognition_threshold:
+        if person_name and person_score >= self.face_config.recognition_threshold:
             self.sub_label_publisher.publish(
-                (id, weighted_sub_label, weighted_score),
+                (id, person_name, person_score),
                 EventMetadataTypeEnum.sub_label.value,
             )
 
@@ -384,18 +426,20 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
             # detect faces with lower confidence since we expect the face
             # to be visible in uploaded images
-            face_box = self.__detect_face(img, 0.5)
+            detected = self.__detect_face(img, 0.5)
 
-            if not face_box:
+            if not detected:
                 return {"message": "No face was detected.", "success": False}
 
-            face = img[face_box[1] : face_box[3], face_box[0] : face_box[2]]
-            res = self.recognizer.classify(face)
-
-            if not res:
+            if not self.recognizer.is_ready():
                 return {"success": False, "message": "No face was recognized."}
 
-            sub_label, score = res
+            embedding = self.recognizer.embed_face(img, detected.landmarks)
+
+            if embedding is None:
+                return {"success": False, "message": "No face was recognized."}
+
+            sub_label, score = self.recognizer.match(embedding)
 
             if score <= self.face_config.unknown_score:
                 sub_label = "unknown"
@@ -416,15 +460,16 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
                 # detect faces with lower confidence since we expect the face
                 # to be visible in uploaded images
-                face_box = self.__detect_face(img, 0.5)
+                detected = self.__detect_face(img, 0.5)
 
-                if not face_box:
+                if not detected:
                     return {
                         "message": "No face was detected.",
                         "success": False,
                     }
 
-                face = img[face_box[1] : face_box[3], face_box[0] : face_box[2]]
+                left, top, right, bottom = expand_box(detected.box, img.shape)
+                face = img[top:bottom, left:right]
                 _, thumbnail = cv2.imencode(
                     ".webp", face, [int(cv2.IMWRITE_WEBP_QUALITY), 100]
                 )
@@ -468,15 +513,18 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                     "success": False,
                 }
 
-            res = self.recognizer.classify(img)
-
-            if not res:
+            if not self.recognizer.is_ready():
                 return {
                     "message": "Model is still training, please try again in a few moments.",
                     "success": False,
                 }
 
-            sub_label, score = res
+            embedding = self.recognizer.embed_face(img)
+
+            if embedding is None:
+                return {"message": "No face was detected.", "success": False}
+
+            sub_label, score = self.recognizer.match(embedding)
 
             if score <= self.face_config.unknown_score:
                 sub_label = "unknown"
@@ -503,69 +551,31 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         return None
 
     def expire_object(self, object_id: str, camera: str) -> None:
-        if object_id in self.person_face_history:
-            self.person_face_history.pop(object_id)
+        if object_id in self.person_looks:
+            self.person_looks.pop(object_id)
 
             if object_id in self.camera_current_people.get(camera, []):
                 self.camera_current_people[camera].remove(object_id)
 
-    def weighted_average(
-        self, results_list: list[tuple[str, float, int]], max_weight: int = 4000
-    ) -> tuple[str | None, float]:
-        """
-        Calculates a robust weighted average, capping the area weight and giving more weight to higher scores.
+    def recognize_person(self, looks: FaceLooks) -> tuple[str | None, float]:
+        """Compare all looks at a person together with the trained people.
 
         Args:
-            results_list: A list of tuples, where each tuple contains (name, score, face_area).
-            max_weight: The maximum weight to apply based on face area.
+            looks: The looks at this person so far
 
         Returns:
-            A tuple containing the prominent name and its weighted average score, or (None, 0.0) if the list is empty.
+            The name and the confidence in it, or None and 0.0 while there are fewer
+            looks than min_faces or nobody is similar
         """
-        if not results_list:
+        if looks.count < self.face_config.min_faces:
             return None, 0.0
 
-        counts: dict[str, int] = {}
-        weighted_scores: dict[str, float] = {}
-        total_weights: dict[str, float] = {}
+        name, score = self.recognizer.match(looks.embedding)
 
-        for name, score, face_area in results_list:
-            if name == "unknown":
-                continue
-
-            if name not in weighted_scores:
-                counts[name] = 0
-                weighted_scores[name] = 0.0
-                total_weights[name] = 0.0
-
-            # increase count
-            counts[name] += 1
-
-            # Capped weight based on face area
-            weight: float = min(face_area, max_weight)
-
-            # Score-based weighting (higher scores get more weight)
-            weight *= (score - self.face_config.unknown_score) * 10
-            weighted_scores[name] += score * weight
-            total_weights[name] += weight
-
-        if not weighted_scores:
+        if score <= self.face_config.unknown_score:
             return None, 0.0
 
-        best_name = max(weighted_scores, key=lambda k: weighted_scores[k])
-
-        # If the number of faces for this person < min_faces, we are not confident it is a correct result
-        if counts[best_name] < self.face_config.min_faces:
-            return None, 0.0
-
-        # If the best name has the same number of results as another name, we are not confident it is a correct result
-        for name, count in counts.items():
-            if name != best_name and counts[best_name] == count:
-                return None, 0.0
-
-        weighted_average = weighted_scores[best_name] / total_weights[best_name]
-
-        return best_name, weighted_average
+        return name, score
 
     def write_face_attempt(
         self,

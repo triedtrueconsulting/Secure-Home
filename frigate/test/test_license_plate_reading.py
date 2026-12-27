@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 import frigate.embeddings  # noqa: F401  (must load before the plate reader)
-from frigate.camera.state import MAX_PLATE_LOOKS, CameraState
+from frigate.camera.state import MAX_FACE_LOOKS, MAX_PLATE_LOOKS, CameraState
 from frigate.config import FrigateConfig
 from frigate.data_processing.common.license_plate import mixin
 from frigate.data_processing.common.license_plate.mixin import (
@@ -132,6 +132,7 @@ class TestLooks(unittest.TestCase):
             yolov9_lpr_speed=value(),
             yolov9_lpr_pps=value(),
         )
+        # the thorough reader comes first, and is only asked when the quick one doubts
         self.first, self.second = MagicMock(), MagicMock()
         runner = SimpleNamespace(plate_readers=[self.first, self.second])
         self.requestor = MagicMock()
@@ -171,7 +172,22 @@ class TestLooks(unittest.TestCase):
     def test_a_certain_plate_is_not_read_again(self):
         for _ in range(5):
             self.look(("KRT4182", 0.99), ("KRT4182", 0.99))
-        self.assertEqual(self.first.read.call_count, 3)
+        self.assertEqual(self.second.read.call_count, 3)
+
+    def test_a_clear_plate_needs_only_the_quick_reader(self):
+        self.look(("KRT4I82", 0.99), ("KRT4182", 0.99))
+        self.first.read.assert_not_called()
+        self.assertEqual(self.published(), ["KRT4182"])
+
+    def test_one_doubtful_character_asks_the_thorough_reader(self):
+        self.first.read.return_value = ("KRT4182", [0.99] * 7)
+        self.second.read.return_value = ("KRT4I82", [0.99] * 4 + [0.6] + [0.99] * 2)
+        self.reader.process_frame(CAR, self.frame)
+        self.first.read.assert_called_once()
+        readings = self.reader.detected_license_plates["car"]["plates"]
+        self.assertEqual(
+            sorted(reading["plate"] for reading in readings), ["KRT4182", "KRT4I82"]
+        )
 
     def test_the_clearest_look_is_kept_as_photo(self):
         self.look(("KRT4182", 0.85), ("KRT4182", 0.85))
@@ -193,10 +209,14 @@ class TestLooks(unittest.TestCase):
 class TestLookTiming(unittest.TestCase):
     """A vehicle in view is offered often at first, and then left alone."""
 
-    def offered(self, seconds: float, label="car", size=300) -> list[float]:
+    def offered(
+        self, seconds: float, label="car", size=300, faces=False
+    ) -> list[float]:
+        settings = config()
+        settings.cameras["gate"].face_recognition.enabled = faces
         manager = MagicMock()
         manager.get.return_value = np.zeros((720, 640), np.uint8)
-        state = CameraState("gate", config(), manager, MagicMock())
+        state = CameraState("gate", settings, manager, MagicMock())
         times: list[float] = []
         state.on(
             "update",
@@ -235,6 +255,14 @@ class TestLookTiming(unittest.TestCase):
     def test_small_vehicles_and_people_are_not_offered_more_often(self):
         self.assertLessEqual(len(self.offered(4, size=60)), 2)
         self.assertLessEqual(len(self.offered(4, label="person")), 2)
+
+    def test_people_are_offered_more_often_when_faces_are_read(self):
+        times = self.offered(20, label="person", faces=True)
+        self.assertGreaterEqual(len([t for t in times if t < 1003]), 4)
+        self.assertLessEqual(len(times), MAX_FACE_LOOKS + 4)
+        self.assertLessEqual(
+            len(self.offered(4, label="person", size=40, faces=True)), 2
+        )
 
 
 if __name__ == "__main__":

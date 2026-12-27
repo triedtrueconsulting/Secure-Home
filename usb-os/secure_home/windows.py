@@ -91,7 +91,9 @@ lpr:
 # Only names people you add yourself. Everyone else stays unknown.
 face_recognition:
   enabled: true
-  model_size: small
+  # Large finds far more people at night. It needs about 0.6 seconds of one processor
+  # core for each look at a face, and only works while a person is in view.
+  model_size: large
   min_faces: 3
   recognition_threshold: 0.9
 vehicle_recognition:

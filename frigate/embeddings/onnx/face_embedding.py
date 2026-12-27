@@ -1,4 +1,4 @@
-"""Facenet Embeddings."""
+"""Face embeddings."""
 
 import logging
 import os
@@ -8,36 +8,28 @@ import numpy as np
 from frigate.const import MODEL_CACHE_DIR
 from frigate.detectors.detection_runners import get_optimized_runner
 from frigate.embeddings.types import EnrichmentModelTypeEnum
-from frigate.log import suppress_stderr_during
 from frigate.util.downloader import ModelDownloader
 
 from ...config import FaceRecognitionConfig
 from .base_embedding import BaseEmbedding
 
-try:
-    from tflite_runtime.interpreter import Interpreter
-except ModuleNotFoundError:
-    from ai_edge_litert.interpreter import Interpreter
-
 logger = logging.getLogger(__name__)
 
-ARCFACE_INPUT_SIZE = 112
-FACENET_INPUT_SIZE = 160
+# Both models take an aligned face of this width and height
+FACE_INPUT_SIZE = 112
+
+# Pinned, so that an update of the model can't change how sure the matches are
+SFACE_URL = "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
 
 
-class FaceNetEmbedding(BaseEmbedding):
+class SFaceEmbedding(BaseEmbedding):
     def __init__(self):
-        GITHUB_ENDPOINT = os.environ.get("GITHUB_ENDPOINT", "https://github.com")
         super().__init__(
             model_name="facedet",
-            model_file="facenet.tflite",
-            download_urls={
-                "facenet.tflite": f"{GITHUB_ENDPOINT}/NickM-27/facenet-onnx/releases/download/v1.0/facenet.tflite",
-            },
+            model_file="sface.onnx",
+            download_urls={"sface.onnx": SFACE_URL},
         )
         self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
-        self.tokenizer = None
-        self.feature_extractor = None
         self.runner = None
         files_names = list(self.download_urls.keys())
 
@@ -62,58 +54,16 @@ class FaceNetEmbedding(BaseEmbedding):
             if self.downloader:
                 self.downloader.wait_for_download()
 
-            # Suppress TFLite delegate creation messages that bypass Python logging
-            # TFLite threads spin while they wait for each other. When the CPU is
-            # busy, two threads can take 30 times longer than one for the same face.
-            with suppress_stderr_during("tflite_interpreter_init"):
-                self.runner = Interpreter(
-                    model_path=os.path.join(MODEL_CACHE_DIR, "facedet/facenet.tflite"),
-                    num_threads=1,
-                )
-                self.runner.allocate_tensors()
-            self.tensor_input_details = self.runner.get_input_details()
-            self.tensor_output_details = self.runner.get_output_details()
+            # takes milliseconds, so moving it to another device gains nothing
+            self.runner = get_optimized_runner(
+                os.path.join(self.download_path, self.model_file),
+                "CPU",
+                model_type=EnrichmentModelTypeEnum.sface.value,
+            )
 
     def _preprocess_inputs(self, raw_inputs):
-        pil = self._process_image(self._bgr_to_rgb(raw_inputs[0]))
-
-        # handle images larger than input size
-        width, height = pil.size
-        if width != FACENET_INPUT_SIZE or height != FACENET_INPUT_SIZE:
-            if width > height:
-                new_height = int(((height / width) * FACENET_INPUT_SIZE) // 4 * 4)
-                pil = pil.resize((FACENET_INPUT_SIZE, new_height))
-            else:
-                new_width = int(((width / height) * FACENET_INPUT_SIZE) // 4 * 4)
-                pil = pil.resize((new_width, FACENET_INPUT_SIZE))
-
-        og = np.array(pil).astype(np.float32)
-
-        # Image must be FACE_EMBEDDING_SIZExFACE_EMBEDDING_SIZE
-        og_h, og_w, channels = og.shape
-        frame = np.zeros(
-            (FACENET_INPUT_SIZE, FACENET_INPUT_SIZE, channels), dtype=np.float32
-        )
-
-        # compute center offset
-        x_center = (FACENET_INPUT_SIZE - og_w) // 2
-        y_center = (FACENET_INPUT_SIZE - og_h) // 2
-
-        # copy img image into center of result image
-        frame[y_center : y_center + og_h, x_center : x_center + og_w] = og
-
-        # run facenet normalization
-        frame = (frame / 127.5) - 1.0
-
-        frame = np.expand_dims(frame, axis=0)
-        return frame
-
-    def __call__(self, inputs):
-        self._load_model_and_utils()
-        processed = self._preprocess_inputs(inputs)
-        self.runner.set_tensor(self.tensor_input_details[0]["index"], processed)
-        self.runner.invoke()
-        return self.runner.get_tensor(self.tensor_output_details[0]["index"])
+        frame = self._bgr_to_rgb(raw_inputs[0]).astype(np.float32)
+        return [{"data": np.transpose(frame, (2, 0, 1))[np.newaxis]}]
 
 
 class ArcfaceEmbedding(BaseEmbedding):
@@ -161,36 +111,5 @@ class ArcfaceEmbedding(BaseEmbedding):
             )
 
     def _preprocess_inputs(self, raw_inputs):
-        pil = self._process_image(self._bgr_to_rgb(raw_inputs[0]))
-
-        # handle images larger than input size
-        width, height = pil.size
-        if width != ARCFACE_INPUT_SIZE or height != ARCFACE_INPUT_SIZE:
-            if width > height:
-                new_height = int(((height / width) * ARCFACE_INPUT_SIZE) // 4 * 4)
-                pil = pil.resize((ARCFACE_INPUT_SIZE, new_height))
-            else:
-                new_width = int(((width / height) * ARCFACE_INPUT_SIZE) // 4 * 4)
-                pil = pil.resize((new_width, ARCFACE_INPUT_SIZE))
-
-        og = np.array(pil).astype(np.float32)
-
-        # Image must be FACE_EMBEDDING_SIZExFACE_EMBEDDING_SIZE
-        og_h, og_w, channels = og.shape
-        frame = np.zeros(
-            (ARCFACE_INPUT_SIZE, ARCFACE_INPUT_SIZE, channels), dtype=np.float32
-        )
-
-        # compute center offset
-        x_center = (ARCFACE_INPUT_SIZE - og_w) // 2
-        y_center = (ARCFACE_INPUT_SIZE - og_h) // 2
-
-        # copy img image into center of result image
-        frame[y_center : y_center + og_h, x_center : x_center + og_w] = og
-
-        # run arcface normalization
-        frame = (frame / 127.5) - 1.0
-
-        frame = np.transpose(frame, (2, 0, 1))
-        frame = np.expand_dims(frame, axis=0)
-        return [{"data": frame}]
+        frame = self._bgr_to_rgb(raw_inputs[0]).astype(np.float32) / 127.5 - 1.0
+        return [{"data": np.transpose(frame, (2, 0, 1))[np.newaxis]}]

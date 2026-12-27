@@ -267,7 +267,7 @@ class FaceRecognitionConfig(FrigateBaseModel):
     model_size: ModelSizeEnum = Field(
         default=ModelSizeEnum.small,
         title="Model size",
-        description="Model size to use for face embeddings (small/large); larger may require GPU.",
+        description="Model size to use for face embeddings (small/large); large recognizes small and dark faces better, but needs a fast CPU or a GPU.",
     )
     unknown_score: float = Field(
         title="Unknown score threshold",
@@ -300,7 +300,7 @@ class FaceRecognitionConfig(FrigateBaseModel):
         gt=0,
         le=6,
         title="Minimum faces",
-        description="Minimum number of face recognitions required before applying a recognized sub-label to a person.",
+        description="Minimum number of looks at a face, which are compared together, before applying a recognized sub-label to a person.",
     )
     save_attempts: int = Field(
         default=200,
@@ -311,7 +311,7 @@ class FaceRecognitionConfig(FrigateBaseModel):
     blur_confidence_filter: bool = Field(
         default=True,
         title="Blur confidence filter",
-        description="Adjust confidence scores based on image blur to reduce false positives for poor quality faces.",
+        description="Let blurry looks at a face count for less when several looks are combined.",
     )
     device: str | None = Field(
         default=None,

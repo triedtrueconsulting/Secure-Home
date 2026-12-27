@@ -10,27 +10,96 @@ from scipy import stats
 
 from frigate.config import FrigateConfig
 from frigate.const import FACE_DIR, MODEL_CACHE_DIR
-from frigate.embeddings.onnx.face_embedding import ArcfaceEmbedding, FaceNetEmbedding
-from frigate.log import redirect_output_to_logger
+from frigate.embeddings.onnx.face_embedding import (
+    FACE_INPUT_SIZE,
+    ArcfaceEmbedding,
+    SFaceEmbedding,
+)
 
 logger = logging.getLogger(__name__)
+
+# Where the models expect the eyes, nose and mouth corners in their input, in the
+# order in which the face detector reports them
+ALIGNED_LANDMARKS = np.array(
+    [
+        [38.2946, 51.6963],
+        [73.5318, 51.5014],
+        [56.0252, 71.7366],
+        [41.5493, 92.3655],
+        [70.7299, 92.2041],
+    ],
+    dtype=np.float64,
+)
+# A library image is known to show a face, so a doubtful one is good enough
+LIBRARY_DETECTION_THRESHOLD = 0.2
+LIBRARY_DETECTION_SIZE = 160
+
+
+def align_face(image: np.ndarray, landmarks: np.ndarray) -> np.ndarray:
+    """Turn, scale and move a face to where the models expect it.
+
+    Args:
+        image: Image that contains the face
+        landmarks: The five landmarks (x, y) of the face in this image
+
+    Returns:
+        The aligned face, FACE_INPUT_SIZE pixels wide and high
+    """
+    # least squares fit of a rotation, one scale and a shift
+    x, y = landmarks.astype(np.float64).T
+    ones, zeros = np.ones(5), np.zeros(5)
+    equations = np.vstack(
+        [np.stack([x, -y, ones, zeros], 1), np.stack([y, x, zeros, ones], 1)]
+    )
+    a, b, shift_x, shift_y = np.linalg.lstsq(
+        equations, ALIGNED_LANDMARKS.T.reshape(-1), rcond=None
+    )[0]
+    matrix = np.array([[a, -b, shift_x], [b, a, shift_y]])
+    return cv2.warpAffine(image, matrix, (FACE_INPUT_SIZE, FACE_INPUT_SIZE))
 
 
 class FaceRecognizer(ABC):
     """Face recognition runner."""
 
+    # Cosine similarity that gives a confidence of 0.5. It makes the default
+    # recognition_threshold of 0.9 name a stranger on about 1 in 500 visits.
+    median_similarity: float
+
     def __init__(self, config: FrigateConfig) -> None:
         self.config = config
-        self.landmark_detector: cv2.face.Facemark | None = None
+        self.landmark_detector: cv2.FaceDetectorYN | None = None
+        # the library is read in another thread than the one that sees new faces
+        self.landmark_lock = threading.Lock()
         self.mean_embs: dict[str, np.ndarray] = {}
-        self.embedding_cache: dict[str, tuple[int, np.ndarray]] = {}
+        self.embedding_cache: dict[str, tuple[int, np.ndarray | None]] = {}
         self.model_builder_queue: queue.Queue | None = None
         self.rebuild_required = False
         self.init_landmark_detector()
 
     @abstractmethod
-    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
-        """Align a cropped face and return its embedding."""
+    def run_model(self, aligned_face: np.ndarray) -> np.ndarray:
+        """Return the embedding of an aligned face."""
+
+    def embed_face(
+        self, face_image: np.ndarray, landmarks: np.ndarray | None = None
+    ) -> np.ndarray | None:
+        """Align a face and return its embedding.
+
+        Args:
+            face_image: Image that contains the face
+            landmarks: The five landmarks of the face in this image. Without them,
+                the image has to be a close-up, in which they are looked for.
+
+        Returns:
+            The embedding, or None if the landmarks could not be found
+        """
+        if landmarks is None:
+            landmarks = self.find_landmarks(face_image)
+
+        if landmarks is None:
+            return None
+
+        return self.run_model(align_face(face_image, landmarks))
 
     def clear(self) -> None:
         """Clear the built model so the next build reads the current library."""
@@ -50,7 +119,7 @@ class FaceRecognizer(ABC):
     def load_library_embeddings(self) -> dict[str, list[np.ndarray]]:
         """Embed every image in the face library, reusing unchanged images."""
         embeddings: dict[str, list[np.ndarray]] = {}
-        cache: dict[str, tuple[int, np.ndarray]] = {}
+        cache: dict[str, tuple[int, np.ndarray | None]] = {}
 
         for name in os.listdir(FACE_DIR):
             face_folder = os.path.join(FACE_DIR, name)
@@ -79,8 +148,17 @@ class FaceRecognizer(ABC):
 
                     cached = (modified, self.embed_face(img))
 
+                    if cached[1] is None:
+                        logger.warning(
+                            "No clear face in %s, so it is not used to recognize %s",
+                            image,
+                            name,
+                        )
+
                 cache[path] = cached
-                embeddings[name].append(cached[1])
+
+                if cached[1] is not None:
+                    embeddings[name].append(cached[1])
 
         # replacing the cache drops images that are no longer in the library
         self.embedding_cache = cache
@@ -133,103 +211,72 @@ class FaceRecognizer(ABC):
         }
         logger.debug("Finished building face recognition model")
 
-    @abstractmethod
-    def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        pass
+    def match(self, embedding: np.ndarray) -> tuple[str, float]:
+        """Return the most similar trained person, and the confidence in it."""
+        label = ""
+        best_similarity = -1.0
 
-    @redirect_output_to_logger(logger, logging.DEBUG)  # type: ignore[misc]
+        for name, mean_emb in self.mean_embs.items():
+            magnitudes = np.linalg.norm(embedding) * np.linalg.norm(mean_emb)
+            similarity = float(np.dot(embedding, mean_emb) / magnitudes)
+
+            if similarity > best_similarity:
+                best_similarity = similarity
+                label = name
+
+        confidence = similarity_to_confidence(best_similarity, self.median_similarity)
+        return label, round(confidence, 2)
+
     def init_landmark_detector(self) -> None:
-        landmark_model = os.path.join(MODEL_CACHE_DIR, "facedet/landmarkdet.yaml")
+        model = os.path.join(MODEL_CACHE_DIR, "facedet/facedet.onnx")
 
-        if os.path.exists(landmark_model):
-            landmark_detector = cv2.face.createFacemarkLBF()
-            landmark_detector.loadModel(landmark_model)
-            self.landmark_detector = landmark_detector
+        if os.path.exists(model):
+            self.landmark_detector = cv2.FaceDetectorYN.create(
+                model,
+                config="",
+                input_size=(LIBRARY_DETECTION_SIZE, LIBRARY_DETECTION_SIZE),
+                score_threshold=LIBRARY_DETECTION_THRESHOLD,
+                nms_threshold=0.3,
+            )
 
-    def align_face(
-        self,
-        image: np.ndarray,
-        output_width: int,
-        output_height: int,
-    ) -> np.ndarray:
-        if not self.landmark_detector:
+    def find_landmarks(self, face_image: np.ndarray) -> np.ndarray | None:
+        """Find the eyes, nose and mouth corners in a close-up of a face."""
+        if self.landmark_detector is None:
             raise ValueError("Landmark detector not initialized")
 
-        # landmark is run on grayscale images
-        if image.ndim == 3:
-            land_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        else:
-            land_image = image
-
-        _, lands = self.landmark_detector.fit(
-            land_image, np.array([(0, 0, land_image.shape[1], land_image.shape[0])])
+        # The detector misses faces that fill the whole image, so add a border
+        height, width = face_image.shape[:2]
+        border = max(height, width) // 2
+        scale = LIBRARY_DETECTION_SIZE / (max(height, width) + 2 * border)
+        bordered = cv2.copyMakeBorder(
+            face_image, border, border, border, border, cv2.BORDER_CONSTANT
         )
-        landmarks: np.ndarray = lands[0][0]
+        bordered = cv2.resize(bordered, None, fx=scale, fy=scale)
 
-        # get landmarks for eyes
-        leftEyePts = landmarks[42:48]
-        rightEyePts = landmarks[36:42]
+        with self.landmark_lock:
+            self.landmark_detector.setInputSize((bordered.shape[1], bordered.shape[0]))
+            faces = self.landmark_detector.detect(bordered)[1]
 
-        # compute the center of mass for each eye
-        leftEyeCenter = leftEyePts.mean(axis=0).astype("int")
-        rightEyeCenter = rightEyePts.mean(axis=0).astype("int")
+        if faces is None:
+            return None  # type: ignore[unreachable]
 
-        # compute the angle between the eye centroids
-        dY = rightEyeCenter[1] - leftEyeCenter[1]
-        dX = rightEyeCenter[0] - leftEyeCenter[0]
-        angle = np.degrees(np.arctan2(dY, dX)) - 180
+        face = max(faces, key=lambda face: face[-1])
+        return np.asarray(face[4:14].reshape(5, 2) / scale - border)
 
-        # compute the desired right eye x-coordinate based on the
-        # desired x-coordinate of the left eye
-        desiredRightEyeX = 1.0 - 0.35
-
-        # determine the scale of the new resulting image by taking
-        # the ratio of the distance between eyes in the *current*
-        # image to the ratio of distance between eyes in the
-        # *desired* image
-        dist = np.sqrt((dX**2) + (dY**2))
-        desiredDist = desiredRightEyeX - 0.35
-        desiredDist *= output_width
-        scale = desiredDist / dist
-
-        # compute center (x, y)-coordinates (i.e., the median point)
-        # between the two eyes in the input image
-        # grab the rotation matrix for rotating and scaling the face
-        eyesCenter = (
-            int((leftEyeCenter[0] + rightEyeCenter[0]) // 2),
-            int((leftEyeCenter[1] + rightEyeCenter[1]) // 2),
-        )
-        M = cv2.getRotationMatrix2D(eyesCenter, angle, scale)
-
-        # update the translation component of the matrix
-        tX = output_width * 0.5
-        tY = output_height * 0.35
-        M[0, 2] += tX - eyesCenter[0]
-        M[1, 2] += tY - eyesCenter[1]
-
-        # apply the affine transformation
-        return cv2.warpAffine(
-            image, M, (output_width, output_height), flags=cv2.INTER_CUBIC
-        )
-
-    def get_blur_confidence_reduction(self, input: np.ndarray) -> float:
-        """Calculates the reduction in confidence based on the blur of the image."""
+    def blur_weight(self, face_image: np.ndarray) -> float:
+        """Return how much a look at a face counts, which is less when it is blurry."""
         if not self.config.face_recognition.blur_confidence_filter:
-            return 0.0
+            return 1.0
 
-        variance = cv2.Laplacian(input, cv2.CV_64F).var()
+        variance = cv2.Laplacian(face_image, cv2.CV_64F).var()
         logger.debug(f"face detected with blurriness {variance}")
 
-        if variance < 120:  # image is very blurry
-            return 0.06
-        elif variance < 160:  # image moderately blurry
-            return 0.04
-        elif variance < 200:  # image is slightly blurry
-            return 0.02
-        elif variance < 250:  # image is mostly clear
-            return 0.01
+        if variance < 160:  # image is blurry
+            return 0.5
+        elif variance < 250:  # image is slightly blurry
+            return 0.8
         else:
-            return 0.0
+            return 1.0
 
 
 def build_class_mean(
@@ -315,81 +362,27 @@ def similarity_to_confidence(
     return confidence
 
 
-class FaceNetRecognizer(FaceRecognizer):
+class SFaceRecognizer(FaceRecognizer):
+    """Small model, for any processor."""
+
+    median_similarity = 0.34
+
     def __init__(self, config: FrigateConfig):
         super().__init__(config)
-        self.face_embedder: FaceNetEmbedding = FaceNetEmbedding()
+        self.face_embedder = SFaceEmbedding()
 
-    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
-        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
-        return np.asarray(self.face_embedder([img])[0].squeeze())
-
-    def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        if not self.is_ready():
-            return None
-
-        # face recognition is best run on grayscale images
-
-        # get blur factor before aligning face
-        blur_reduction = self.get_blur_confidence_reduction(face_image)
-
-        # align face and run recognition
-        embedding = self.embed_face(face_image)
-
-        score: float = 0
-        label = ""
-
-        for name, mean_emb in self.mean_embs.items():
-            dot_product = np.dot(embedding, mean_emb)
-            magnitude_A = np.linalg.norm(embedding)
-            magnitude_B = np.linalg.norm(mean_emb)
-
-            cosine_similarity = dot_product / (magnitude_A * magnitude_B)
-            confidence = similarity_to_confidence(
-                cosine_similarity, median=0.5, range_width=0.6
-            )
-
-            if confidence > score:
-                score = confidence
-                label = name
-
-        return label, max(0, round(score - blur_reduction, 2))
+    def run_model(self, aligned_face: np.ndarray) -> np.ndarray:
+        return np.asarray(self.face_embedder([aligned_face])[0].squeeze())  # type: ignore[arg-type]
 
 
 class ArcFaceRecognizer(FaceRecognizer):
+    """Large model, which recognizes small, dark and blurry faces far better."""
+
+    median_similarity = 0.18
+
     def __init__(self, config: FrigateConfig):
         super().__init__(config)
-        self.face_embedder: ArcfaceEmbedding = ArcfaceEmbedding(config.face_recognition)
+        self.face_embedder = ArcfaceEmbedding(config.face_recognition)
 
-    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
-        img = self.align_face(face_image, face_image.shape[1], face_image.shape[0])
-        return np.asarray(self.face_embedder([img])[0].squeeze())  # type: ignore[arg-type]
-
-    def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        if not self.is_ready():
-            return None
-
-        # face recognition is best run on grayscale images
-
-        # get blur reduction before aligning face
-        blur_reduction = self.get_blur_confidence_reduction(face_image)
-
-        # align face and run recognition
-        embedding = self.embed_face(face_image)
-
-        score: float = 0
-        label = ""
-
-        for name, mean_emb in self.mean_embs.items():
-            dot_product = np.dot(embedding, mean_emb)
-            magnitude_A = np.linalg.norm(embedding)
-            magnitude_B = np.linalg.norm(mean_emb)
-
-            cosine_similarity = dot_product / (magnitude_A * magnitude_B)
-            confidence = similarity_to_confidence(cosine_similarity)
-
-            if confidence > score:
-                score = confidence
-                label = name
-
-        return label, max(0, round(score - blur_reduction, 2))
+    def run_model(self, aligned_face: np.ndarray) -> np.ndarray:
+        return np.asarray(self.face_embedder([aligned_face])[0].squeeze())  # type: ignore[arg-type]
