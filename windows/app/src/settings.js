@@ -18,6 +18,8 @@ const DEFAULTS = {
   openOnAlert: true,
   sound: true,
   fullScreen: false,
+  // The owner chose Quit, so Windows must not open the app again by itself.
+  stopped: false,
 };
 
 class Settings {

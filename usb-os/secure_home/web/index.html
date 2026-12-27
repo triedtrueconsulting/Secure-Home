@@ -154,7 +154,7 @@
         <label>From <span class="unit"><input name="from" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
         <label>Until <span class="unit"><input name="to" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
       </div>
-      <p class="hint">By day, your own animals, workers and vehicles cause alerts too. The same camera sounds for movement at most every 10 minutes. The most serious alerts come at any hour, and silent mode stops them all.</p>
+      <p class="hint">By day, your own animals, workers and vehicles cause alerts too. A person gets an alert of their own, and if it was only animals, that is listed without a sound. The same camera sounds for movement at most every 10 minutes. The most serious alerts come at any hour, and silent mode stops them all.</p>
       <button>Save</button>
       <p class="error"></p>
     </form>
@@ -202,7 +202,7 @@
     <p class="hint" id="quality-hint" hidden>A lower quality saves the camera's battery, because it has less to send. License plates and faces may not be readable, and people far away are easier to miss. Low battery means 50% or less. The choice also applies to live view. A change interrupts recording for a few seconds.</p>
     <form id="light-video" hidden>
       <label class="check"><input type="checkbox"> Use less power on this PC: smaller video for Frigate</label>
-      <p class="hint">Frigate's recordings of the Tapo cameras are then 1280 x 720, and plates and faces are read less far away. The clips from the cameras keep their own quality. A change restarts recording, which takes about a minute.</p>
+      <p class="hint">Frigate's recordings of the Tapo cameras are then 1280 x 720 instead of 1920 x 1080, and plates and faces are read less far away. The clips from the cameras keep their own quality. A change restarts recording, which takes about a minute.</p>
       <p class="error"></p>
     </form>
     <div data-on="windows" hidden>

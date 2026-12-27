@@ -27,8 +27,11 @@ VISION_MODEL = "qwen3-vl:4b"
 
 # Cameras and pictures for a computer with processor power to spare
 MAX_CAMERAS = 8
-BRIDGE = {"width": 2560, "height": 1440, "fps": 10, "clips_at_once": 3}
+# The bridge's video for Frigate is exactly what Frigate searches. A larger or faster one
+# took almost twice the processor time and was made smaller again unseen. The clips that
+# come from the camera keep their full quality.
 DETECT = (1920, 1080)
+BRIDGE = {"width": DETECT[0], "height": DETECT[1], "fps": 5, "clips_at_once": 3}
 # The bridge's own copies of Tapo clips, on top of the recordings
 CLIPS_GB = 40
 
@@ -55,8 +58,12 @@ model:
 detect:
   enabled: true
   fps: 5
+# The animals are only tracked to tell you when it was nobody but them.
 objects:
-  track: [person, car, motorcycle]
+  track: [person, car, motorcycle, cow, horse, sheep, dog]
+review:
+  detections:
+    labels: [person, car, motorcycle]
 
 # How much space this may use is set in the Windows app. When it is full, the oldest
 # recordings are deleted first.
@@ -106,6 +113,21 @@ version: 0.18-0
 
 
 _recorded = {"gb": 0.0, "again": 0.0}
+
+
+# What older versions wrote, exactly. Anything else was chosen by the owner.
+OLD_TRACK = ["person", "car", "motorcycle"]
+
+
+def bring_up_to_date(config: Any) -> bool:
+    """Give an installation from before this the animals. Returns whether it changed."""
+    objects = config.get("objects") or {}
+    if list(objects.get("track") or []) != OLD_TRACK or "review" in config:
+        return False
+    fresh = YAML().load(FRIGATE_CONFIG)
+    objects["track"] = fresh["objects"]["track"]
+    config["review"] = fresh["review"]
+    return True
 
 
 def host() -> dict[str, Any] | None:

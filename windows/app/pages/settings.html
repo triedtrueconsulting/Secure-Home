@@ -22,6 +22,12 @@
     <label class="check"><input type="checkbox" name="openOnAlert"> Come to the front when there is an alert</label>
     <label class="check"><input type="checkbox" name="sound"> Play a sound when there is an alert</label>
 
+    <h2>After a power cut</h2>
+    <p id="signs-in"></p>
+    <p class="hint">Recording starts when somebody is signed in to Windows. Windows can do that by itself, and the app then locks the screen. For the first seconds the desktop is open to anybody at the PC. Windows asks for your password and keeps it. The PC itself also has to start when the power is back: look in its BIOS for a setting such as "Restore on AC power loss".</p>
+    <div class="actions"><button type="button" class="quiet" id="sign-in"></button></div>
+    <p class="error" id="sign-in-problem"></p>
+
     <p class="error" id="problem"></p>
     <p id="note" role="status"></p>
     <div class="actions">

@@ -34,7 +34,6 @@ WIFI_EVENTS = files.STATE / "wifi-events.json"
 LOGIN = files.ETC / "frigate-login.json"
 PEOPLE = {"person"}
 VEHICLES = {"car", "motorcycle", "truck", "bus", "license_plate"}
-ANIMALS = {"cow", "horse", "sheep", "dog", "cat", "bird", "bear", "deer", "goat"}
 # Frigate puts a delivery company's logo where a name goes. It is not a known vehicle.
 LOGOS = {
     "amazon", "an_post", "canada_post", "dhl", "dpd", "fedex", "gls", "nzpost",
@@ -48,6 +47,8 @@ AFTER_CLIP_SECONDS = 8
 # The bridge notes a clip when it has finished playing it, so wait for that.
 HOLD_SECONDS = 600
 CLOCK_WARNING_SECONDS = 120
+# Without clips, the same kind of animal is noted once in this time.
+ANIMALS_SECONDS = 600
 
 REPLAYED = "Frigate saw this in a clip played {late} later. Moved back to when it was recorded, to within a few seconds."
 UNMATCHED = "This camera's clips reach Frigate late, and this one could not be matched. The time is when Frigate saw it, not when it happened."
@@ -212,7 +213,8 @@ def event_signals(
     settings: dict[str, Any],
     now: float,
 ) -> list[Signal]:
-    found = []
+    found: list[Signal] = []
+    animals: dict[str, Signal] = {}
     for event in events:
         camera, label = event["camera"], event["label"]
         if settings["cameras"].get(camera, {}).get("ignore"):
@@ -228,8 +230,14 @@ def event_signals(
             if clip is None and now - event["start_time"] < HOLD_SECONDS:
                 continue
             _move_back(signal, clip)
+        if signal.kind == "animal":
+            # A herd can be 50 events in one clip, and one line says enough.
+            seen_in = signal.data.get("clip") or int(signal.start // ANIMALS_SECONDS)
+            signal.key = f"animals:{camera}:{label}:{seen_in}"
+            animals.setdefault(signal.key, signal)
+            continue
         found.append(signal)
-    return found
+    return found + list(animals.values())
 
 
 def _event_signal(
@@ -260,7 +268,7 @@ def _event_signal(
                 details[key] = vehicle[key]
         if name and not known:
             details["logo"] = name
-    elif label in ANIMALS:
+    elif label in files.ANIMALS:
         kind = "animal"
     elif label == "motion":
         kind = "motion"

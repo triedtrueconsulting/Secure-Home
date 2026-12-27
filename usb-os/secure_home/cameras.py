@@ -217,6 +217,29 @@ def ensure_frigate_config() -> None:
         files.write_text(files.FRIGATE_CONFIG, text)
 
 
+def bring_up_to_date() -> None:
+    """Give cameras and settings from an older version what this one does better.
+
+    Runs inside the Windows app each time it connects, and changes nothing twice.
+    """
+    names = list_cameras()
+    mode = files.load_settings()["mode"]
+    if names and mode == "full":
+        before = files.TAPO_CONFIG.read_text()
+        _save(names, mode)
+        if files.TAPO_CONFIG.read_text() != before:
+            _restart(["secure-home-bridge"])
+    if not files.FRIGATE_CONFIG.exists():
+        return
+    editor = YAML()
+    config = editor.load(files.FRIGATE_CONFIG.read_text())
+    if windows.bring_up_to_date(config):
+        text = StringIO()
+        editor.dump(config, text)
+        files.write_text(files.FRIGATE_CONFIG, text.getvalue())
+        _restart(["secure-home-frigate"])
+
+
 def restart_services(mode: str) -> None:
     services = {
         "full": ["secure-home-bridge", "secure-home-frigate"],

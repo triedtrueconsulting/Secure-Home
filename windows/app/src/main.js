@@ -22,6 +22,7 @@ const FOLDER = "Secure-Home";
 const NETWORK_MS = 10_000;
 const LOG_BYTES = 2_000_000;
 const RETRY_PAGE_MS = 2000;
+const SIGN_IN_MS = 10 * 60_000;
 // Installed next to the program, or collected by prepare.sh in the repository
 const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, "..", "engine");
 const SCRIPTS = app.isPackaged ? path.join(process.resourcesPath, "setup") : path.join(__dirname, "..", "setup");
@@ -46,6 +47,8 @@ let installing = false;
 let silent = false;
 let lastProblem = null;
 let engineSaid = null;
+// Windows starts the app with this every 5 minutes, in case it stopped by itself.
+const watched = process.argv.includes("--watch");
 const door = new Door();
 const proxy = new WindowProxy(door);
 const phones = new PhoneEntrance(door);
@@ -213,6 +216,7 @@ async function quit(ask) {
   if (ask && settings.values.setUp) {
     const { response } = await dialog.showMessageBox({ type: "warning", title: "Secure Home", message: "Stop recording?", detail: "The cameras are not watched and nothing is recorded until you open Secure Home again.", buttons: ["Keep recording", "Quit and stop recording"], defaultId: 0, cancelId: 0 });
     if (response !== 1) return;
+    settings.save({ stopped: true });
   }
   quitting = true;
   alerts.stop();
@@ -275,6 +279,19 @@ function startEngine() {
   setInterval(network, NETWORK_MS);
 }
 
+/** Open the app when the owner signs in, and again if it stops by itself. */
+function startWithWindows(wanted) {
+  app.setLoginItemSettings({ openAtLogin: wanted, args: ["--hidden"] });
+  host.runScript(path.join(SCRIPTS, "watch.ps1"), ["-Program", process.execPath, "-Turn", wanted ? "on" : "off"])
+    .then(({ code }) => { if (code) log(`Windows does not watch the app: ${code}`); })
+    .catch((error) => log(`Windows does not watch the app: ${error.message}`));
+}
+
+/** When Windows signed in by itself, whoever stands at the PC must still need the password. */
+async function lockAfterStart() {
+  if (process.argv.includes("--hidden") && await host.signsInForUs()) execFile("rundll32.exe", ["user32.dll,LockWorkStation"]);
+}
+
 /** Make this PC ready, or find out that it is. Runs at every start, which also installs a new version. */
 async function prepare() {
   if (installing) return { result: "busy" };
@@ -284,7 +301,7 @@ async function prepare() {
   try {
     const result = await setup.run((step, percent) => window.webContents.send("progress", step, percent));
     if (result === "ready") {
-      app.setLoginItemSettings({ openAtLogin: settings.values.startWithWindows, args: ["--hidden"] });
+      startWithWindows(settings.values.startWithWindows);
       startEngine();
     } else {
       // Setup goes on by itself after the restart.
@@ -351,11 +368,11 @@ answer("open-folder", () => shell.openPath(settings.values.storage));
 
 async function currentState() {
   const { storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen } = settings.values;
-  const { drives } = await host.look(SCRIPTS);
+  const { drives, signsIn } = await host.look(SCRIPTS);
   const drive = drives.find(({ name }) => name === storage.slice(0, 2));
   const status = await door.getJson("/api/status").catch(() => null);
   return {
-    storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen,
+    storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen, signsIn,
     drives: drives.map((one) => ({ ...one, most: largestSize(one), suggested: suggestSize(one) })),
     drive: drive ?? null,
     used: status ? Math.max(maxGb * status.disk_used_percent / 100, 0) : 0,
@@ -372,16 +389,26 @@ answer("save-settings", async (wanted) => {
   const drive = String(wanted.drive);
   const same = state.storage.startsWith(drive);
   // Making the limit smaller is always possible: the oldest recordings go.
+  if (!wanted.startWithWindows && await host.signsInForUs()) return { text: "Click Stop signing in by itself first. Otherwise the PC would stay open to anybody after a restart." };
   const smaller = same && Number.isInteger(wanted.maxGb) && wanted.maxGb >= 20 && wanted.maxGb <= state.maxGb;
   const text = smaller ? null : storageProblem(state.drives, drive, wanted.maxGb, same ? state.used : 0);
   if (text) return { text };
   const flags = Object.fromEntries(["startWithWindows", "openOnAlert", "sound", "fullScreen"].map((key) => [key, wanted[key] === true]));
   settings.save({ ...flags, maxGb: wanted.maxGb, storage: same ? state.storage : `${drive}\\${FOLDER}` });
-  app.setLoginItemSettings({ openAtLogin: flags.startWithWindows, args: ["--hidden"] });
+  startWithWindows(flags.startWithWindows);
   makeStorage();
   engineSaid = null;
   link?.update();
   return { saved: true };
+});
+
+/** Ask Windows to sign in by itself after a power cut. Windows asks for the password, not this app. */
+answer("sign-in", async (wanted) => {
+  // The app is what locks the screen afterwards.
+  if (wanted && !settings.values.startWithWindows) return { text: "First tick Start when I sign in to Windows, and save." };
+  const { code } = await host.runScript(path.join(SCRIPTS, "signin.ps1"), ["-Turn", wanted ? "on" : "off"], SIGN_IN_MS);
+  if (code) log(`Changing the sign-in ended with ${code}`);
+  return { text: host.signInProblem(code) };
 });
 
 /** A file with the logs, for finding out what went wrong. It has no passwords or pictures. */
@@ -423,12 +450,19 @@ app.on("web-contents-created", (_event, contents) => {
     setTimeout(() => { if (!contents.isDestroyed()) contents.reload(); }, RETRY_PAGE_MS);
   });
 });
-app.on("second-instance", bringUp);
+app.on("second-instance", (_event, words) => {
+  // Windows only looked whether the app is still there.
+  if (!words.includes("--watch") && !words.includes("--hidden")) bringUp();
+});
 app.on("window-all-closed", () => {});
 app.on("before-quit", () => { quitting = true; });
 
 app.whenReady().then(async () => {
   settings = new Settings(app.getPath("userData"));
+  if (watched && (settings.values.stopped || !settings.values.setUp)) return app.exit();
+  if (settings.values.stopped) settings.save({ stopped: false });
+  if (watched) log("The app had stopped by itself, so Windows opened it again");
+  lockAfterStart().catch((error) => log(`Locking the screen: ${error.message}`));
   await proxy.start();
   const home = session.fromPartition("persist:home");
   await home.setProxy({ proxyRules: `http://127.0.0.1:${proxy.port}`, proxyBypassRules: "<-loopback>" });

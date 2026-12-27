@@ -40,6 +40,13 @@ test("keeps settings and survives a damaged file", () => {
   fs.rmSync(folder, { recursive: true });
 });
 
+test("explains how asking Windows to sign in by itself ended", () => {
+  assert.equal(host.signInProblem(0), "");
+  assert.match(host.signInProblem(1223), /Nothing was changed/);
+  assert.match(host.signInProblem(20), /not the PIN/);
+  assert.match(host.signInProblem(1), /could not be changed/);
+});
+
 test("finds the PC's address in Tailscale, and no other provider's", () => {
   const entry = (address, family = "IPv4") => ({ address, family, internal: false });
   const tailscale = [entry("fd7a:115c:a1e0::1", "IPv6"), entry("100.101.102.103")];

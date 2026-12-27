@@ -1,5 +1,12 @@
 ; Additions to electron-builder's installer: the firewall and the engine.
 
+; Windows must not open the app again while its files are being replaced. The new version
+; sets this up again when it starts.
+!macro customInit
+  nsExec::Exec 'schtasks /Delete /TN "Secure Home watch" /F'
+  Pop $0
+!macroend
+
 ; Phones on the same private network may reach the phone service, and so may the owner's own
 ; devices in Tailscale, whose addresses are in 100.64.0.0/10. Nothing else may.
 !macro customInstall
@@ -14,6 +21,11 @@
 ; An update removes the old version first. That must not touch the engine.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    nsExec::Exec 'schtasks /Delete /TN "Secure Home watch" /F'
+    Pop $0
+    ; Without the app nothing would lock the screen after Windows signed in by itself.
+    nsExec::Exec '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\setup\signin.ps1" -Turn remove -User none'
+    Pop $0
     nsExec::Exec 'netsh advfirewall firewall delete rule name="Secure Home phone app"'
     Pop $0
     ; This installer is a 32-bit program, which finds Windows' own WSL only by this name.

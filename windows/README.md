@@ -52,6 +52,19 @@ settings, phones, incidents and recordings.
 - Somebody who takes the PC has the recordings. BitLocker or device encryption helps.
 - The installer has no code signature, so Windows shows "Windows protected your PC".
 
+## After a power cut, or if the app stops
+
+- **Signing in by itself** is a choice under Storage and app settings. `setup/signin.ps1`
+  asks for the password in Windows' own window, checks it, and keeps it as an LSA secret,
+  which is where Windows looks for it. It is not in a file or a readable part of the
+  registry, but an administrator of the PC can get it. The app locks the screen as soon as
+  it opens, so the desktop is open for the first seconds. Uninstalling undoes it.
+- **If the app stops by itself,** a task in Windows opens it again within 5 minutes
+  (`setup/watch.ps1`). It leaves the app closed after Quit. The engine goes on recording
+  meanwhile, but there are no alerts without the app.
+
+The scripts were tried with stand-ins for Windows. Neither has run on a real PC yet.
+
 ## Cameras that change their address
 
 A router can give a camera a new address, mostly after a power cut. Every 5 minutes the
@@ -82,7 +95,7 @@ Not tried yet with a real PC, a real phone or Tailscale itself.
 - Update itself from the laptop's USB stick: a newer installer does that here.
 - Notice Wi-Fi jamming and Bluetooth devices: WSL can't use those adapters. The laptop can.
 - Use the graphics card. Detection runs on the processor.
-- Record before somebody has signed in to Windows.
+- Record before somebody has signed in to Windows. Windows can do that by itself: see below.
 
 ## Building
 

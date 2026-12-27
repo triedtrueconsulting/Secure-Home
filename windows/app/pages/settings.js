@@ -21,8 +21,14 @@ function draw() {
   for (const flag of FLAGS) form.elements[flag].checked = state[flag];
   $("#problem").textContent = [state.problem, state.phones].filter(Boolean).join(" ");
   $("#version").textContent = `Version ${state.version}, engine ${state.engine}`;
+  drawSignIn();
   $("#looking").hidden = true;
   form.hidden = false;
+}
+
+function drawSignIn() {
+  $("#signs-in").textContent = state.signsIn ? "Windows signs in by itself when the PC starts." : "Windows waits for somebody to sign in, and nothing is recorded until then.";
+  $("#sign-in").textContent = state.signsIn ? "Stop signing in by itself" : "Sign in by itself";
 }
 
 async function load() {
@@ -40,6 +46,21 @@ form.addEventListener("submit", async (event) => {
   if (saved) await load();
   $("#problem").textContent = text ?? "";
   $("#note").textContent = saved ? "Saved." : "";
+});
+$("#sign-in").addEventListener("click", async ({ target: button }) => {
+  button.disabled = true;
+  $("#sign-in-problem").textContent = "";
+  try {
+    const { text } = await window.app.ask("sign-in", !state.signsIn);
+    // Drawing the whole page again would undo what isn't saved yet.
+    state.signsIn = (await window.app.ask("settings")).signsIn;
+    drawSignIn();
+    $("#sign-in-problem").textContent = text;
+  } catch (error) {
+    $("#sign-in-problem").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 });
 $("#back").addEventListener("click", () => window.app.ask("back"));
 $("#open-folder").addEventListener("click", () => window.app.ask("open-folder"));
