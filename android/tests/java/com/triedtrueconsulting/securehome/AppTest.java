@@ -71,6 +71,7 @@ public final class AppTest {
         assertEquals("ready", answers.readLine());
         AlertService.state = AlertService.State.CONNECTING;
         AlertService.silent = false;
+        Laptop.viaAway = false;
         Notices.lastChime = -60000; // the pretend phone's clock starts at 0 in every test
     }
 
@@ -278,6 +279,41 @@ public final class AppTest {
         assertEquals(
                 app.getString(R.string.state_removed),
                 main.<TextView>findViewById(R.id.problem).getText().toString());
+    }
+
+    @Test
+    public void findsTheLaptopAtItsAddressForAwayFromTheFarm() throws Exception {
+        pair();
+        order("away 127.0.0.1");
+        listen();
+        until("told", () -> "127.0.0.1".equals(Laptop.saved(app).getString("away", "")));
+        service.destroy();
+        service = null;
+        AlertService.state = AlertService.State.CONNECTING;
+
+        // Nobody answers here, like the farm's own address from somewhere else
+        Laptop.saved(app).edit().putString("address", "127.0.0.2").commit();
+        listen();
+        assertTrue(Laptop.viaAway);
+        order("alert {\"title\": \"Movement at Yard\", \"text\": \"12:00.\"}");
+        alert("Movement at Yard");
+        assertEquals(3, Laptop.getJson(app, "/v1/home").getJSONArray("cameras").length());
+
+        // Back at the farm, where Tailscale may be off
+        Laptop.saved(app).edit().putString("address", "127.0.0.1").commit();
+        Laptop.saved(app).edit().putString("away", "127.0.0.2").commit();
+        Laptop.getJson(app, "/v1/home");
+        assertFalse(Laptop.viaAway);
+    }
+
+    @Test
+    public void tailscaleAddressesAreNotTiedToTheWifi() {
+        for (String one : new String[] {"100.64.0.1", "100.101.102.103", "100.127.255.254"}) {
+            assertTrue(one, Laptop.isTailscale(one));
+        }
+        for (String one : new String[] {"100.63.0.1", "100.128.0.1", "10.42.0.1", "farm"}) {
+            assertFalse(one, Laptop.isTailscale(one));
+        }
     }
 
     @Test

@@ -76,6 +76,26 @@ class ControlTest(unittest.TestCase):
         self.assertFalse(files.load_settings()["motion_live"])
         self.assertEqual(self.post("/api/motion-live", {"enabled": "no"})[0], 400)
 
+    def test_alert_hours(self):
+        def save(**body):
+            return self.post("/api/alert-hours", body)[0]
+
+        self.assertEqual(save(when="hours", **{"from": "07:00", "to": "21:30"}), 200)
+        chosen = files.load_settings()["alert_hours"]
+        self.assertEqual(chosen, {"when": "hours", "from": "07:00", "to": "21:30"})
+        for wrong in (
+            {"when": "never"},
+            {},
+            {"when": "hours"},
+            {"when": "hours", "from": "7", "to": "21:30"},
+            {"when": "hours", "from": "07:00", "to": "07:00"},
+        ):
+            with self.subTest(wrong):
+                self.assertEqual(save(**wrong), 400)
+        self.assertEqual(files.load_settings()["alert_hours"], chosen)
+        self.assertEqual(save(when="always"), 200)  # keeps the times for later
+        self.assertEqual(files.load_settings()["alert_hours"]["from"], "07:00")
+
     def test_page_waits_for_movement(self):
         offer = {"id": int(time.time() * 1000), "camera": "barn"}
         motion = MotionLive()

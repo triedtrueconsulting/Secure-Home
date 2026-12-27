@@ -40,6 +40,14 @@ test("keeps settings and survives a damaged file", () => {
   fs.rmSync(folder, { recursive: true });
 });
 
+test("finds the PC's address in Tailscale, and no other provider's", () => {
+  const entry = (address, family = "IPv4") => ({ address, family, internal: false });
+  const tailscale = [entry("fd7a:115c:a1e0::1", "IPv6"), entry("100.101.102.103")];
+  assert.equal(host.awayAddress({ Ethernet: [entry("100.64.0.3")], Tailscale: tailscale }), "100.101.102.103");
+  assert.equal(host.awayAddress({ Ethernet: [entry("100.64.0.3")] }), null);
+  assert.equal(host.awayAddress({ Tailscale: [entry("169.254.3.4")] }), null);
+});
+
 test("finds the PC's home network and skips made-up adapters", () => {
   const entry = (address, internal = false) => [{ address, family: "IPv4", internal }];
   const addresses = host.lanAddresses({

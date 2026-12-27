@@ -43,7 +43,10 @@ DEFAULT_SETTINGS = {
     "mode": "lite",
     "server": "",
     "night": {"from": "20:00", "to": "06:00"},
-    # Show a Tapo camera live by itself when it notices movement at night
+    # When what the cameras see raises an alert: "night", "always" or "hours", which are
+    # the ones given here
+    "alert_hours": {"when": "night", "from": "06:00", "to": "22:00"},
+    # Show a Tapo camera live by itself when it notices movement in the alert hours
     "motion_live": True,
     # Windows only: make a smaller video of the Tapo cameras for Frigate
     "light_video": False,
@@ -103,7 +106,9 @@ def load_settings() -> dict[str, Any]:
     saved = read_json(SETTINGS, {})
     wifi = DEFAULT_SETTINGS["wifi"] | saved.get("wifi", {})
     night = DEFAULT_SETTINGS["night"] | saved.get("night", {})
-    return DEFAULT_SETTINGS | saved | {"wifi": wifi, "night": night}
+    hours = DEFAULT_SETTINGS["alert_hours"] | saved.get("alert_hours", {})
+    changed = {"wifi": wifi, "night": night, "alert_hours": hours}
+    return DEFAULT_SETTINGS | saved | changed
 
 
 def save_settings(settings: dict[str, Any]) -> None:
@@ -121,9 +126,23 @@ def computer() -> str:
     return "PC" if on_windows() else "laptop"
 
 
-def is_night(settings: dict[str, Any], moment: float) -> bool:
+def _is_between(hours: dict[str, str], moment: float) -> bool:
     clock = time.strftime("%H:%M", time.localtime(moment))
-    start, end = settings["night"]["from"], settings["night"]["to"]
+    start, end = hours["from"], hours["to"]
     if start <= end:
         return start <= clock < end
     return clock >= start or clock < end
+
+
+def is_night(settings: dict[str, Any], moment: float) -> bool:
+    return _is_between(settings["night"], moment)
+
+
+def may_alert(settings: dict[str, Any], moment: float) -> bool:
+    """Whether what a camera sees at this time should raise an alert."""
+    hours = settings["alert_hours"]
+    if hours["when"] == "always":
+        return True
+    if hours["when"] == "hours":
+        return _is_between(hours, moment)
+    return is_night(settings, moment)

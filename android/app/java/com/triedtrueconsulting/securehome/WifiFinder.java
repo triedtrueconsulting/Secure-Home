@@ -31,6 +31,7 @@ class WifiFinder extends ConnectivityManager.NetworkCallback {
     @Override
     public void onAvailable(Network network) {
         Laptop.wifi = network;
+        Laptop.viaAway = false; // perhaps back at the farm
         found.countDown();
     }
 

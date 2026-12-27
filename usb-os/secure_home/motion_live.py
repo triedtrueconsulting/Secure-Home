@@ -1,4 +1,4 @@
-"""Says so at once when a camera notices movement at night, and shows it live.
+"""Says so at once when a camera notices movement in the alert hours, and shows it live.
 
 The Tapo bridge records from the camera the moment it wakes up. This passes that on
 to the screen and the phone. The screen shows the video that is being recorded
@@ -28,7 +28,7 @@ WAIT_SECONDS = 50
 RETRY_SECONDS = 10
 # How long the screen may still open a video that was offered
 OFFER_SECONDS = 25
-# An animal that stays around must not make the phone ring all night. Movement within
+# An animal that stays around must not make the phone ring for hours. Movement within
 # this time is still recorded, shown and listed on the phone, but without a sound.
 QUIET_SECONDS = 600
 # A number further ahead than this is from before the clock was set back.
@@ -52,7 +52,7 @@ class MotionLive:
                 # Normal while there are no cameras, or the bridge restarts.
                 logger.debug("The Tapo bridge did not answer: %s", error)
                 time.sleep(RETRY_SECONDS)
-            # An answer that breaks off, for one, must not end the night alerts.
+            # An answer that breaks off, for one, must not end the alerts.
             except Exception:
                 logger.exception("Could not pass on movement")
                 time.sleep(RETRY_SECONDS)
@@ -68,7 +68,7 @@ class MotionLive:
 
     def noticed(self, notice: dict[str, Any], now: float) -> None:
         settings = files.load_settings()
-        if not files.is_night(settings, now) or (silent and silent.get()):
+        if not files.may_alert(settings, now) or (silent and silent.get()):
             return
         camera = notice["camera"]
         if settings["motion_live"] and notice["recording"]:

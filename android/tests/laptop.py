@@ -76,6 +76,7 @@ def main(base: Path) -> None:
         setattr(files, name, base)
     for name in ("SETTINGS", "TAPO_CONFIG", "WIFI_LOG", "WIFI_NOW", "WIFI_EVENTS"):
         setattr(files, name, base / f"{name.lower()}.json")
+    files.WINDOWS = base / "windows.json"
     files.CLIPS = base / "clips"
     alerts.APP = base / "alerts"
     alerts.APP.mkdir()
@@ -111,6 +112,9 @@ def main(base: Path) -> None:
             alerts.send(**json.loads(rest))
         elif order == "silent":
             silent.set(rest == "on")
+        elif order == "away":  # what the Windows app says about the PC
+            told = {"address": None, "networks": [], "away": rest}
+            files.write_json(files.WINDOWS, told)
         elif order == "remove":
             for phone in phones.view()["phones"]:
                 phones.remove(phone)

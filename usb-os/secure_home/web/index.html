@@ -141,9 +141,28 @@
     </div>
     <p class="error"></p>
   </section>
+  <section id="alert-hours">
+    <h2>Alert hours</h2>
+    <p>When movement at a camera, or a person or vehicle on it, makes a sound here and on your phone. Recording goes on at any hour.</p>
+    <form>
+      <label>Alert me <select name="when">
+        <option value="night"></option>
+        <option value="always">Day and night</option>
+        <option value="hours">In the hours I set</option>
+      </select></label>
+      <div hidden>
+        <label>From <span class="unit"><input name="from" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
+        <label>Until <span class="unit"><input name="to" pattern="[0-2][0-9]:[0-5][0-9]" required autocomplete="off"></span></label>
+      </div>
+      <p class="hint">By day, your own animals, workers and vehicles cause alerts too. The same camera sounds for movement at most every 10 minutes. The most serious alerts come at any hour, and silent mode stops them all.</p>
+      <button>Save</button>
+      <p class="error"></p>
+    </form>
+  </section>
   <section id="phones">
     <h2>Phone app</h2>
-    <p>Alerts and video on an Android phone. It works only while the phone is on the same network as this computer.</p>
+    <p>Alerts and video on an Android phone. <span data-on="linux">It works only while the phone is on the same network as this computer.</span></p>
+    <p id="phone-away" data-on="windows" hidden></p>
     <table><tbody id="phone-list"></tbody></table>
     <button id="phone-code">Connect a phone</button>
     <div id="phone-waiting" hidden>
@@ -198,7 +217,7 @@
       <ul id="streams"></ul>
     </div>
     <form id="motion-live" hidden>
-      <label class="check"><input type="checkbox"> Open a camera for 30 seconds when it notices movement at night</label>
+      <label class="check"><input type="checkbox"> Open a camera for 30 seconds when it notices movement in your alert hours</label>
       <p class="error"></p>
     </form>
     <form id="add-camera">

@@ -1,10 +1,13 @@
 ; Additions to electron-builder's installer: the firewall and the engine.
 
-; Phones on the same private network may reach the phone service, and nothing else may.
+; Phones on the same private network may reach the phone service, and so may the owner's own
+; devices in Tailscale, whose addresses are in 100.64.0.0/10. Nothing else may.
 !macro customInstall
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Secure Home phone app"'
   Pop $0
   nsExec::Exec 'netsh advfirewall firewall add rule name="Secure Home phone app" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=8790 profile=private remoteip=localsubnet'
+  Pop $0
+  nsExec::Exec 'netsh advfirewall firewall add rule name="Secure Home phone app" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=8790 profile=any localip=100.64.0.0/10 remoteip=100.64.0.0/10'
   Pop $0
 !macroend
 

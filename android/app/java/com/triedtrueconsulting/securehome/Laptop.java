@@ -49,6 +49,9 @@ final class Laptop {
     /** The Wi-Fi network. Android would otherwise use cellular when it has no internet. */
     static volatile Network wifi;
 
+    /** Whether the address for away from the farm was the last one that worked. */
+    static volatile boolean viaAway;
+
     private static SSLSocketFactory pinned;
     private static String pinnedTo;
 
@@ -87,17 +90,10 @@ final class Laptop {
 
     private static HttpURLConnection open(
             Context context, String path, JSONObject question, int readMs) throws IOException {
-        SharedPreferences saved = saved(context);
-        String fingerprint = saved.getString("fingerprint", "");
-        HttpsURLConnection connection =
-                connect(saved.getString("address", USUAL_ADDRESS), path, factory(fingerprint));
-        connection.setReadTimeout(readMs);
-        connection.setRequestProperty("Authorization", "Bearer " + saved.getString("token", ""));
+        HttpsURLConnection connection = reach(context, path, question != null, readMs);
         boolean good = false;
         try {
             if (question != null) {
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
                 try (OutputStream body = connection.getOutputStream()) {
                     body.write(question.toString().getBytes(StandardCharsets.UTF_8));
                 }
@@ -113,6 +109,61 @@ final class Laptop {
                 connection.disconnect();
             }
         }
+    }
+
+    /**
+     * Connect at the farm's own address, or through Tailscale at the other one. The one that
+     * worked last comes first, because a wrong one takes seconds to fail. Nothing has been
+     * asked yet when it fails, so nothing is ever asked twice.
+     */
+    private static HttpsURLConnection reach(
+            Context context, String path, boolean post, int readMs) throws IOException {
+        SharedPreferences saved = saved(context);
+        String home = saved.getString("address", USUAL_ADDRESS);
+        String away = saved.getString("away", home);
+        if (away.equals(home)) {
+            return reachAt(saved, home, path, post, readMs);
+        }
+        boolean awayFirst = viaAway || wifi == null;
+        try {
+            HttpsURLConnection connection =
+                    reachAt(saved, awayFirst ? away : home, path, post, readMs);
+            viaAway = awayFirst;
+            return connection;
+        } catch (IOException first) {
+            HttpsURLConnection connection =
+                    reachAt(saved, awayFirst ? home : away, path, post, readMs);
+            viaAway = !awayFirst;
+            return connection;
+        }
+    }
+
+    private static HttpsURLConnection reachAt(
+            SharedPreferences saved, String address, String path, boolean post, int readMs)
+            throws IOException {
+        HttpsURLConnection connection =
+                connect(address, path, factory(saved.getString("fingerprint", "")));
+        connection.setReadTimeout(readMs);
+        connection.setRequestProperty("Authorization", "Bearer " + saved.getString("token", ""));
+        if (post) {
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+        }
+        boolean good = false;
+        try {
+            connection.connect();
+            good = true;
+            return connection;
+        } finally {
+            if (!good) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /** Tailscale's own addresses, 100.64.0.0 to 100.127.255.255. */
+    static boolean isTailscale(String address) {
+        return address.matches("100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.\\d+\\.\\d+");
     }
 
     static JSONObject getJson(Context context, String path) throws IOException, JSONException {
@@ -207,7 +258,8 @@ final class Laptop {
     private static HttpsURLConnection connect(String address, String path, SSLSocketFactory factory)
             throws IOException {
         URL url = new URL("https", address, PORT, path);
-        Network network = wifi;
+        // Tailscale is a VPN, which a connection tied to the Wi-Fi would go around.
+        Network network = isTailscale(address) ? null : wifi;
         HttpsURLConnection connection =
                 (HttpsURLConnection)
                         (network == null

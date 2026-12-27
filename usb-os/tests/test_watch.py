@@ -80,6 +80,13 @@ class WatchTest(unittest.TestCase):
         ask.assert_called_with("reviews/viewed", {"ids": ["n"], "reviewed": True})
         self.assertIsNone(watch.camera_alert({"mode": "lite"}))
 
+        always = {"mode": "full", "alert_hours": {"when": "always"}}
+        files.write_json(files.SETTINGS, always)
+        alert = watch.camera_alert(files.load_settings())
+        self.assertEqual((alert["id"], alert["night"]), ("d", False))
+        watch.dismiss_camera_alerts({})
+        ask.assert_called_with("reviews/viewed", {"ids": ["d", "n"], "reviewed": True})
+
     def test_full_mode_shows_when_a_tapo_picture_was_really_taken(self):
         now = int(time.time())
         files.write_json(files.SETTINGS, {"mode": "full"})

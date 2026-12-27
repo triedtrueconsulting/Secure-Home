@@ -23,8 +23,8 @@ The laptop needs a Secure-Home version that includes `usb-os/secure_home/phones.
 
 ## Limits
 
-- Out of range of the laptop's Wi-Fi there are no alerts and no video.
-- Which movements raise an alert is decided on the laptop. Most do so only at night.
+- Out of range of the laptop's Wi-Fi there are no alerts and no video. With the Windows app there are, through Tailscale: see [Away from the farm](../windows/README.md#away-from-the-farm).
+- Which movements raise an alert is decided on the laptop. By default most do so only at night. The alert hours are on the System page.
 - Some phone makers stop apps in the background despite the permission. If the "Connected" notification disappears, look for a battery setting for the app.
 
 ## Build
@@ -40,6 +40,7 @@ Keep the signing key. Android refuses an update that was signed with another one
 | Works | |
 |---|---|
 | Connecting, alerts, missed alerts, silent mode, removing a phone, losing the laptop | In Robolectric, a simulated Android 14, against the laptop's real programs with a pretend camera |
+| Finding the computer at its second address when the first does not answer | The same way, without Tailscale |
 | Choosing a sound and where it plays, and showing why it did not | The same way |
 | Reading live video, H.264 and H.265 | Every picture matches the original |
 
@@ -47,4 +48,5 @@ Keep the signing key. Android refuses an update that was signed with another one
 |---|---|
 | A real phone: sound, video on the screen, alerts while it sleeps | None here, and no emulator |
 | Android staying on a Wi-Fi without internet | Needs the laptop's real Wi-Fi |
+| Tailscale, changing between Wi-Fi and cellular | Needs a real phone and PC |
 | A real Tapo camera, battery use | Needs the equipment |
