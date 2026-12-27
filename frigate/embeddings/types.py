@@ -8,7 +8,7 @@ class EmbeddingTypeEnum(str, Enum):
 
 class EnrichmentModelTypeEnum(str, Enum):
     arcface = "arcface"
-    facenet = "facenet"
+    sface = "sface"
     jina_v1 = "jina_v1"
     jina_v2 = "jina_v2"
     paddleocr = "paddleocr"

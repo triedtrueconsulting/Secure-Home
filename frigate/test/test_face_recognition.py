@@ -2,7 +2,6 @@
 
 import os
 import shutil
-import sys
 import tempfile
 import time
 import unittest
@@ -12,27 +11,20 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 
-# Mock TFLite before importing the face modules
-_MOCK_MODULES = [
-    "tflite_runtime",
-    "tflite_runtime.interpreter",
-    "ai_edge_litert",
-    "ai_edge_litert.interpreter",
-]
-for mod in _MOCK_MODULES:
-    if mod not in sys.modules:
-        sys.modules[mod] = MagicMock()
-
-import frigate.embeddings  # noqa: E402, F401
-from frigate.data_processing.common.face import model as face_model  # noqa: E402
-from frigate.data_processing.real_time.face import (  # noqa: E402
+import frigate.embeddings  # noqa: F401  (must load before the face modules)
+from frigate.data_processing.common.face import model as face_model
+from frigate.data_processing.real_time.face import (
     MAX_PERSON_DETECTION_HEIGHT,
+    FaceLooks,
     FaceRealTimeProcessor,
 )
+from frigate.util.image import yuv_box_2_bgr
 
 
 class StubRecognizer(face_model.FaceRecognizer):
     """Recognizer that uses the mean color of an image as its embedding."""
+
+    median_similarity = 0.3
 
     def __init__(self) -> None:
         self.embedded = 0
@@ -42,12 +34,13 @@ class StubRecognizer(face_model.FaceRecognizer):
     def init_landmark_detector(self) -> None:
         pass
 
-    def embed_face(self, face_image: np.ndarray) -> np.ndarray:
+    def embed_face(self, face_image, landmarks=None) -> np.ndarray | None:
         self.embedded += 1
-        return face_image.reshape(-1, 3).mean(axis=0)
+        color = face_image.reshape(-1, 3).mean(axis=0)
+        return color if color.any() else None
 
-    def classify(self, face_image: np.ndarray) -> tuple[str, float] | None:
-        return None
+    def run_model(self, aligned_face: np.ndarray) -> np.ndarray:
+        return aligned_face
 
 
 class TestFaceLibraryBuild(unittest.TestCase):
@@ -121,6 +114,17 @@ class TestFaceLibraryBuild(unittest.TestCase):
         self.assertTrue(self.wait_until_ready())
         self.assertEqual(set(self.recognizer.mean_embs), {"alex", "blair"})
 
+    def test_images_without_a_clear_face_are_left_out(self):
+        self.add_face("alex", "one.png", 50)
+        self.add_face("alex", "black.png", 0)
+        self.add_face("blair", "black.png", 0)
+
+        with self.assertLogs(face_model.logger, "WARNING") as logs:
+            self.assertTrue(self.wait_until_ready())
+
+        self.assertEqual(len(logs.output), 2)
+        self.assertEqual(set(self.recognizer.mean_embs), {"alex"})
+
     def test_failed_build_can_be_retried(self):
         self.add_face("alex", "one.png", 50)
 
@@ -134,6 +138,54 @@ class TestFaceLibraryBuild(unittest.TestCase):
             )
 
         self.assertTrue(self.wait_until_ready())
+
+
+class TestAlignment(unittest.TestCase):
+    def test_a_turned_and_larger_face_is_put_in_place(self):
+        angle = np.radians(25)
+        turn = 2.5 * np.array(
+            [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+        )
+        landmarks = face_model.ALIGNED_LANDMARKS @ turn.T + [150, 40]
+        image = np.zeros((450, 450, 3), np.uint8)
+        for x, y in landmarks:
+            cv2.circle(image, (round(x), round(y)), 8, (255, 255, 255), -1)
+
+        aligned = face_model.align_face(image, landmarks.astype(np.float32))
+
+        self.assertEqual(aligned.shape, (112, 112, 3))
+        for x, y in face_model.ALIGNED_LANDMARKS:
+            self.assertGreater(aligned[round(y), round(x)].min(), 200)
+        self.assertLess(aligned.mean(), 30)
+
+    def test_landmarks_are_returned_in_the_original_image(self):
+        recognizer = StubRecognizer()
+        found = np.zeros((1, 15), np.float32)
+        # the 80 pixel image gets a border of 40 and is scaled to 160 as a whole
+        found[0, 4:14] = np.array([[60, 70]] * 5).reshape(-1)
+        recognizer.landmark_detector.detect.return_value = (1, found)
+        landmarks = recognizer.find_landmarks(np.zeros((80, 80, 3), np.uint8))
+        np.testing.assert_allclose(landmarks, [[20, 30]] * 5)
+        recognizer.landmark_detector.detect.return_value = (0, None)
+        self.assertIsNone(
+            recognizer.find_landmarks(np.zeros((80, 80, 3), np.uint8)),
+        )
+
+
+class TestPartOfFrame(unittest.TestCase):
+    def test_part_equals_the_same_part_of_the_whole_picture(self):
+        frame = np.random.default_rng(1).integers(16, 235, (180, 160), np.uint8)
+        whole = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+        for box in [(10, 20, 90, 100), (13, 7, 78, 65), (-5, -9, 500, 500)]:
+            with self.subTest(box=box):
+                part, (left, top) = yuv_box_2_bgr(frame, box)
+                height, width = part.shape[:2]
+                np.testing.assert_array_equal(
+                    part, whole[top : top + height, left : left + width]
+                )
+                self.assertLessEqual(left, max(0, box[0]))
+                self.assertGreaterEqual(left + width, min(160, box[2]))
+        self.assertEqual(yuv_box_2_bgr(frame, (200, 10, 220, 20))[0].size, 0)
 
 
 class TestFaceProcessor(unittest.TestCase):
@@ -158,13 +210,13 @@ class TestFaceProcessor(unittest.TestCase):
     def test_face_cut_off_at_the_top_left_is_kept(self):
         image = np.zeros((200, 100, 3), np.uint8)
         self.assertEqual(
-            self.detect(image, [-5.5, -8.2, 45.5, 58.2, 0.9]), (0, 0, 40, 50)
+            self.detect(image, [-5.5, -8.2, 45.5, 58.2, 0.9]).box, (0, 0, 40, 50)
         )
 
     def test_face_box_stays_inside_the_image(self):
         image = np.zeros((200, 100, 3), np.uint8)
         self.assertEqual(
-            self.detect(image, [70, 160, 50, 60, 0.9]), (70, 160, 100, 200)
+            self.detect(image, [70, 160, 50, 60, 0.9]).box, (70, 160, 100, 200)
         )
 
     def test_box_is_returned_at_the_original_scale(self):
@@ -174,7 +226,7 @@ class TestFaceProcessor(unittest.TestCase):
                 image,
                 [50, 20, 60, 70, 0.9],
                 max_height=MAX_PERSON_DETECTION_HEIGHT,
-            ),
+            ).box,
             (100, 40, 220, 180),
         )
 
@@ -186,7 +238,7 @@ class TestFaceProcessor(unittest.TestCase):
     def test_no_detection_runs_without_trained_faces(self):
         self.processor.metrics = MagicMock()
         self.processor.faces_per_second = MagicMock()
-        self.processor.person_face_history = {}
+        self.processor.person_looks = {}
         self.processor.requires_face_detection = True
         self.processor.recognizer = MagicMock()
         self.processor.recognizer.is_ready.return_value = False
@@ -196,6 +248,36 @@ class TestFaceProcessor(unittest.TestCase):
             np.zeros((150, 100), np.uint8),
         )
         self.processor.face_detector.detect.assert_not_called()
+
+    def recognize(self, *embeddings: list[float], min_faces: int = 1):
+        self.processor.face_config.min_faces = min_faces
+        recognizer = StubRecognizer()
+        recognizer.mean_embs = {
+            "alex": np.array([1.0, 0, 0, 0]),
+            "blair": np.array([0, 1.0, 0, 0]),
+        }
+        self.processor.recognizer = recognizer
+        return self.processor.recognize_person(
+            FaceLooks(np.sum(embeddings, axis=0), len(embeddings))
+        )
+
+    def test_noisy_looks_are_clear_together(self):
+        """No look is similar enough, but their noise is not the same."""
+        looks = [[0.4, 0, 1.0, 0], [0.4, 0, -1.0, 1.0], [0.4, 0, 0, -1.0]]
+        for look in looks:
+            self.assertLess(self.recognize(look)[1], 0.9)
+        name, score = self.recognize(*looks)
+        self.assertEqual(name, "alex")
+        self.assertGreater(score, 0.9)
+
+    def test_a_stranger_stays_unnamed(self):
+        looks = [[0.4, 0, 1.0, 0], [0, 0.4, 1.0, 0.1], [0.1, 0, 1.0, 0.1]]
+        self.assertEqual(self.recognize(*looks), (None, 0.0))
+
+    def test_too_few_looks_name_nobody(self):
+        self.assertEqual(self.recognize([1, 0, 0, 0], min_faces=2), (None, 0.0))
+        name, _ = self.recognize([1, 0, 0, 0], [1, 0, 0, 0], min_faces=2)
+        self.assertEqual(name, "alex")
 
 
 if __name__ == "__main__":

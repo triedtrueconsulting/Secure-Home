@@ -185,7 +185,7 @@ class Embeddings:
         # Add common models
         models.extend(
             [
-                "facenet-facenet.onnx",
+                "facedet-sface.onnx",
                 "paddleocr-onnx-detection.onnx",
                 "paddleocr-onnx-classification.onnx",
                 "paddleocr-onnx-recognition.onnx",

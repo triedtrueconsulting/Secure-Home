@@ -34,10 +34,10 @@ Frigate needs to first detect a `person` before it can detect and recognize a fa
 
 Frigate has support for two face recognition model types:
 
-- **small**: Frigate will run a FaceNet embedding model to recognize faces, which runs locally on the CPU. This model is optimized for efficiency and is not as accurate.
-- **large**: Frigate will run a large ArcFace embedding model that is optimized for accuracy. It is only recommended to be run when an integrated or dedicated GPU / NPU is available.
+- **small**: Frigate will run an SFace embedding model to recognize faces, which runs locally on the CPU. It takes about 0.03 seconds of processor time for each look at a face.
+- **large**: Frigate will run a large ArcFace embedding model that is optimized for accuracy, and recognizes small and dark faces far better. Without an integrated or dedicated GPU / NPU it takes about 0.6 seconds of processor time for each look at a face, so it is only recommended on a fast CPU.
 
-In both cases, a lightweight face landmark detection model is also used to align faces before running recognition.
+In both cases, the eyes, nose and mouth that the face detection model finds are used to align faces before running recognition.
 
 All of these features run locally on your system.
 
@@ -47,7 +47,7 @@ A CPU with AVX + AVX2 instructions is required to run Face Recognition.
 
 The `small` model is optimized for efficiency and runs on the CPU, most CPUs should run the model efficiently.
 
-The `large` model is optimized for accuracy, an integrated or discrete GPU / NPU is required. See the [Hardware Accelerated Enrichments](/configuration/hardware_acceleration_enrichments.md) documentation.
+The `large` model is optimized for accuracy, an integrated or discrete GPU / NPU or a fast CPU is recommended. See the [Hardware Accelerated Enrichments](/configuration/hardware_acceleration_enrichments.md) documentation.
 
 ## Configuration
 
@@ -114,11 +114,11 @@ Navigate to <NavPath path="Settings > Enrichments > Face recognition" />.
   - Default: `0.8`
 - **Recognition threshold**: Recognition confidence score required to add the face to the object as a sub label.
   - Default: `0.9`
-- **Minimum faces**: Min face recognitions for the sub label to be applied to the person object.
+- **Minimum faces**: Min looks at a face, which are compared together, for the sub label to be applied to the person object.
   - Default: `1`
 - **Save attempts**: Number of images of recognized faces to save for training.
   - Default: `200`
-- **Blur confidence filter**: Enables a filter that calculates how blurry the face is and adjusts the confidence based on this.
+- **Blur confidence filter**: Calculates how blurry each look at a face is, and lets blurry looks count for less when they are combined.
   - Default: `True`
 - **Device**: Target a specific device to run the face recognition model on (multi-GPU installation). This setting is only applicable when using the `large` model. See [onnxruntime's provider options](https://onnxruntime.ai/docs/execution-providers/).
   - Default: `None`
@@ -143,7 +143,7 @@ face_recognition:
 
 :::tip
 
-If it matters more that a stranger is never shown as someone you know, set `min_faces` to `3`. With the default of `1`, one lookalike frame is enough to assign a name. The trade-off is that people who are only visible for a moment, or only at night, are left unnamed more often.
+If it matters more that a stranger is never shown as someone you know, set `min_faces` to `3`. With the default of `1`, one lookalike frame is enough to assign a name. The trade-off is that people who are only visible for a moment are left unnamed more often.
 
 :::
 
@@ -202,13 +202,14 @@ While each image can be used to train the system for a specific person, not all 
 
 ### How Frigate Decides Who a Person Is
 
-Recognition does not happen one frame at a time. While a `person` is in view, Frigate runs face recognition on many frames, not just a single frame. The final `sub_label` is decided from all of those attempts together, weighted by the area of each face (larger, closer faces count more), not from any single frame.
+Recognition does not happen one frame at a time. While a `person` is in view, Frigate runs face recognition on many frames, not just a single frame. The final `sub_label` is decided from all of those frames together. Their embeddings are added up, and the sum is compared with your face library. The noise of single frames cancels out in the sum, so a person can be recognized even when every single frame was too small or too dark. Clear faces count more than blurry ones.
 
 This has a few practical consequences:
 
 - A handful of wrong guesses on blurry or distant frames usually do not change the result. If Frigate sees a person as "Tom, Tom, Sam, Tom, Tom," it will still conclude the person was Tom.
+- A person can be named although none of their faces in the Recent Recognitions tab scored above the threshold.
 - The goal is not for every individual face crop to be correct. The goal is for each person to be recognized correctly overall, across all the faces captured while they were present.
-- With the default `min_faces` of `1`, a single very high confidence match can assign a sub label. Raise `min_faces` to require several matching frames. See [I see scores above the threshold in the Recent Recognitions tab, but a sub label wasn't assigned?](#i-see-scores-above-the-threshold-in-the-recent-recognitions-tab-but-a-sub-label-wasnt-assigned) below.
+- With the default `min_faces` of `1`, a single very high confidence match can assign a sub label. Raise `min_faces` to require several frames. See [I see scores above the threshold in the Recent Recognitions tab, but a sub label wasn't assigned?](#i-see-scores-above-the-threshold-in-the-recent-recognitions-tab-but-a-sub-label-wasnt-assigned) below.
 
 ### Which Faces Are Worth Training?
 
@@ -344,7 +345,7 @@ This also applies to a stranger who is repeatedly matched to a known person (for
 
 <FaqItem id="i-see-scores-above-the-threshold-in-the-recent-recognitions-tab-but-a-sub-label-wasnt-assigned" question="I see scores above the threshold in the Recent Recognitions tab, but a sub label wasn't assigned?">
 
-Frigate considers the recognition scores across all recognition attempts for each person object. The scores are continually weighted based on the area of the face, and a sub label will only be assigned to person if a person is confidently recognized consistently. This avoids cases where a single high confidence recognition would throw off the results.
+Frigate combines all looks at the face of each person object, and compares them together with your face library. A sub label will only be assigned to a person if the combined look is recognized confidently. This avoids cases where a single high confidence recognition would throw off the results.
 
 </FaqItem>
 

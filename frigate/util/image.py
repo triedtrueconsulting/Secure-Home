@@ -913,6 +913,40 @@ def yuv_region_2_bgr(frame, region):
         raise
 
 
+def yuv_box_2_bgr(
+    frame: np.ndarray, box: tuple[int, int, int, int]
+) -> tuple[np.ndarray, tuple[int, int]]:
+    """Convert only a part of an I420 frame, which is much less work than all of it.
+
+    Args:
+        frame: The whole frame in I420
+        box: Left, top, right and bottom of the wanted part
+
+    Returns:
+        The part in BGR, and the left and top at which it really starts. Colors are
+        stored for two by two pixels, so it can be a pixel larger on each side.
+    """
+    width = frame.shape[1]
+    height = frame.shape[0] * 2 // 3
+    left, top = (max(0, int(value)) // 2 * 2 for value in box[:2])
+    right = min(width, (int(box[2]) + 1) // 2 * 2)
+    bottom = min(height, (int(box[3]) + 1) // 2 * 2)
+
+    if right <= left or bottom <= top:
+        return np.zeros((0, 0, 3), np.uint8), (left, top)
+
+    colors = frame[height:].reshape(2, height // 2, width // 2)
+    colors = colors[:, top // 2 : bottom // 2, left // 2 : right // 2]
+    return (
+        cv2.cvtColorTwoPlane(
+            np.ascontiguousarray(frame[top:bottom, left:right]),
+            cv2.merge([colors[0], colors[1]]),
+            cv2.COLOR_YUV2BGR_NV12,
+        ),
+        (left, top),
+    )
+
+
 def intersection(box_a, box_b) -> list[int] | None:
     """Return intersection box or None if boxes do not intersect."""
     if (

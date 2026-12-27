@@ -205,6 +205,25 @@ The plate models are trained by others on many photos, possibly including some o
 
 Nearly every wrong reading differs by one character. To read plates of moving vehicles, or from farther away, use a camera zoomed in on one gate, with a fast shutter and its own infrared light.
 
+A plate that is clear to the quick plate model is not given to the thorough one, which takes seven times the processor time. In a repeat of the test above, that took 30 to 45% less processor time per vehicle by day and 10% less at night, and read as many plates right.
+
+## Faces
+
+Naming people is off on the laptop and on in the Windows app. It only names people you add yourself, and everyone else stays unknown. Add 5 clear photos of each person from the front, by day.
+
+Measured with public photos of people, shrunk to the size of a face in the camera's picture and sent through video compression. Night was simulated, five people were enrolled each time, and up to 4 looks were given per visit. No real camera was used. Each number is the share of visits on which a person was named right.
+
+| Face in the picture | Before | Small model | Large model (Windows app) |
+| ------------------- | ------ | ----------- | ------------------------- |
+| 55 pixels, day      | 90%    | 100%        | not measured              |
+| 30 pixels, day      | 43%    | 97%         | 100%                      |
+| 55 pixels, night    | 10%    | 70%         | 85%                       |
+| 40 pixels, night    | not measured | not measured | 65%                  |
+
+A face is about half as wide as a license plate, so 55 pixels is about 10 ft from the wide Tapo C425 in its full 2560 pixel picture. These are 20 to 30 visits for each number, so they can be off by 10 to 20 points. In the same tests the new models named none of 580 visits of strangers, and the old one named 1 of 540. A stranger can still be named by mistake, more so when relatives of theirs are enrolled, so check the picture before you act on a name.
+
+Each look takes about 0.03 seconds of one processor core with the small model, half of what it was, and about 0.6 seconds with the large one. Nothing runs while nobody is in view.
+
 ## Cases
 
 The Cases page is for vehicles and people that keep coming back. It charts the hours, nights and places where incidents start.
