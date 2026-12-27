@@ -23,6 +23,8 @@ TAPO_PASSWORD = ETC / "tapo.env"
 FRIGATE_CONFIG = DATA / "frigate" / "config.yml"
 CLIPS = DATA / "clips"
 DEVICES = STATE / "devices.json"
+# Which camera has which name, so that one with a new address is found again
+CAMERA_IDS = STATE / "camera-ids.json"
 WIFI_LOG = STATE / "wifi-log.json"
 WIFI_NOW = RUN / "wifi.json"
 WIFI_SEEN = STATE / "wifi-seen.json"
