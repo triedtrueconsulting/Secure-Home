@@ -107,4 +107,13 @@ windows/app/prepare.sh /var/tmp/engine
 cd windows/app && npm ci && npm run dist   # dist/Secure-Home-Setup-<version>.exe
 ```
 
+For an `.msi`, which needs the `wixl` and `msitools` packages:
+
+```bash
+windows/msi/build.sh windows/app/dist/Secure-Home-Setup-<version>.exe
+```
+
+The `.msi` holds that same installer and runs it without its window. Either file updates an
+installation made with the other, Windows lists Secure Home once, and removing it is the same.
+
 `scripts/check.sh windows` runs the app's tests. The engine's are in `usb-os/tests`.

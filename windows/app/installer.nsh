@@ -44,3 +44,18 @@
     keep:
   ${endIf}
 !macroend
+
+; Runs after the old version was removed. Without its window (/S), as the .msi runs it, the
+; installer would otherwise wait forever for an answer to a message that nobody can see.
+!macro customUnInstallCheck
+  ${if} ${Errors}
+    DetailPrint "Could not start the old version's uninstaller"
+  ${elseif} $R0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${endif}
+!macroend
+!macro customUnInstallCheckCurrentUser
+  !insertmacro customUnInstallCheck
+!macroend
