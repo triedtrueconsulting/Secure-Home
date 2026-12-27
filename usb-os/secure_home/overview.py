@@ -25,9 +25,8 @@ def _camera_times(mode: str, since: float) -> list[float]:
     if mode != "full":
         return [clip["start"] for clip in watch.clips() if clip["start"] >= since]
     if time.time() - _from_frigate["asked"] > FRIGATE_SECONDS:
-        events = watch.ask_frigate(
-            "events", after=since, limit=MAX_EVENTS, include_thumbnails=0
-        )
+        config = watch.ask_frigate("config")
+        events = config and watch.visits(config, since, MAX_EVENTS)
         if events is not None:
             _from_frigate["asked"] = time.time()
             _from_frigate["times"] = [

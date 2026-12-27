@@ -119,6 +119,10 @@ def save_settings(settings: dict[str, Any]) -> None:
     shutil.chown(SETTINGS, group="secure-home")
 
 
+# What Frigate calls them. They never count as visitors.
+ANIMALS = {"cow", "horse", "sheep", "dog", "cat", "bird", "bear", "deer", "goat"}
+
+
 def on_windows() -> bool:
     return WINDOWS.exists()
 

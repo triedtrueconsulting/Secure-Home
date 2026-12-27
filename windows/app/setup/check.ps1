@@ -18,6 +18,7 @@ $missing = @($needed | Where-Object {
   $feature = Get-CimInstance Win32_OptionalFeature -Filter "Name='$_'"
   -not ($feature -and $feature.InstallState -eq 1)
 })
+$winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' |
   Where-Object { $_.FileSystem -eq 'NTFS' } |
   ForEach-Object { @{ name = $_.DeviceID; label = [string]$_.VolumeName; free = [long]$_.FreeSpace; size = [long]$_.Size } })
@@ -34,5 +35,7 @@ $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' |
   virtualization = [bool]($system.HypervisorPresent -or $processors[0].VirtualizationFirmwareEnabled)
   hypervisor = [bool]$system.HypervisorPresent
   feature = $missing.Count -eq 0
+  # Whether Windows signs this person in by itself when the PC starts
+  signsIn = $winlogon.AutoAdminLogon -eq '1' -and $winlogon.DefaultUserName -eq $env:USERNAME
   drives = $drives
 } | ConvertTo-Json -Depth 4 -Compress

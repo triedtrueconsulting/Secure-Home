@@ -46,6 +46,21 @@ function runScript(file, args = [], timeout = 120_000) {
   });
 }
 
+/** Whether setup/signin.ps1 made Windows sign in by itself. */
+function signsInForUs() {
+  return new Promise((resolve) => {
+    execFile("reg.exe", ["query", "HKLM\\SOFTWARE\\Secure Home"], { windowsHide: true, timeout: 10_000 }, (error) => resolve(!error));
+  });
+}
+
+/** What to tell the owner after setup/signin.ps1, or nothing if it worked. */
+function signInProblem(code) {
+  if (code === 0) return "";
+  if (code === 1223) return "Nothing was changed.";
+  if (code === 20) return "Windows did not accept that password. Use the password of your Windows account, not the PIN.";
+  return "Windows could not be changed. Save a report on this page.";
+}
+
 async function look(folder) {
   const { code, stdout } = await runScript(path.join(folder, "check.ps1"));
   if (code) throw new Error("Windows did not answer the questions about this PC");
@@ -76,4 +91,4 @@ function warnings(pc) {
   return found;
 }
 
-module.exports = { awayAddress, lanAddresses, look, networks, problems, runScript, warnings };
+module.exports = { awayAddress, lanAddresses, look, networks, problems, runScript, signInProblem, signsInForUs, warnings };

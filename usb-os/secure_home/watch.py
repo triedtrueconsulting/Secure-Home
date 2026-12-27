@@ -45,6 +45,21 @@ def ask_frigate(path: str, body: dict[str, Any] | None = None, **query: Any) -> 
         return None
 
 
+def visits(config: dict[str, Any], since: float, limit: int) -> list | None:
+    """What Frigate saw, without animals. A herd would push everything else out."""
+    tracked = {
+        label
+        for camera in config.get("cameras", {}).values()
+        for label in (camera.get("objects") or {}).get("track") or []
+    }
+    # The last two are what other parts of Secure-Home tell Frigate to keep.
+    wanted = (tracked - files.ANIMALS) | {"motion", "unknown_device"}
+    labels = ",".join(sorted(wanted)) if tracked else "all"
+    return ask_frigate(
+        "events", after=since, limit=limit, include_thumbnails=0, labels=labels
+    )
+
+
 def camera_alert(settings: dict[str, Any]) -> dict | None:
     """The newest alert from Frigate in the alert hours that nobody marked as seen."""
     if settings["mode"] != "full":
@@ -145,7 +160,7 @@ def _from_frigate(since: float) -> tuple[list[dict], list[dict]]:
     if config is None:
         # Frigate is starting or has stopped. The Tapo clips and live view still work.
         return _from_clips(since)
-    events = ask_frigate("events", after=since, limit=MAX_ACTIVITY) or []
+    events = visits(config, since, MAX_ACTIVITY) or []
     shown, newest = [], {}
     for event in events:
         address = f"{FRIGATE}/api/events/{event['id']}"

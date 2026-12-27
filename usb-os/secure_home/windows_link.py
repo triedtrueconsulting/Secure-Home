@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import files, windows
+from . import cameras, files, windows
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,14 @@ def first_start() -> None:
     _systemctl("start", "secure-home.target")
 
 
+def update_settings() -> None:
+    # Settings that can't be read must not keep the owner from the cameras.
+    try:
+        cameras.bring_up_to_date()
+    except Exception:
+        logger.exception("Could not bring the settings up to date")
+
+
 async def _pass(source: asyncio.StreamReader, target: asyncio.StreamWriter) -> None:
     try:
         while data := await source.read(CHUNK):
@@ -225,6 +233,7 @@ async def run() -> None:
             continue
         if server is None and windows.host():
             await asyncio.to_thread(first_start)
+            await asyncio.to_thread(update_settings)
             server = await asyncio.start_server(Door(key).enter, own_address(), PORT)
             place = server.sockets[0].getsockname()
             say(event="ready", address=place[0], port=place[1], key=key)

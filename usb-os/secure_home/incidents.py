@@ -37,6 +37,9 @@ LONG_LOOK_BACK_SECONDS = 24 * 3600
 # Older than this, a visit is only logged. Nobody can act on it as an alert.
 ALERT_SECONDS = 2 * 3600
 LATE_SECONDS = 15 * 60
+# On a busy day one incident can last for hours. After this long without anybody new,
+# the next person is worth another alert.
+PERSON_AGAIN_SECONDS = 30 * 60
 
 MAX_TRIES = 9
 FREE_BYTES = 1_000_000_000
@@ -122,19 +125,34 @@ class Joiner:
     # Alerts
 
     def alert(self, incident: int, now: float) -> None:
-        """Send one alert when an incident first matters, and one if it gets worse."""
+        """Send an alert when an incident first matters, gets worse, or somebody comes.
+
+        By day an unknown person scores too little to matter, because it is often a
+        visitor. The owner chose the alert hours, so within them a person always counts.
+        """
         row = self.store.incident(incident)
+        signals = [s for s in self.store.signals(incident, now) if s.opens]
+        in_hours = files.may_alert(files.load_settings(), row["end"])
+        came = max((s.start for s in signals if s.kind == "person"), default=None)
         level = LEVELS[row["level"]]
-        if level <= row["alerted"]:
+        if came is not None and in_hours:
+            level = max(level, LEVELS["check"])
+        told = self.store.get("person_alerted", 0)
+        if told > now:  # from before the clock was set back
+            told = 0
+        somebody_new = came is not None and came - told >= PERSON_AGAIN_SECONDS
+        if level <= row["alerted"] and not (level and somebody_new):
+            if row["level"] == "low" and in_hours:
+                self._only_animals(row, now)
             return
-        if row["level"] == "check" and not files.may_alert(
-            files.load_settings(), row["end"]
-        ):
+        if level < LEVELS["high"] and not in_hours:
             return  # outside the alert hours this is only listed
         self.store.database.execute(
-            "UPDATE incidents SET alerted = ? WHERE id = ?", (level, incident)
+            "UPDATE incidents SET alerted = max(alerted, ?) WHERE id = ?",
+            (level, incident),
         )
-        signals = [s for s in self.store.signals(incident, now) if s.opens]
+        if came is not None:
+            self.store.put("person_alerted", max(came, told))
         if now - row["end"] > ALERT_SECONDS:
             return
         # The sensors send their own alert for what only they noticed.
@@ -146,28 +164,58 @@ class Joiner:
             return
         files.wake(now)
         if alerts:
+            # The camera that saw the person matters more than one that saw movement.
+            seen = sorted(signals, key=lambda s: s.kind != "person")
             alerts.send(
                 *message(row, signals, now),
                 urgent=row["level"] == "high",
-                camera=next((s.camera for s in signals if s.camera), None),
+                camera=next((s.camera for s in seen if s.camera), None),
+            )
+
+    def _only_animals(self, row: sqlite3.Row, now: float) -> None:
+        """Say without a sound that the movement was animals, once for each incident."""
+        if row["id"] == self.store.get("animals_told") or silent and silent.get():
+            return
+        signals = self.store.signals(row["id"], now)
+        moved = [s for s in signals if s.opens]
+        animals = [s for s in signals if s.kind == "animal"]
+        if not animals or {s.kind for s in moved} != {"motion"}:
+            return
+        self.store.put("animals_told", row["id"])
+        if alerts and now - row["end"] <= LATE_SECONDS:
+            places = ", ".join(dict.fromkeys(s.place for s in animals))
+            names = " and ".join(sorted({s.data["label"] for s in animals}))
+            alerts.send(
+                f"Only animals at {places}",
+                f"The camera recognized: {names}. No person was recognized.",
+                quiet=True,
+                camera=animals[0].camera,
             )
 
 
 def message(row: sqlite3.Row, signals: list[Signal], now: float) -> tuple[str, str]:
     """The phone alert. It names no people, because it leaves the property."""
-    places = list(dict.fromkeys(s.place for s in signals if s.place))
+    # Movement elsewhere, such as cattle, must not hide where the person is.
+    telling = [s for s in signals if s.kind != "motion"] or signals
+    telling.sort(key=lambda s: s.kind != "person")
+    places = list(dict.fromkeys(s.place for s in telling if s.place))
     where = f" at {', '.join(places[:3])}" if places else ""
     heading = f"{row['title']}{where}"
     if row["level"] == "high":
         heading = f"HIGH: {heading}"
-    started = time.strftime("%H:%M", time.localtime(row["start"]))
-    text = f"Started {started}. Score {row['score']} of 100."
+    if row["level"] == "low":
+        came = max(s.start for s in telling)
+        text = f"Seen at {time.strftime('%H:%M', time.localtime(came))}."
+    else:
+        started = time.strftime("%H:%M", time.localtime(row["start"]))
+        text = f"Started {started}. Score {row['score']} of 100."
     if now - row["end"] > LATE_SECONDS:
         text += " This arrived late. They may have left."
     reasons = [r["text"] for r in json.loads(row["reasons"]) if r["points"] > 0]
-    text += (
-        f"\n{'. '.join(reasons)}.\nCheck the cameras. Call the police, do not go out."
-    )
+    advice = "Check the cameras. Call the police, do not go out."
+    if row["level"] == "low":  # a person by day, who can simply be a visitor
+        advice = "Check the cameras before you go out."
+    text += f"\n{'. '.join(reasons)}.\n{advice}"
     return heading, text
 
 

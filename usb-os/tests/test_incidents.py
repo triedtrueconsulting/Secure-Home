@@ -268,6 +268,21 @@ class SourcesTest(Case):
         self.assertEqual(found.reported_start, NIGHT + 300)
         self.assertIn("5 minutes ahead", found.correction)
 
+    def test_a_herd_is_one_line_for_each_clip(self):
+        for minute in (0, 5):
+            start = NIGHT + minute * MINUTE
+            self.add_clip("pen", f"{minute}.mp4", start, start + 30, start + 3)
+        herd = [
+            self.event(NIGHT + minute * MINUTE + second, id=f"{minute}-{second}")
+            | {"label": label}
+            for minute in (0, 5)
+            for second in range(5, 25)
+            for label in ("cow", "horse")
+        ]
+        found = [s for s in self.signals(*herd) if s.kind == "animal"]
+        self.assertEqual(len(found), 4)
+        self.assertEqual(found[0].start, NIGHT + 2)
+
     def test_names_and_logos(self):
         car = {"label": "car"}
         known, van = self.signals(
@@ -416,6 +431,77 @@ class WholeTest(Case):
         files.write_json(files.SETTINGS, settings)
         self.joiner.alert(number, DAY + 30)
         incidents.alerts.send.assert_called_once()
+
+    def always(self):
+        files.write_json(
+            files.SETTINGS, files.load_settings() | {"alert_hours": {"when": "always"}}
+        )
+
+    def test_a_person_alone_by_day_alerts_and_movement_does_not(self):
+        send = incidents.alerts.send
+        self.store.add(
+            [signal("m", "motion", DAY, camera="pen", place="Pen")], DAY + 30
+        )
+        number = self.rows()[0]["id"]
+        self.always()
+        self.joiner.alert(number, DAY + 30)
+        send.assert_not_called()
+        self.store.add(
+            [signal("p", start=DAY + 60, camera="barn", place="Barn")], DAY + 90
+        )
+        self.assertEqual(self.rows()[0]["level"], "low")
+        for _ in range(2):
+            self.joiner.alert(number, DAY + 90)
+        send.assert_called_once()
+        heading, text = send.call_args.args
+        self.assertEqual(heading, "Unknown person at Barn")
+        self.assertNotIn("police", text)
+        self.assertIn("Seen at 12:01", text)
+        self.assertFalse(send.call_args.kwargs["urgent"])
+
+    def test_a_known_person_by_day_does_not_alert(self):
+        self.store.add(
+            [signal("m", "motion", DAY, camera="barn", place="Barn")], DAY + 30
+        )
+        self.store.add([signal("p", start=DAY, camera="barn", known="Sam")], DAY + 30)
+        self.always()
+        self.joiner.alert(self.rows()[0]["id"], DAY + 30)
+        incidents.alerts.send.assert_not_called()
+
+    def test_somebody_new_much_later_in_a_long_incident_alerts_again(self):
+        send = incidents.alerts.send
+        self.always()
+        counts = []
+        for minute in range(0, 64, 8):
+            now = DAY + minute * MINUTE
+            kind = "person" if minute in (0, 8, 40) else "motion"
+            self.store.add([signal(str(minute), kind, now, camera="barn")], now + 30)
+            [row] = self.rows()
+            self.joiner.alert(row["id"], now + 30)
+            counts.append(send.call_count)
+        self.assertEqual(counts, [1, 1, 1, 1, 1, 2, 2, 2])
+
+    def test_animals_are_told_once_without_a_sound(self):
+        self.always()
+        cow = signal(
+            "a", "animal", DAY, camera="barn", place="Barn", data={"label": "cow"}
+        )
+        self.store.add(
+            [cow, signal("m", "motion", DAY, camera="barn", place="Barn")], DAY + 30
+        )
+        for _ in range(2):
+            self.joiner.alert(self.rows()[0]["id"], DAY + 40)
+        incidents.alerts.send.assert_called_once()
+        heading, text = incidents.alerts.send.call_args.args
+        self.assertEqual(heading, "Only animals at Barn")
+        self.assertIn("cow", text)
+        self.assertTrue(incidents.alerts.send.call_args.kwargs["quiet"])
+        self.assertFalse(files.WAKE.exists())
+        self.store.add(
+            [signal("p", start=DAY + 60, camera="barn", place="Barn")], DAY + 90
+        )
+        self.joiner.alert(self.rows()[0]["id"], DAY + 90)
+        self.assertEqual(incidents.alerts.send.call_count, 2)
 
     def test_silent_mode_and_old_news_send_nothing(self):
         self.wifi(NIGHT, enrolled_nearby=["Sam"])

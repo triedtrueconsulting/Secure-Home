@@ -86,6 +86,28 @@ class TestImprovedMotionDetector(unittest.TestCase):
             "Detector should be in calibrating state after skip event",
         )
 
+    def test_scene_change_does_not_block_detection_of_someone_close(self):
+        """A new scene is the background at once, even if a large object then moves."""
+        rng = np.random.default_rng(0)
+        height, width = self.frame_shape
+        gray = np.full((height * 3 // 2, width), 64, np.uint8)
+        scene = gray.copy()
+        scene[:height] = rng.choice([0, 5, 180, 220], (height, width))
+        for _ in range(5):
+            self.detector.detect(gray)
+        self.assertFalse(self.detector.is_calibrating())
+        for _ in range(3):
+            self.detector.detect(scene)
+        self.assertFalse(self.detector.is_calibrating())
+
+        for step in range(10):
+            frame = scene.copy()
+            left = step * width // 12
+            frame[height // 4 :, left : left + width // 6] = 110
+            boxes = self.detector.detect(frame)
+            self.assertTrue(boxes)
+            self.assertFalse(self.detector.is_calibrating())
+
 
 if __name__ == "__main__":
     unittest.main()

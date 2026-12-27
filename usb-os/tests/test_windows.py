@@ -243,7 +243,7 @@ class SettingsTest(WindowsCase):
         self.patch(cameras, "core_count", lambda: 8)
         cameras.add_camera("driveway", "192.168.1.50", "secret", "full")
         bridge = yaml.safe_load(files.TAPO_CONFIG.read_text())
-        self.assertEqual((bridge["width"], bridge["fps"]), (2560, 10))
+        self.assertEqual((bridge["width"], bridge["fps"]), (1920, 5))
         self.assertEqual(bridge["max_gb"], windows.CLIPS_GB)
         camera = self.saved()["cameras"]["driveway"]
         self.assertEqual(camera["detect"]["width"], 1920)
@@ -257,7 +257,7 @@ class SettingsTest(WindowsCase):
         chosen = self.saved()
         chosen["cameras"]["gate"]["detect"] |= {"width": 960, "height": 540}
         files.FRIGATE_CONFIG.write_text(yaml.safe_dump(chosen))
-        for enabled, video, detect in ((True, 1280, 1280), (False, 2560, 1920)):
+        for enabled, video, detect in ((True, 1280, 1280), (False, 1920, 1920)):
             control.CHANGE["/api/cameras/light-video"]({"enabled": enabled})
             self.assertIs(control.quality()["light_video"], enabled)
             bridge = yaml.safe_load(files.TAPO_CONFIG.read_text())
@@ -267,6 +267,35 @@ class SettingsTest(WindowsCase):
             self.assertEqual(found["driveway"]["detect"]["width"], detect)
             # Chosen by the owner
             self.assertEqual(found["gate"]["detect"]["width"], 960)
+
+    def test_an_older_installation_is_brought_up_to_date_once(self):
+        self.patch(cameras, "core_count", lambda: 8)
+        files.save_settings(files.load_settings() | {"mode": "full"})
+        cameras.add_camera("driveway", "192.168.1.50", "secret", "full")
+        cameras.set_quality("driveway", "auto", "full")
+        saved = yaml.safe_load(files.TAPO_CONFIG.read_text())
+        old = saved | {"width": 2560, "height": 1440, "fps": 10}
+        files.TAPO_CONFIG.write_text(yaml.safe_dump(old))
+        config = self.saved()
+        del config["review"]
+        config["objects"]["track"] = ["person", "car", "motorcycle"]
+        files.FRIGATE_CONFIG.write_text("# Mine\n" + yaml.safe_dump(config))
+        self.ran.reset_mock()
+        for _ in range(2):
+            cameras.bring_up_to_date()
+        self.assertEqual(yaml.safe_load(files.TAPO_CONFIG.read_text()), saved)
+        self.assertIn("cow", self.saved()["objects"]["track"])
+        self.assertNotIn("cow", self.saved()["review"]["detections"]["labels"])
+        self.assertIn("# Mine", files.FRIGATE_CONFIG.read_text())
+        restarted = [call.args[0][-1] for call in self.ran.call_args_list]
+        self.assertEqual(restarted, ["secure-home-bridge", "secure-home-frigate"])
+
+    def test_what_the_owner_tracks_stays(self):
+        config = self.saved()
+        config["objects"]["track"] = ["person"]
+        files.FRIGATE_CONFIG.write_text(yaml.safe_dump(config))
+        cameras.bring_up_to_date()
+        self.assertEqual(self.saved()["objects"]["track"], ["person"])
 
     def test_requests_exist_only_inside_the_app(self):
         self.assertTrue(control.READ["/api/ai"]()["plates"])

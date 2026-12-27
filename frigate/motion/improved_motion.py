@@ -203,7 +203,8 @@ class ImprovedMotionDetector(MotionDetector):
         # reduce false positive object detections and CPU usage during high‑motion
         # events. recordings continue to be generated because users expect data
         # while a PTZ camera is moving.
-        if self.calibrating or pct_motion > self.config.lightning_threshold:
+        scene_changed = pct_motion > self.config.lightning_threshold
+        if scene_changed:
             self.calibrating = True
 
         if self.save_images:
@@ -233,7 +234,13 @@ class ImprovedMotionDetector(MotionDetector):
                 ),
             )
 
-        if len(motion_boxes) > 0:
+        if scene_changed:
+            # start over from the new scene. averaging towards it takes seconds, and
+            # calibration only ends once less than 5% of the image moves, so someone
+            # walking close to the camera could keep detection off the whole time.
+            self.avg_frame = resized_frame.astype(np.float32)
+            self.motion_frame_count = 0
+        elif len(motion_boxes) > 0:
             self.motion_frame_count += 1
             if self.motion_frame_count >= 10:
                 # only average in the current frame if the difference persists for a bit

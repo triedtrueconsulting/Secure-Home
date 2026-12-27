@@ -46,6 +46,16 @@ class WatchTest(unittest.TestCase):
         clip.write_bytes(b"video")
         return clip
 
+    def test_animals_do_not_count_as_visits(self):
+        tracked = {"objects": {"track": ["person", "cow", "car", "horse"]}}
+        ask = self.frigate({"events": []})
+        watch.visits({"cameras": {"barn": tracked, "pen": {}}}, 0, 30)
+        self.assertEqual(
+            ask.call_args.kwargs["labels"], "car,motion,person,unknown_device"
+        )
+        watch.visits({}, 0, 30)
+        self.assertEqual(ask.call_args.kwargs["labels"], "all")
+
     def test_lite_mode_mixes_clips_and_wifi_visits(self):
         now = int(time.time())
         files.TAPO_CONFIG.write_text("cameras: {barn: {host: x}, pen: {host: y}}")
