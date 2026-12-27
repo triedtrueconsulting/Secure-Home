@@ -52,6 +52,14 @@ settings, phones, incidents and recordings.
 - Somebody who takes the PC has the recordings. BitLocker or device encryption helps.
 - The installer has no code signature, so Windows shows "Windows protected your PC".
 
+## Cameras that change their address
+
+A router can give a camera a new address, mostly after a power cut. Every 5 minutes the
+engine asks each Tapo camera at its saved address which one it is, which needs no password
+and doesn't wake it. If another one or nobody answers there, it searches the network, saves
+the new address and restarts the camera bridge. A camera has to have answered once at the
+address it was added with. Tried with pretend cameras only.
+
 ## Away from the farm
 
 The phone app also works through [Tailscale](https://tailscale.com), which needs no change to

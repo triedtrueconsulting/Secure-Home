@@ -182,10 +182,32 @@ def remove_camera(name: str, mode: str) -> None:
     cameras = list_cameras()
     if cameras.pop(name, None) is None:
         raise CameraError("There is no camera with that name")
+    # Another camera may get the same name later.
+    ids = files.read_json(files.CAMERA_IDS, {})
+    if ids.pop(name, None):
+        files.write_json(files.CAMERA_IDS, ids)
     _save(cameras, mode)
     if mode == "full":
         _edit_frigate(lambda config: _remove_from_frigate(config, name))
     restart_services(mode)
+
+
+def move(moves: dict[str, tuple[str, str]], mode: str) -> None:
+    """Change addresses. For each camera: the one it had, and its new one."""
+    cameras = list_cameras()
+    # Somebody may have removed or changed a camera during the search.
+    moves = {n: move for n, move in moves.items() if cameras.get(n) == move[0]}
+    if not moves:
+        return
+    for name, (old, new) in moves.items():
+        for other, address in cameras.items():
+            # Two connections to one camera would keep pushing each other out. The
+            # other one isn't there any more, and is found when it answers again.
+            if address == new and other not in moves:
+                cameras[other] = old
+        cameras[name] = new
+    _save(cameras, mode)
+    _restart(["secure-home-clips" if mode == "lite" else "secure-home-bridge"])
 
 
 def ensure_frigate_config() -> None:

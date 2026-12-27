@@ -32,6 +32,7 @@ from . import (
     incidents_view,
     mains,
     overview,
+    moved,
     phones,
     plates_view,
     sounds,
@@ -765,7 +766,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
     threading.Thread(target=health_watch.run, daemon=True).start()
-    if not files.on_windows():
+    if files.on_windows():
+        threading.Thread(target=moved.run, daemon=True).start()
+    else:
         threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 

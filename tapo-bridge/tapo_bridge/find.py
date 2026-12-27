@@ -31,7 +31,12 @@ def read_answer(data: bytes) -> dict[str, str | None] | None:
     if not isinstance(kind, str) or "CAMERA" not in kind.upper():
         return None
     model = find_value(answer, "device_model")
-    return {"model": model if isinstance(model, str) else None}
+    # The same whether the camera sleeps or not, and whatever its address is
+    number = find_value(answer, "mac") or find_value(answer, "device_id")
+    return {
+        "model": model if isinstance(model, str) else None,
+        "id": number.upper() if isinstance(number, str) else None,
+    }
 
 
 def find(networks: list[str]) -> list[dict[str, str | None]]:

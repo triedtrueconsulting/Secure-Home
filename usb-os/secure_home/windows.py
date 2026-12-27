@@ -157,9 +157,10 @@ def progress() -> int | None:
     return files.read_json(PROGRESS, {}).get("percent")
 
 
-def find_cameras() -> list[dict[str, Any]]:
-    """Tapo cameras on the PC's network. Asking does not wake them."""
-    networks = (host() or {}).get("networks", [])
+def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
+    """Tapo cameras on the PC's network, or on these. Asking does not wake them."""
+    if networks is None:
+        networks = (host() or {}).get("networks", [])
     if not networks:
         raise ValueError("This PC is not connected to a network")
     try:
