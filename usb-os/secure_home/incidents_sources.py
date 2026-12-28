@@ -292,6 +292,9 @@ def _event_signal(
 
 
 def _clip_of(moment: float, clips: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The clip that was playing. Between two clips that is the next one, because its
+    first picture is already there."""
+    found = None
     for clip in clips:
         played = clip.get("played_start")
         if played is None:
@@ -302,8 +305,9 @@ def _clip_of(moment: float, clips: list[dict[str, Any]]) -> dict[str, Any] | Non
             <= moment
             <= played + length + AFTER_CLIP_SECONDS
         ):
-            return clip
-    return None
+            if found is None or played > found["played_start"]:
+                found = clip
+    return found
 
 
 def _move_back(signal: Signal, clip: dict[str, Any] | None) -> None:
@@ -333,7 +337,8 @@ def wifi_signals(since: float, now: float) -> list[Signal]:
     for visit in files.read_json(files.WIFI_LOG, []):
         if visit["end"] < since:
             continue
-        going_on = now - visit["end"] <= VISIT_GAP_SECONDS
+        # Further ahead than that is from before the clock was set back.
+        going_on = abs(now - visit["end"]) <= VISIT_GAP_SECONDS
         found.append(
             Signal(
                 key=f"wifi:{visit['start']}",

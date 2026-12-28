@@ -121,9 +121,12 @@ def fits(database) -> dict[str, Fit]:
 
 
 def purge(database, now: float, keep_days: float) -> None:
-    """Delete old log entries, except ones saved with a reported incident."""
+    """Delete old log entries, except ones saved with a reported incident.
+
+    Ones without an end stay, because they are still going on.
+    """
     database.execute(
-        "DELETE FROM events WHERE incident IS NULL AND started < ?",
+        "DELETE FROM events WHERE incident IS NULL AND ended < ?",
         (now - keep_days * 86400,),
     )
 

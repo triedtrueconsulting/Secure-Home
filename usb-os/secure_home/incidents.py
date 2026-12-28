@@ -67,6 +67,9 @@ class Joiner:
         seen = self._ask_frigate(settings, clips, long_look, now)
         plates.remember(self.store, seen)
         found += plates.Names(self.store).apply(seen)
+        # What has gone on for longer than anything is kept, such as a missing pump,
+        # was deleted before and must not start a new incident each time.
+        found = [s for s in found if not s.opens or s.reach(now) >= since]
         touched = self.store.add(found, now)
         self._rate_again_after_changes(now)
         for incident in sorted(touched):

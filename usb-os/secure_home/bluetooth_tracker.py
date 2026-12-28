@@ -81,9 +81,12 @@ class Tracker:
         self.devices: dict[str, dict] = {}
         self.daytime: dict[int, tuple] = {}  # open entries that began by day
         self.last_window = now
+        self.last_wall = 0.0
+        self.last_event = 0
         self.last_save = now
         self.version = None
         self.phones = Recognizer()
+        self.walk: dict | None = None
         self.walk_signals: list[int] = []
         # A power cut leaves entries open, with no way to know when they ended.
         database.execute("UPDATE events SET ended = started WHERE ended IS NULL")
@@ -117,18 +120,23 @@ class Tracker:
         self._read_devices(now)
 
     def _read_devices(self, now: float) -> None:
+        before = self.devices
         rows = self.database.execute("SELECT * FROM devices")
         self.devices = {row["address"]: dict(row) for row in rows}
         for phone, name in self.phones.names.items():
             self.devices[phone] = {"kind": "worker", "name": name}
         self.fits = fits(self.database)
-        self.walk = get_meta(self.database, "walk", None)
+        walk = get_meta(self.database, "walk", None)
+        if walk != self.walk:
+            self.walk, self.walk_signals = walk, []
         for address, device in self.devices.items():
             if device["kind"] == "equipment" and address not in self.equipment:
                 self.equipment[address] = Equipment(last=now, average=device["rssi"])
         for address in list(self.equipment):
             if self._kind(address) != "equipment":
-                del self.equipment[address]
+                item, zone = self.equipment.pop(address), before[address]["zone"]
+                self._close(item.moved, None, zone, self.last_wall)
+                self._close(item.missing, None, zone, self.last_wall)
 
     def _kind(self, address: str) -> str | None:
         device = self.devices.get(address)
@@ -139,7 +147,7 @@ class Tracker:
     def window(self, heard: dict[str, list[Report]], now: float, wall: float) -> None:
         """`heard` has a key for every zone that was listening, even if quiet."""
         elapsed = min(now - self.last_window, 60)
-        self.last_window = now
+        self.last_window, self.last_wall = now, wall
         self._load_devices(now)
         heard = self.phones.label(heard)
         self._watch_zones(heard, now, wall)
@@ -411,11 +419,15 @@ class Tracker:
         unknown = kind in ("unknown", "private")
         by_day = unknown and not self._loud_hours(wall)
         outcome = "log" if kind == "known" or by_day else self._outcome()
-        event = self.database.execute(
-            "INSERT INTO events (kind, name, started, peak, zone, count, outcome)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (kind, name, wall, peak, zone, count, outcome),
-        ).lastrowid
+        # Removing a person deletes entries. A number that was used before could still
+        # belong to something that is going on.
+        newest = self.database.execute("SELECT max(id) FROM events").fetchone()[0]
+        self.last_event = event = max(self.last_event, newest or 0) + 1
+        self.database.execute(
+            "INSERT INTO events (id, kind, name, started, peak, zone, count, outcome)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (event, kind, name, wall, peak, zone, count, outcome),
+        )
         if by_day:  # an alert if it is still here at night
             self.daytime[event] = (kind, peak, zone, name)
         if outcome == "alert":

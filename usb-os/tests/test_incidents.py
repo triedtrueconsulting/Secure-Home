@@ -246,6 +246,15 @@ class SourcesTest(Case):
         self.assertIn("20 minutes later", found.correction)
         self.assertIn("95 seconds behind", found.correction)
 
+    def test_clips_played_one_after_the_other(self):
+        # The next clip's first picture shows for a while before its time is noted.
+        played = NIGHT + 20 * MINUTE
+        self.add_clip("pen", "a.mp4", NIGHT, NIGHT + 30, played)
+        self.add_clip("pen", "b.mp4", NIGHT + 300, NIGHT + 330, played + 39)
+        last, first = self.signals(self.event(played + 28), self.event(played + 37))
+        self.assertEqual((last.data["clip"], last.start), ("a.mp4", NIGHT + 28))
+        self.assertEqual((first.data["clip"], first.start), ("b.mp4", NIGHT + 300))
+
     def test_waits_for_the_bridge_to_note_the_clip(self):
         self.add_clip("pen", "c.mp4", NIGHT, NIGHT + 30, None)
         event = self.event(NIGHT + 1200)
@@ -502,6 +511,17 @@ class WholeTest(Case):
         )
         self.joiner.alert(self.rows()[0]["id"], DAY + 90)
         self.assertEqual(incidents.alerts.send.call_count, 2)
+
+    def test_what_goes_on_for_longer_than_a_week_does_not_come_back(self):
+        attack = {"id": 1, "kind": "blocked", "start": NIGHT, "end": None}
+        attack |= {"place": "House", "title": "T"}
+        files.write_json(incidents_sources.WIFI_EVENTS, [attack])
+        self.joiner.look(NIGHT + 60)
+        self.assertEqual(len(self.rows()), 1)
+        self.joiner._last_long_look = -float(incidents.LONG_LOOK_SECONDS)
+        self.joiner.look(NIGHT + 8 * 86400)
+        self.joiner.look(NIGHT + 8 * 86400 + 15)
+        self.assertEqual(self.rows(), [])
 
     def test_silent_mode_and_old_news_send_nothing(self):
         self.wifi(NIGHT, enrolled_nearby=["Sam"])
