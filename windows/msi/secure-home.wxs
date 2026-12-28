@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An .msi that runs the ordinary installer, so both install, update and remove the same
+     program. Based on electron-builder's msiWrapped, which needs .NET to build. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Secure Home" Version="$(var.Version)" Language="1033"
+      Manufacturer="Tried True Consulting" UpgradeCode="C41BA0A5-3C2C-4F0F-9D83-6A2E0D8E7B15">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+        Description="Secure Home $(var.Version)" />
+    <Media Id="1" Cabinet="empty.cab" EmbedCab="yes" />
+    <Condition Message="Secure Home needs 64-bit Windows 10 or newer.">Installed OR (VersionNT64 AND VersionNT &gt;= 603)</Condition>
+
+    <!-- build.sh adds the step that runs it, which wixl can't write. -->
+    <Binary Id="Installer" SourceFile="$(var.Installer)" />
+    <!-- As the person, who has to go on with the setup in the app. -->
+    <CustomAction Id="SetAppPath" Property="AppPath" Value="[ProgramFiles64Folder]Secure Home\Secure Home.exe" />
+    <CustomAction Id="OpenApp" Property="AppPath" ExeCommand=""
+        Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="TempFolder">
+        <Component Id="Empty" Guid="6A7A3C0B-5C0E-4B53-9B59-0E0F6C1D9A42">
+          <CreateFolder />
+        </Component>
+      </Directory>
+    </Directory>
+    <!-- Level 0 leaves nothing to install, so Windows doesn't list this .msi as a second
+         program. Removing Secure Home then works as after the ordinary installer, and the
+         same .msi can be opened again. -->
+    <Feature Id="Nothing" Level="0">
+      <ComponentRef Id="Empty" />
+    </Feature>
+
+    <InstallExecuteSequence>
+      <Custom Action="SetAppPath" After="InstallFinalize" />
+      <Custom Action="OpenApp" After="SetAppPath">UILevel &gt;= 4</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
