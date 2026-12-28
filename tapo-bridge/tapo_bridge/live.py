@@ -91,6 +91,9 @@ class LiveView:
             if path.stat().st_size and save(path, finished):
                 self._store.add(finished, clip)
             path.unlink()
+        # A copy from the card that was cut short is fetched again.
+        for path in self._store.incoming.iterdir():
+            path.unlink()
 
     def seconds_left(self) -> float:
         """How long a view may last now, given the past hour's use."""
