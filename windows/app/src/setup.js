@@ -160,7 +160,8 @@ class Setup {
   async #updateProgram() {
     const { wsl } = this.parts;
     const known = await wsl.run(wsl.inside("/bin/cat", "/usr/lib/secure-home/version"), { timeout: 180_000 });
-    if (known.code === 0 && known.output === this.version) return;
+    // Windows can add warnings of its own, for example about a proxy.
+    if (known.code === 0 && known.output.split(/\r?\n/).includes(this.version)) return;
     const input = fs.createReadStream(path.join(this.resources, "payload.tar.gz"));
     const { code, output } = await wsl.run(wsl.inside("/bin/sh", "-c", UNPACK, "unpack", this.version), { input, timeout: 600_000 });
     input.destroy();
