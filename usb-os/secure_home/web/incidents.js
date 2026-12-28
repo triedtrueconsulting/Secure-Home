@@ -93,9 +93,13 @@ export function mount(root) {
 
   async function refresh() {
     if (editing) return;
-    page = await ask("");
-    const incident = chosen && (await ask(`/${chosen}`).catch(() => null));
-    if (chosen && !incident) chosen = null;
+    const wanted = chosen;
+    const answer = await ask("");
+    const incident = wanted && (await ask(`/${wanted}`).catch(() => null));
+    // Something else was opened while waiting. A late answer must not replace it.
+    if (editing || wanted !== chosen) return;
+    page = answer;
+    if (!incident) chosen = null;
     const now = JSON.stringify([page, incident, all]);
     const typing = root.contains(document.activeElement) && document.activeElement.matches("input, textarea, select");
     if (now === shown || typing || root.querySelector("video")) return;
