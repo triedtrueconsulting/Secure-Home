@@ -219,6 +219,18 @@ class TrackerTest(Tracking):
         self.hear(fixed(TV, -60))
         self.assertIsNotNone(self.events("missing")[0]["ended"])
 
+    def test_removed_equipment_is_no_longer_missing(self):
+        self.start()
+        self.enroll(TV, "equipment", "Pump", rssi=-60)
+        self.hear(windows=370)
+        self.assertIsNone(self.events("missing")[0]["ended"])
+        other = bluetooth_store.connect()
+        other.execute("DELETE FROM devices")
+        other.close()
+        self.hear()
+        (missing,) = self.events("missing")
+        self.assertEqual((missing["ended"], missing["zone"]), (self.wall, HOME))
+
     def test_rotating_addresses_are_counted_not_followed(self):
         self.start(learn_hours=1)
         # The household phone changes address every 15 minutes.
@@ -297,12 +309,32 @@ class ViewTest(Tracking):
         self.hear(fixed(TAG), windows=3)
         self.hear(windows=80)
         self.hear(fixed(TAG), windows=3)
+        self.hear(windows=80)
         first = self.events()[0]["id"]
         with self.assertRaises(ValueError):
             bluetooth_view.act("save", {"id": first, "incident": " "})
         bluetooth_view.act("save", {"id": first, "incident": "Report 12"})
         bluetooth_store.purge(self.database, self.wall + 8 * 86400, 7)
         self.assertEqual([e["id"] for e in self.events()], [first])
+
+    def test_what_is_still_going_on_is_not_deleted(self):
+        self.start()
+        self.enroll(TV, "equipment", "Pump", rssi=-60)
+        self.hear(windows=370)
+        bluetooth_store.purge(self.database, self.wall + 8 * 86400, 7)
+        self.assertEqual(len(self.events("missing")), 1)
+
+    def test_the_number_of_a_deleted_entry_is_not_used_again(self):
+        self.start()
+        self.enroll(TAG)
+        self.hear(fixed(TAG), windows=3)
+        (device,) = bluetooth_view.view()["devices"]
+        bluetooth_view.act("remove", {"id": device["id"]})
+        stranger = fixed("C0:00:00:00:00:77")
+        self.hear(stranger, windows=2)
+        self.hear(stranger, fixed(TAG), windows=100)
+        self.assertEqual([e["ended"] for e in self.events()], [None, None])
+        self.assertGreater(self.events()[0]["id"], 1)
 
     def test_turning_silent_mode_on_is_told_to_phones_once(self):
         for wanted in (True, True, False):
@@ -427,6 +459,12 @@ class WalkTest(Tracking):
         self.walk(200, None)
         self.assertFalse(bluetooth_view.view()["walk_result"]["worked"])
         self.assertEqual(self.database.execute("SELECT * FROM ranges").fetchall(), [])
+
+    def test_starting_again_forgets_the_walk_before(self):
+        self.begin()
+        self.walk(10, -50, windows=10)
+        self.walk(90, -84, windows=1)
+        self.assertEqual(self.tracker.walk_signals, [])
 
     def test_bad_requests(self):
         self.begin()

@@ -83,6 +83,9 @@ test("changes nothing when it is up to date, and replaces an older program", asy
   const current = prepare(t, { engine: true, version: "two" });
   await current.setup.run(() => {});
   assert.deepEqual(current.did, []);
+  const warned = prepare(t, { engine: true, version: "wsl: A localhost proxy configuration was detected\ntwo" });
+  await warned.setup.run(() => {});
+  assert.deepEqual(warned.did, []);
   const older = prepare(t, { engine: true, version: "one" });
   await older.setup.run(() => {});
   assert.deepEqual(older.did, ["unpack"]);

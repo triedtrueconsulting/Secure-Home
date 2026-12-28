@@ -238,6 +238,34 @@ class ListenTest(unittest.TestCase):
         self.run_air(air)
         self.assertGreater(len(air.turns), 10)
 
+    def test_notices_everything_again_after_the_clock_was_set_back(self):
+        hour = 3600
+        air = Air(2 * hour)
+        self.farm_network(air, (0, 2 * hour))
+        heard = radio(-60) + header(0x40, 0, EVERYONE, STRANGER, EVERYONE)
+        air.add(0, 2 * hour, 5, 6, lambda _: heard)
+        receive, jumps = air.receive, []
+
+        def receive_and_jump(listener):
+            if air.now > START + 1200 and not jumps:
+                jumps.append(air.now)
+                back = START - 5 * hour
+                air.now, air.end = back, back + 1500
+                air.script.clear()
+                began = back - START
+                # Jammed after a while, and the stranger is still there at first.
+                self.farm_network(air, (began, began + 900))
+                air.add(began, began + 300, 5, 6, lambda _: heard)
+            return receive(listener)
+
+        air.receive = receive_and_jump
+        (event,) = self.run_air(air)
+        self.assertEqual(event["kind"], "blocked")
+        self.assertLess(event["start"], START - 4 * hour)
+        visits = files.read_json(files.WIFI_LOG, [])
+        self.assertEqual(len(visits), 2)
+        self.assertLess(visits[1]["end"], START - 4 * hour)
+
     def test_silent_mode_logs_without_alerting(self):
         self.silent = True
         air = Air(1200)

@@ -56,6 +56,8 @@ MIN_SIGNALS = 3
 VISIT_GAP_SECONDS = 300
 # Loading the adapter's program after it is plugged in
 ADAPTER_START_SECONDS = 5
+# The clock going back further than this is no small correction.
+CLOCK_JUMP_SECONDS = 60
 SO_ATTACH_FILTER = 26
 SO_TIMESTAMPNS = 35
 ETH_P_ALL = 3
@@ -322,7 +324,12 @@ class Guard:
 
     def __init__(self, settings: dict[str, Any], now: float) -> None:
         self._settings = settings
-        wifi = settings["wifi"]
+        self.start_over(now)
+
+    def start_over(self, now: float) -> None:
+        """Forget everything. Also after the clock was set back, or nothing would be
+        noticed until the times that are remembered have passed again."""
+        wifi = self._settings["wifi"]
         self.log = EventLog(files.WIFI_EVENTS, wifi["keep_days"])
         self.log.close_left_open()
         self.events = Events(self._report)
@@ -332,7 +339,9 @@ class Guard:
 
     def check(self, now: float, watch: Watch | None = None) -> None:
         """Once a minute, with or without a listening adapter."""
-        # Further ahead than a minute means that the clock was set back.
+        # It is never more than a minute ahead, unless the clock was set back.
+        if self._next_check > now + 60 + CLOCK_JUMP_SECONDS:
+            self.start_over(now)
         if now < self._next_check <= now + 60:
             return
         self._next_check = now + 60
@@ -413,6 +422,14 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
     while True:
         now = time.time()
         if turn_started > now + 1:  # the clock was set back
+            if turn_started > now + CLOCK_JUMP_SECONDS:
+                logger.info("The clock was set back, starting over")
+                if watch.visit:
+                    log.save(watch.visit)
+                watch = Watch(settings["wifi"]["min_signal"], watch.own_networks)
+                guard.start_over(now)
+                protect = guard.protect
+                channel = None
             next_channel = next_minute = 0.0
             turn_started = now
         if now >= next_channel:

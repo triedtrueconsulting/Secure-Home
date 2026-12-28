@@ -10,7 +10,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tapo_bridge import live, traffic
 from tapo_bridge import player as player_module
@@ -318,9 +318,12 @@ class RecordingTest(unittest.TestCase):
     def test_a_power_cut_does_not_lose_the_recording(self):
         leftover = self.store.incoming / "live-1700000000123456789.ts"
         leftover.write_bytes(self.video)
+        half = self.store.incoming / "whole.mp4"
+        half.write_bytes(b"cut short")
         LiveView(self.camera, 20, self.store)
         self.assertEqual(self.store.pending_clips()[0].start, 1700000000)
         self.assertFalse(leftover.exists())
+        self.assertFalse(half.exists())
 
     def test_finds_full_pictures_in_both_video_types(self):
         for codec in ("libx264", "libx265"):
@@ -376,6 +379,16 @@ class RecordingTest(unittest.TestCase):
         self.assertFalse(notice["recording"])
         with urllib.request.urlopen(f"{url}?after={notice['id']}&wait=0") as answer:
             self.assertEqual(json.load(answer), [])
+
+    def test_movement_is_told_even_if_the_storage_fails(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        board, alert = MotionBoard(), Mock()
+        motion_handler("barn", Mock(side_effect=OSError(5)), board, alert)()
+        (notice,) = board.after(0, 0)
+        self.assertFalse(notice["recording"])
+        self.assertIn("storage", notice["reason"])
+        alert.assert_called_once()
 
 
 class CardTest(unittest.TestCase):

@@ -3,11 +3,13 @@
 The folders are the queue, so a restart neither loses nor skips a clip.
 """
 
+import contextlib
 import json
 import logging
 import os
 import re
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -54,6 +56,8 @@ class ClipStore:
             directory.mkdir(parents=True, exist_ok=True)
         self._cursor_file = folder / "cursor"
         self._history_file = folder / "playback.jsonl"
+        # The player adds to the history while old lines are being deleted.
+        self._history_lock = threading.Lock()
 
     @property
     def cursor(self) -> int:
@@ -116,7 +120,7 @@ class ClipStore:
         os.replace(self.pending / clip.filename, self.played / clip.filename)
 
     def _note(self, line: bytes) -> None:
-        with self._history_file.open("a+b") as history:
+        with self._history_lock, self._history_file.open("a+b") as history:
             # A power cut or a full drive can leave half a line at the end.
             if history.tell():
                 history.seek(-1, os.SEEK_END)
@@ -132,15 +136,15 @@ class ClipStore:
         Clips that Frigate has not seen are never deleted. Returns False when
         those alone fill the space.
         """
-        used = sum(path.stat().st_size for path in self.pending.glob("*.mp4"))
-        played = [(path, path.stat().st_size) for path in self.played.glob("*.mp4")]
+        used = sum(size for _, size in _sizes(self.pending))
+        played = _sizes(self.played)
         used += sum(size for _, size in played)
         played.sort(key=lambda item: Clip.from_file(item[0]))
         free = shutil.disk_usage(self.played).free
         for path, size in played:
             if used < max_bytes and free >= MIN_FREE_BYTES:
                 break
-            path.unlink()
+            path.unlink(missing_ok=True)
             used -= size
             free += size
         return used < max_bytes
@@ -150,16 +154,26 @@ class ClipStore:
         limit = time.time() - days * 86400
         for path in self.played.glob("*.mp4"):
             if Clip.from_file(path).end < limit:
-                path.unlink()
+                path.unlink(missing_ok=True)
 
-        if not self._history_file.exists():
-            return
-        lines = self._history_file.read_text(errors="replace").splitlines()
-        kept = [line for line in lines if _recorded_end(line) >= limit]
-        if len(kept) != len(lines):
-            temporary = self._history_file.with_suffix(".tmp")
-            temporary.write_text("".join(f"{line}\n" for line in kept))
-            os.replace(temporary, self._history_file)
+        with self._history_lock:
+            if not self._history_file.exists():
+                return
+            lines = self._history_file.read_text(errors="replace").splitlines()
+            kept = [line for line in lines if _recorded_end(line) >= limit]
+            if len(kept) != len(lines):
+                temporary = self._history_file.with_suffix(".tmp")
+                temporary.write_text("".join(f"{line}\n" for line in kept))
+                os.replace(temporary, self._history_file)
+
+
+def _sizes(folder: Path) -> list[tuple[Path, int]]:
+    """The clips in a folder. The player can move one away at any moment."""
+    found = []
+    for path in folder.glob("*.mp4"):
+        with contextlib.suppress(FileNotFoundError):
+            found.append((path, path.stat().st_size))
+    return found
 
 
 def _recorded_end(line: str) -> float:

@@ -47,11 +47,15 @@ export function mount(root, { openIncident, openCase, startCase }) {
   async function refresh(vehicles) {
     log = vehicles ?? log;
     if (editing) return;
-    page = await ask("");
-    const one = chosen && (await ask(`/${chosen}`).catch(() => null));
+    const open = chosen;
+    const answer = await ask("");
+    const one = open && (await ask(`/${open}`).catch(() => null));
+    // Something else was opened while waiting. A late answer must not replace it.
+    if (editing || open !== chosen) return;
+    page = answer;
     const now = JSON.stringify([page, one, chosen ? null : log, everything, wanted, note]);
     const typing = root.contains(document.activeElement) && document.activeElement.matches("input, textarea, select");
-    if (editing || now === shown || typing || root.querySelector("video")) return;
+    if (now === shown || typing || root.querySelector("video")) return;
     shown = now;
     root.replaceChildren(...(one ? drawPage(one) : chosen ? drawGone() : drawList()));
   }

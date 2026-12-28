@@ -68,6 +68,21 @@ class TestClipStore(unittest.TestCase):
         self.assertNotIn("clock_error", self.history()[0])
         self.assertTrue((self.store.played / "100-130.mp4").exists())
 
+    def test_a_clip_that_is_played_while_making_room(self):
+        self.add(Clip(100, 130))
+        self.add(Clip(200, 230))
+        look = Path.stat
+        waiting = [Clip(100, 130)]
+
+        def stat(path, **options):
+            if waiting and path.name == waiting[0].filename:
+                self.store.finish(waiting.pop(), 5000)
+            return look(path, **options)
+
+        with patch.object(Path, "stat", stat):
+            self.assertTrue(self.store.make_room(1000))
+        self.assertEqual(self.store.pending_clips(), [Clip(200, 230)])
+
     def test_only_old_played_clips_are_deleted(self):
         now = int(time.time())
         old, recent = Clip(100, 130), Clip(now - 60, now - 30)

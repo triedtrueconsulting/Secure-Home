@@ -1,9 +1,12 @@
 """Tell whoever is waiting, at once, that a camera noticed motion."""
 
+import logging
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+
+logger = logging.getLogger(__name__)
 
 MAX_WAIT_SECONDS = 50
 # Numbers further ahead than this are from before the clock was set back.
@@ -55,7 +58,13 @@ def motion_handler(
     """What to do when a camera wakes up. Must not hold up the watcher."""
 
     def on_motion() -> None:
-        board.post(camera, record())
+        try:
+            reason = record()
+        except OSError:
+            # Whoever is waiting must still hear about the movement.
+            logger.exception("%s: could not start recording", camera)
+            reason = "This computer's storage has a problem"
+        board.post(camera, reason)
         if alert:
             threading.Thread(target=alert, daemon=True).start()
 

@@ -101,7 +101,9 @@ export function mount(root, { openIncident, openPlate }) {
 
   async function refresh() {
     if (form) return;
-    page = await ask("");
+    const answer = await ask("");
+    if (form) return; // opened while waiting
+    page = answer;
     const now = JSON.stringify([page, chosen]);
     const typing = root.contains(document.activeElement) && document.activeElement.matches("input, textarea, select");
     if (now === shown || typing) return;
