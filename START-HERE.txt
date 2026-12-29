@@ -1,0 +1,38 @@
+SECURE-HOME ON THE ASUS LAPTOP
+
+NEW INSTALLATION
+This erases the laptop's drive, including Windows. Copy off anything you want
+to keep first. The USB stick is erased too.
+
+1. Open secure-home.iso in Rufus (https://rufus.ie), pick the USB stick and press
+   Start. If Rufus asks, choose DD Image mode.
+2. Put the stick in the laptop with the charger plugged in. Turn it on, press Esc
+   repeatedly and choose the stick.
+3. Pick your time zone, then choose Erase and install.
+4. When it says it is installed, take the stick out. The laptop restarts and opens
+   the dashboard by itself.
+
+If the installation is interrupted, start from the stick again and repeat steps 2 to 4.
+
+SECURE-HOME IS ALREADY ON THE LAPTOP
+Do steps 1 and 2, then choose "Update it, and keep the clips and settings".
+Nothing is erased on the laptop.
+
+LATER UPDATES
+Copy the new secure-home.iso onto any USB stick and plug it into the running
+laptop. On the System page, press "Look for an update on a USB stick", then
+Install. If a new version doesn't work, the laptop goes back to the old one.
+
+AFTER INSTALLING
+
+- Alfa adapter: plug it in.
+- Internet: a network cable, a USB network adapter or a phone with USB tethering.
+- Cameras: in the Tapo app, connect each one to the Wi-Fi SecureHome-Cameras. Its
+  password is on the System page. Then add the camera on that page.
+- Phone app: connect the phone to the same Wi-Fi, install secure-home.apk, then
+  choose Connect a phone on the System page and follow the steps.
+- Try one camera for one night before you rely on it.
+- Keep the charger plugged in. If the laptop loses power, the screen and the phone
+  app say so. If its battery runs empty, turn it on again yourself.
+
+If it says no built-in drive was found, nothing was changed.
