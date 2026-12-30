@@ -42,6 +42,8 @@ FIRST_RETRY_SECONDS = 3
 FIRST_TRIES = 5
 # A right password can fail once, when the signal is weak.
 REFUSALS = 2
+# A search can miss a router, because the card listens on each channel only briefly.
+SEARCHES = 4
 CONNECT_SECONDS = 45
 
 NOT_FOUND = (
@@ -317,20 +319,22 @@ def _make_room(settings: dict[str, Any]) -> str:
     if not (CARDS / SECOND).exists():
         phy = (CARDS / settings["card"] / "phy80211" / "name").read_text().strip()
         _run("iw", "phy", phy, "interface", "add", SECOND, "type", "managed")
-        _run("nmcli", "device", "set", SECOND, "managed", "yes")
+    # NetworkManager would keep the card busy with searches of its own.
+    _run("nmcli", "device", "set", SECOND, "managed", "no")
     _run("ip", "link", "set", SECOND, "up")
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
-    for _ in range(3):  # another program may be searching at this moment
-        scan = _run("iw", "dev", SECOND, "scan", "freq", *frequencies)
-        # The second search asks for the hidden name. The first is for the others.
-        asked = _run(
+    for _ in range(SEARCHES):
+        # Routers with a hidden name only answer when they are asked for it.
+        scan = _run(
             "iw", "dev", SECOND, "scan", "freq", *frequencies, "ssid", settings["name"]
         )
-        if found := read_scan(scan.stdout + asked.stdout, settings["name"]):
+        if found := read_scan(scan.stdout, settings["name"]):
             break
-        time.sleep(1)
+        if scan.returncode:  # another search may be going on
+            logger.info("The search did not start: %s", scan.stderr.strip())
+        time.sleep(2)
     else:
-        raise RouterError(NOT_FOUND_SHARED)
+        raise RouterError(FAILED if scan.returncode else NOT_FOUND_SHARED)
     _signal, bssid, channel = found[0]
     if channel > LAST_CHANNEL:
         raise RouterError(HIGH_CHANNEL)
