@@ -166,7 +166,7 @@ function checkCamera(camera, status, overview) {
 }
 
 /** Whether every camera and sensor is working. good is null when it is neither. */
-function checks(status, overview, cameras) {
+export function checks(status, overview, cameras) {
   const rows = cameras.map((camera) => checkCamera(camera, status, overview));
   if (status.mode !== "lite") {
     rows.push({ name: "Frigate", good: status.frigate === "running" ? true : null, text: capital(status.frigate) });

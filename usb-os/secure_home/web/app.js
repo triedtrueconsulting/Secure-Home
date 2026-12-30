@@ -652,7 +652,8 @@ async function open(name) {
 /** Open the camera that movement has just woken. Someone who is typing keeps their page. */
 async function showMotion() {
   const { motion_live: motion } = status;
-  if (!motion || motion.id === motionShown) return;
+  // With a TV connected, that is where it opens.
+  if (!motion || motion.id === motionShown || status.tv) return;
   const busy = document.activeElement?.matches("input, textarea, select") || document.querySelector("video:not([hidden])[src]");
   $("#watch-live").hidden = !busy;
   if (busy) return;

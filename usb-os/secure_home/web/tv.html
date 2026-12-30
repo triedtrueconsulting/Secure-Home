@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Secure Home TV</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="tv.css">
+<body>
+<div id="screen">
+  <header>
+    <div>
+      <h1 id="title">Starting</h1>
+      <p id="under"></p>
+    </div>
+    <div id="clock"><time></time><p></p></div>
+  </header>
+  <div id="stage">
+    <div id="cameras"></div>
+    <div id="picture" hidden></div>
+    <aside id="facts" hidden></aside>
+  </div>
+  <footer>
+    <section><h2>Last 24 hours</h2><ul id="log"></ul></section>
+    <section><h2>Cameras and sensors</h2><ul id="checks"></ul></section>
+  </footer>
+</div>
+<!-- The control center can be restarting while this loads. -->
+<script src="tv.js" type="module" onerror="setTimeout(() => location.reload(), 3000)"></script>
+</body>
+</html>
