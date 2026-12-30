@@ -1,6 +1,6 @@
 # Tapo bridge
 
-Gets video from Tapo battery and solar cameras (such as the C425) into Frigate, so Frigate can look for people, faces, vehicles and plates in it.
+Gets video from Tapo battery and solar cameras (such as the C410 and C425) into Frigate, so Frigate can look for people, faces, vehicles and plates in it.
 
 These cameras have no RTSP feed. They sleep, and wake up on motion. When one wakes up, the bridge opens its live video over your own network, records it, and shows it to Frigate at the same time, as if it came from an ordinary camera. A microSD card in the camera is optional.
 
@@ -23,13 +23,13 @@ A sleeping camera answers one kind of network message without waking up. The bri
 - **On any other network,** it sends the question every 3 seconds. Set `watch_seconds` higher if the battery drops too fast.
 - **If the camera doesn't answer the question,** a burst of traffic after a quiet minute counts as motion. That only works on this computer's own Wi-Fi. Without that and without a card, the bridge has no way to notice motion.
 
-The question was [worked out by the owner of a C460](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1503). Whether a C425 answers it, and how much battery that uses, is not known yet. Watch the battery level for the first week. `watch_seconds: 0` turns noticing off, and with it recording from live video.
+The question was [worked out by the owner of a C460](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control/issues/1503). Whether a C410 or C425 answers it, and how much battery that uses, is not known yet. Watch the battery level for the first week. `watch_seconds: 0` turns noticing off, and with it recording from live video.
 
 ## Recording
 
 - **Length:** 30 seconds. Change it with `record_seconds`, up to 120. If the camera is still awake 20 seconds later, or wakes up again, another recording starts.
 - **Animals:** after three recordings within an hour, further ones last 15 seconds. The camera still records every time it wakes up, so a person who comes after a herd is not missed. Only at 50% battery or less, it also leaves up to a minute between those short recordings.
-- **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. If animals woke the camera without a break for ten hours, that could use roughly a quarter of a charge in a night (an estimate). The solar panel comes on top of that.
+- **Battery:** nothing is recorded below `min_battery`. From [Tapo's own figures](https://www.tapo.com/uk/product/smart-camera/tapo-c425/) (300 days at 230 seconds a day), a full charge of a C425 is roughly 16 to 19 hours of video, so 30 seconds is about 0.05%. For the C410, [their figures](https://www.tp-link.com/uk/products/details/tapo-c410.html) (180 days at 250 seconds a day) come to about 12.5 hours, or 0.07%. If animals woke the camera without a break for ten hours, that could use roughly a quarter of a charge in a night (an estimate). The solar panel comes on top of that.
 - **Sound** is not recorded.
 
 ### Lower quality to save battery
@@ -40,7 +40,7 @@ Add `quality` to a camera in `config.yml`:
 - `auto`: the camera's smaller live picture while the battery is at 50% or less, and the best one otherwise.
 - `low`: always the smaller picture.
 
-TP-Link [recommends a lower resolution](https://www.tp-link.com/uk/support/faq/3598) for a longer battery life, but gives no numbers, and how much this saves on a C425 has not been measured. Faces and plates can't be expected to be readable in the smaller picture, and people far away are easier to miss. `recording` on the status page shows the picture size and megabytes per minute of the last recording. If a camera doesn't send the smaller picture, the bridge records in full quality instead, says so in the warnings, and tries again a day later.
+TP-Link [recommends a lower resolution](https://www.tp-link.com/uk/support/faq/3598) for a longer battery life, but gives no numbers, and how much this saves has not been measured. Faces and plates can't be expected to be readable in the smaller picture, and people far away are easier to miss. `recording` on the status page shows the picture size and megabytes per minute of the last recording. If a camera doesn't send the smaller picture, the bridge records in full quality instead, says so in the warnings, and tries again a day later.
 
 Clips from a microSD card keep the camera's own quality. Shorter recordings (`record_seconds`) save battery too, without a worse picture.
 
@@ -129,7 +129,7 @@ You need Frigate running in Docker, and the camera on the same network.
              roles: [detect, record]
        detect:
          enabled: true
-         width: 2560
+         width: 2560 # like width and height in config.yml
          height: 1440
          fps: 5
        objects:

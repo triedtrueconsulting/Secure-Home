@@ -101,7 +101,7 @@ function weather({ camera: [coldest, hottest], charge: [freezing], room: [cold, 
     make("h2", { textContent: "Cold and heat" }),
     make("table", { className: "notes" }, make("tbody", {}, ...rows.map((cells) =>
       make("tr", {}, ...cells.map((text) => make("td", { textContent: text })))))),
-    make("p", { className: "hint", textContent: "The camera limits are TP-Link's for the C425. Bring a cold camera indoors and let it warm up before you charge it. A camera's temperature is measured inside its battery, only when the camera is awake anyway." }));
+    make("p", { className: "hint", textContent: "The camera limits are TP-Link's for the C410 and C425. Bring a cold camera indoors and let it warm up before you charge it. A camera's temperature is measured inside its battery, only when the camera is awake anyway." }));
 }
 
 function group(title, rows, ...more) {
