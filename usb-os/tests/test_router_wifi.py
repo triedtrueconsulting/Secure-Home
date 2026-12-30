@@ -216,6 +216,8 @@ class TestConnecting(unittest.TestCase):
         self.patch(router_wifi, "join", missing)
         router_wifi.run()
         self.assertEqual(len(tries), 20)
+        now = router_wifi.files.read_json(router_wifi.NOW, {})
+        self.assertEqual(now["problem"], router_wifi.LOST)
         self.assertEqual(camera_net.load(), self.cameras)
 
     def test_a_router_with_the_cameras_addresses(self):

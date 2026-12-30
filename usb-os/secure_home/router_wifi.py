@@ -53,6 +53,7 @@ NOT_FOUND = (
 NOT_FOUND_SHARED = (
     f"{NOT_FOUND}, or the router may only use 5 GHz. This needs its 2.4 GHz Wi-Fi"
 )
+LOST = "The router's Wi-Fi is not heard. The router may be off"
 REFUSED = "The router refused the password. Type it again"
 FAILED = "The router did not let this computer in. Try again in a minute"
 HIGH_CHANNEL = (
@@ -439,6 +440,8 @@ def run() -> None:
                 return
             time.sleep(FIRST_RETRY_SECONDS)
             continue
+        if problem.startswith(NOT_FOUND):  # the name was right before
+            problem = LOST
         if lost != problem:
             logger.warning("Not connected to the router: %s", problem)
             lost = problem

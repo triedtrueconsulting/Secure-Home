@@ -112,7 +112,7 @@ What happens depends on the Wi-Fi cards, and the page says which applies before 
 Many Atheros cards can do both, and Realtek's RTL8723BE can't, going by their Linux drivers. A network cable to the router avoids all of this.
 
 - **If it doesn't work,** such as after a wrong password, everything goes back to how it was, and the page says why.
-- **Afterwards** the computer connects by itself after a restart, and tries again every minute while the router is off.
+- **Afterwards** the computer connects by itself after a restart, and tries again every minute while the router is off. With one card for both, the cameras drop out for about 10 seconds when the router goes off.
 - **Reserve its address** in the router's settings, because phones and the TrueNAS use it. A camera with a new address is found again by itself within about 5 minutes.
 - **What the router's network can reach** is only the phone app's service, which needs a code. Devices there can't reach the cameras on the camera Wi-Fi, and those cameras can't reach them.
 - **Devices on your router** don't count as unknown in the Wi-Fi watch.
