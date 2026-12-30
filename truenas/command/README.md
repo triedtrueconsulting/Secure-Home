@@ -11,7 +11,9 @@ The laptop stays the main computer. It records, and it is the only one that conn
 
 It needs neither Frigate nor the [Secure-Home app for TrueNAS](../README.md), and about 40 MB of memory.
 
-**Status: not yet run on a real TrueNAS or with real cameras.** It was tested with Docker Compose on an ordinary Linux computer, with the laptop's real programs and three pretend cameras, in Chromium. Not tried: live view on an iPhone or in Safari, which may not show it. The clips are sent in the way that Safari needs.
+Phones with the [Secure Home app](../../android/README.md) can connect to it too, for alerts, clips and live video. Away from home they come through an encrypted tunnel.
+
+**Status: not yet run on a real TrueNAS or with real cameras.** It was tested with Docker Compose on an ordinary Linux computer, with the laptop's real programs and three pretend cameras, in Chromium. Not tried: live view on an iPhone or in Safari, which may not show it. The clips are sent in the way that Safari needs. The app's own tests also pass through this command center. The tunnel was tried with a stand-in for Tailscale's sign-in server, not with Tailscale itself or a real phone.
 
 ## Install
 
@@ -23,6 +25,30 @@ You need TrueNAS 24.10 or newer, with an apps pool chosen on the **Apps** page. 
 
 In your router, reserve the addresses of both, so that they stay the same. If the laptop gets another one, enter it under **Settings** on the page.
 
+## Connect a phone
+
+1. Install the Secure Home app on the phone, and put the phone on your own Wi-Fi.
+2. On the page, open **Settings** and choose **Connect a phone**.
+3. Enter the address and the code in the app. If the app is already connected to the laptop, choose **Disconnect this phone** in it first. It listens to one computer at a time.
+
+The phone gets every alert of the laptop, and is also told when the laptop stops answering.
+
+## Away from home
+
+The tunnel is [Tailscale](https://tailscale.com), which encrypts everything between your own devices and needs no change in the router. Only devices signed in to your Tailscale account can use it, and it leads to this page and the phone service, nothing else on the TrueNAS. Until you sign in, it does nothing, and everything at home works without it.
+
+1. On the page, open **Settings**. Under **Away from home**, choose **Sign in to Tailscale** and approve the TrueNAS with your account.
+2. Install Tailscale on the phone, sign in with the same account and turn it on.
+3. Open the Secure Home app once while the phone is still at home. It learns the second address by itself.
+4. Turn off Wi-Fi on the phone. The app should say **Connected** again within a minute.
+5. On Tailscale's [Machines page](https://login.tailscale.com/admin/machines), open the menu of `secure-home-nas` and choose **Disable key expiry**. Otherwise the tunnel stops after 180 days, until you sign in again.
+
+A computer with Tailscale can open the page from anywhere too. **Settings** shows the address.
+
+Turn on two-step sign-in for the account you use with Tailscale, because it is the key to the tunnel. Even then, the page still asks for its password and the app for its code.
+
+## Sound
+
 A browser only plays sounds after a click. If the button at the top says **Turn on the sound**, click it once after opening the page.
 
 ## Safety
@@ -30,8 +56,9 @@ A browser only plays sounds after a click. If the button at the top says **Turn 
 - It connects to the laptop like the phone app: encrypted, to the laptop's port 8790, and only after a code from the laptop's screen. The laptop needs no other open port, and never connects to this app.
 - There is no default password. Whoever forgets it can choose a new one with a new code from the same laptop.
 - After 5 wrong passwords, an address has to wait 10 minutes. A browser stays signed in until it hasn't been used for 30 days.
-- It can only look. Nothing on the page changes a setting of the laptop, or deletes a clip.
-- Don't forward port 8792 in your router.
+- The page can only look. Nothing on it changes a setting of the laptop, or deletes a clip. A connected phone can also play a sound on the laptop or a camera, as it can when connected to the laptop.
+- A phone's code works once, for 10 minutes, and 5 wrong tries end it. The app remembers the certificate of this TrueNAS and talks to nothing else. Lost a phone? Remove it under **Settings**, and in Tailscale.
+- Don't forward ports 8790 and 8792 in your router. The tunnel needs no open port.
 - To end its access, remove "TrueNAS command center" on the laptop under **System > Phone app**.
 - It keeps the last 200 alerts, and up to 1 GB of the clips and pictures that somebody opened. For a copy of every clip, use the [copies app](../copies/README.md).
 
@@ -40,6 +67,7 @@ A browser only plays sounds after a click. If the button at the top says **Turn 
 - **"The laptop doesn't answer":** check that the laptop is on, and that its address is the one on its System page.
 - **"Another computer answers at the laptop's address":** the laptop got another address, or was installed again. Enter the new address under **Settings**, with a new code if it was installed again.
 - **"The laptop no longer accepts this TrueNAS":** it was removed on the laptop. Enter a new code under **Settings**.
+- **The tunnel is not running:** restart the app on the TrueNAS, and look at the logs of its `tunnel` container. It needs internet.
 - **Live view ends when somebody else opens one:** only one live view runs at a time, on all phones and screens together, to save the cameras' batteries.
 
 ## Make the text
@@ -48,4 +76,4 @@ A browser only plays sounds after a click. If the button at the top says **Turn 
 python3 truenas/command/make_app.py
 ```
 
-This packs `center.py` and `web/` into `app.yaml` and writes `secure-home-command-center.yaml`. TrueNAS refuses more than 64 KB, so keep it small. Tests: `python3 -m unittest discover -s tests` in `truenas/`, which also use the laptop's program in `usb-os/`.
+This packs `center.py`, `phone_service.py` and `web/` into `app.yaml` and writes `secure-home-command-center.yaml`. TrueNAS refuses more than 64 KB, so keep it small. Tests: `python3 -m unittest discover -s tests` in `truenas/`, which also use the laptop's program in `usb-os/`.

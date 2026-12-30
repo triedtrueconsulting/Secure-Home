@@ -1,6 +1,6 @@
 # Secure Home for Android
 
-Alerts and camera video on a phone, straight from the laptop over its own Wi-Fi. No internet, account or Google service is involved. The app is about 0.2 MB and runs on Android 8 and newer.
+Alerts and camera video on a phone, straight from the laptop over its own Wi-Fi, or from the [command center on a TrueNAS](../truenas/command/README.md#connect-a-phone). No Google service is involved, and at home no internet or account. The app is about 0.2 MB and runs on Android 8 and newer.
 
 **Status: tested in a simulated Android only, not yet on a phone.** See [What has been tested](#what-has-been-tested).
 
@@ -23,13 +23,13 @@ The laptop needs a Secure-Home version that includes `usb-os/secure_home/phones.
 
 ## Limits
 
-- Out of range of the laptop's Wi-Fi there are no alerts and no video. With the Windows app there are, through Tailscale: see [Away from the farm](../windows/README.md#away-from-the-farm).
+- Out of range of the laptop's Wi-Fi there are no alerts and no video. With the Windows app or the TrueNAS there are, through Tailscale: see [Away from the farm](../windows/README.md#away-from-the-farm) and [Away from home](../truenas/command/README.md#away-from-home).
 - Which movements raise an alert is decided on the laptop. By default most do so only at night. The alert hours are on the System page.
 - Some phone makers stop apps in the background despite the permission. If the "Connected" notification disappears, look for a battery setting for the app.
 
 ## Build
 
-`./build.sh` makes the app without Android Studio. `./build.sh test` also runs the tests. The top of the file lists what it needs. `make-sounds.py` makes the sounds.
+`./build.sh` makes the app without Android Studio. `./build.sh test` also runs the tests. After that, `THROUGH=truenas tests/run.sh` runs them again through the TrueNAS command center. The top of the file lists what it needs. `make-sounds.py` makes the sounds.
 
 The app has no libraries, which keeps it small. It is plain Java 8 without lambdas, because the tool that converts it, dx, supports no more, and Google's own server for the newer one is not reachable everywhere.
 

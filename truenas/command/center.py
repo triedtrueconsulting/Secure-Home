@@ -5,6 +5,8 @@ with a code from the laptop's System page. It never connects to a camera itself,
 makes no difference which Wi-Fi a camera uses. It only makes connections to the
 laptop, never the other way round, and the laptop needs no other open port.
 
+Phones with the Secure Home app connect to phone_service.py, on another port.
+
 make_app.py packs this file and the web folder into the app's text, so that nothing
 has to be copied to the NAS. It uses only what comes with Python, and openssl.
 """
@@ -234,7 +236,8 @@ class Laptop:
         self.link: dict[str, Any] | None = read_json(self._saved, None)
         self._alerts: list[dict[str, Any]] = read_json(self._saved_alerts, [])
         self._home: dict[str, Any] = {"cameras": [], "recordings": []}
-        self._silent = False
+        self.silent = False
+        self.sounds: dict[str, Any] | None = None  # what the app can play
         self._connected = False
         self._problem: str | None = None
         self._viewers = 0
@@ -282,7 +285,7 @@ class Laptop:
                 "gone": self._gone,
                 "heard": self._heard[1],
                 "problem": self._problem,
-                "silent": self._silent,
+                "silent": self.silent,
                 "alerts": self._alerts[-50:][::-1],
                 **self._home,
             }
@@ -315,13 +318,13 @@ class Laptop:
                 self._viewers -= 1
 
     def ask(
-        self, path: str, timeout: float
+        self, path: str, timeout: float, body: dict[str, Any] | None = None
     ) -> tuple[http.client.HTTPSConnection, http.client.HTTPResponse]:
         """Send a request as the connected laptop's phone. The caller closes it."""
         used = self.link
         if used is None:
             raise NoAnswer("No laptop is connected yet")
-        return self._ask(used, path, timeout)
+        return self._ask(used, path, timeout, body=body)
 
     @staticmethod
     def _ask(
@@ -329,12 +332,16 @@ class Laptop:
         path: str,
         timeout: float,
         ready: Callable[[ssl.SSLSocket], None] = lambda _: None,
+        body: dict[str, Any] | None = None,
     ) -> tuple[http.client.HTTPSConnection, http.client.HTTPResponse]:
         link, _ = connect(used["address"], used["fingerprint"], timeout)
         try:
             ready(link.sock)
             link.request(
-                "GET", path, headers={"Authorization": f"Bearer {used['token']}"}
+                "GET" if body is None else "POST",
+                path,
+                None if body is None else json.dumps(body),
+                {"Authorization": f"Bearer {used['token']}"},
             )
             return link, link.getresponse()
         except (OSError, http.client.HTTPException) as error:
@@ -345,12 +352,14 @@ class Laptop:
             raise
 
     @contextlib.contextmanager
-    def fetch(self, path: str, timeout: float = 45) -> Iterator[Any]:
+    def fetch(
+        self, path: str, timeout: float = 45, body: dict[str, Any] | None = None
+    ) -> Iterator[Any]:
         """The same, with a limit on how much is asked at once."""
         if not self._at_once.acquire(timeout=20):
             raise NoAnswer("The laptop is busy")
         try:
-            link, answer = self.ask(path, timeout)
+            link, answer = self.ask(path, timeout, body)
             try:
                 yield answer
             finally:
@@ -428,8 +437,8 @@ class Laptop:
             self._connected, self._problem = True, None
             self._look.set()
             self._change()
-        if "silent" in data and self._silent != bool(data["silent"]):
-            self._silent = bool(data["silent"])
+        if "silent" in data and self.silent != bool(data["silent"]):
+            self.silent = bool(data["silent"])
             self._change()
         if isinstance(alert := data.get("alert"), dict):
             used["after"] = int(alert["id"])
@@ -486,7 +495,7 @@ class Laptop:
                 "It may have lost its power or its Wi-Fi, or somebody switched it off. "
                 "Until it answers, no camera alerts arrive here.",
                 urgent=True,
-                quiet=self._silent,
+                quiet=self.silent,
             )
 
     # Cameras
@@ -533,7 +542,10 @@ class Laptop:
                 for item in data["recordings"]
             ],
         }
+        sounds = data.get("sounds")
         with self.changed:
+            if self.link is used:
+                self.sounds = sounds if isinstance(sounds, dict) else None
             if self.link is used and home != self._home:
                 self._home = home
                 self._change()
@@ -753,40 +765,47 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(401, "Sign in first")
         elif self.path == "/api/events":
             self._send_events()
+        elif self.path == "/api/phones":
+            self._send_json(200, self.server.phones.view())
         elif self.path == "/api/live-problem":
             self._send_json(200, {"problem": self.server.laptop.live_problem})
         else:
-            path = self.path.removeprefix("/laptop")
-            if path == self.path or not MEDIA.fullmatch(path):
-                raise Refused(404, "Not found")
-            if path.startswith("/clips/"):
-                self._send_clip(path)
-            elif path.startswith("/live/"):
-                self._send_live(path)
-            else:
-                self._pass_on(path)
+            self._send_media(self.path.removeprefix("/laptop"))
+
+    def _send_media(self, path: str) -> None:
+        if path == self.path or not MEDIA.fullmatch(path):
+            raise Refused(404, "Not found")
+        if path.startswith("/clips/"):
+            self._send_clip(path)
+        elif path.startswith("/live/"):
+            self._send_live(path)
+        else:
+            self._pass_on(path)
 
     def do_POST(self) -> None:
         self._run(self._post)
 
-    def _post(self) -> None:
+    def _read_body(self) -> dict[str, Any]:
         length = self.headers.get("Content-Length", "")
         # Anything else, such as -1, would be read until the memory is full.
         if not re.fullmatch(r"\d{1,4}", length) or int(length) > MAX_BODY:
             self.close_connection = True
             raise Refused(400, "That is not readable")
-        raw = self.rfile.read(int(length))
+        try:
+            body = json.loads(self.rfile.read(int(length)))
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise Refused(400, "That is not readable")
+        return body
+
+    def _post(self) -> None:
+        body = self._read_body()
         # So that no other website can send something from a signed-in browser
         origin = self.headers.get("Origin")
         if origin and origin != f"https://{self.headers.get('Host')}":
             raise Refused(403, "That came from another website")
         if self.headers.get("Content-Type") != "application/json":
-            raise Refused(400, "That is not readable")
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
             raise Refused(400, "That is not readable")
         if self.path == "/api/setup":
             self._set_up(body)
@@ -805,6 +824,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_welcome()
         elif self.path == "/api/laptop":
             self._change_laptop(body)
+        elif self.path == "/api/phones/code":
+            self.server.phones.make_code()
+            self._send_json(200, self.server.phones.view())
+        elif self.path == "/api/phones/remove":
+            self.server.phones.remove(body.get("id"))
+            self._send_json(200, self.server.phones.view())
         else:
             raise Refused(404, "Not found")
 
@@ -988,24 +1013,17 @@ class Places:
             self._open += Counter()  # forgets those with none
 
 
-class Center(ThreadingHTTPServer):
+class Server(ThreadingHTTPServer):
+    """Encrypted, and with a limit on who may open how many connections."""
+
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], state: Path) -> None:
-        certificate = make_certificate(state)
-        self.encryption = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self.encryption.minimum_version = ssl.TLSVersion.TLSv1_2
-        self.encryption.load_cert_chain(certificate, certificate.with_suffix(".key"))
-        # Read through the loader, because the app runs from one packed file.
-        self.pages = {
-            name: __loader__.get_data(str(WEB / name)) for name, _ in PAGES.values()
-        }
-        self.door = Door(state)
-        self.laptop = Laptop(state)
-        self.cache = Cache(state / "clips")
-        self.pairing = threading.Lock()
+    def __init__(
+        self, address: tuple[str, int], handler: Any, encryption: ssl.SSLContext
+    ) -> None:
+        self.encryption = encryption
         self.places = Places()
-        super().__init__(address, Handler)
+        super().__init__(address, handler)
 
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self.places.take(client_address[0]):
@@ -1024,6 +1042,26 @@ class Center(ThreadingHTTPServer):
         # A browser that closes a page ends its requests this way.
         if not isinstance(error, OSError):
             print(f"A request failed: {error!r}")
+
+
+class Center(Server):
+    def __init__(self, address: tuple[str, int], state: Path) -> None:
+        certificate = make_certificate(state)
+        encryption = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        encryption.minimum_version = ssl.TLSVersion.TLSv1_2
+        encryption.load_cert_chain(certificate, certificate.with_suffix(".key"))
+        # Read through the loader, because the app runs from one packed file.
+        self.pages = {
+            name: __loader__.get_data(str(WEB / name)) for name, _ in PAGES.values()
+        }
+        self.door = Door(state)
+        self.laptop = Laptop(state)
+        self.cache = Cache(state / "clips")
+        self.pairing = threading.Lock()
+        self.phones = phone_service.Phones(
+            state, phone_service.fingerprint(certificate)
+        )
+        super().__init__(address, Handler, encryption)
 
 
 def make_certificate(folder: Path) -> Path:
@@ -1049,9 +1087,11 @@ def main() -> None:
     os.umask(0o077)
     center = Center(("", PORT), STATE)
     center.laptop.start()
+    phones = phone_service.PhoneServer(("", phone_service.PORT), center)
+    threading.Thread(target=phones.serve_forever, daemon=True).start()
     print(f"Ready. Open https://<address of this TrueNAS>:{PORT} in a browser")
     center.serve_forever()
 
 
-if __name__ == "__main__":
-    main()
+# At the end, because that part builds on this one
+import phone_service  # noqa: E402

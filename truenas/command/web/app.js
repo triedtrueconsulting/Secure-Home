@@ -397,6 +397,49 @@ function playClip(item) {
   dialog.showModal();
 }
 
+// Phones, and the tunnel they use away from home
+
+function drawPhones({ phones, code, seconds_left: left, tunnel }) {
+  const box = $("#phones");
+  box.querySelector("ul").replaceChildren(...phones.map((phone) => {
+    const remove = make("button", { type: "button", className: "quiet", textContent: "Remove" });
+    remove.addEventListener("click", () => changePhones("remove", { id: phone.id }));
+    return make("li", {}, make("span", {}, phone.name, make("small", { textContent: `Connected ${when(phone.added)}` })), remove);
+  }));
+  const hint = $("#phone-code");
+  hint.hidden = !code;
+  const [address, shown] = hint.querySelectorAll("b");
+  address.textContent = location.hostname;
+  shown.textContent = code ?? "";
+  hint.querySelector("span").textContent = Math.ceil((left ?? 0) / 60);
+  $("#connect-phone").textContent = code ? "Make another code" : "Connect a phone";
+
+  const link = $("#tunnel a");
+  link.hidden = !tunnel.link;
+  if (tunnel.link) link.href = tunnel.link;
+  $("#tunnel p").textContent = tunnel.address
+    ? `The encrypted tunnel is on. Phones that are connected use it by themselves, with Tailscale on the phone. From a computer with Tailscale, open https://${tunnel.address}:${location.port}`
+    : tunnel.link ? "The encrypted tunnel is off. To turn it on, sign in with your Tailscale account. Then install Tailscale on the phone, with the same account."
+      : tunnel.running ? "The encrypted tunnel is starting." : "The encrypted tunnel is not running. Restart the app on the TrueNAS.";
+}
+
+async function showPhones() {
+  const answer = await fetch("/api/phones").catch(() => null);
+  if (answer?.ok) drawPhones(await answer.json());
+}
+
+async function changePhones(action, body) {
+  const problem = $("#phones .error");
+  problem.textContent = "";
+  try {
+    drawPhones(await send(`/api/phones/${action}`, body));
+  } catch (error) {
+    problem.textContent = `${error.message}.`;
+  }
+}
+
+$("#connect-phone").addEventListener("click", () => changePhones("code"));
+setInterval(() => { if ($("#settings").open) showPhones(); }, 3000);
 $("#player").addEventListener("close", () => {
   const video = $("#player video");
   video?.removeAttribute("src");
@@ -408,6 +451,7 @@ for (const button of document.querySelectorAll("[data-close]")) {
 }
 $("#open-settings").addEventListener("click", () => {
   $("#laptop input").value = state?.address ?? "";
+  showPhones();
   $("#settings").showModal();
 });
 $("#sound").addEventListener("click", async () => {
