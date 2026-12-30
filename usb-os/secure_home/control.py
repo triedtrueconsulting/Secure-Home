@@ -460,6 +460,8 @@ def quality() -> dict[str, Any]:
             name: {
                 "quality": chosen,
                 "recording": health.get(name, {}).get("recording"),
+                "battery": health.get(name, {}).get("battery"),
+                "failures": health.get(name, {}).get("failures", 0),
             }
             for name, chosen in cameras.qualities().items()
         },
@@ -644,7 +646,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, (WEB / page[0]).read_bytes(), page[1])
         elif self.path == "/api/find-cameras":
             try:
-                self._send_json(200, windows.find_cameras())
+                self._send_json(200, windows.find_cameras(windows.search_networks()))
             except ValueError as error:
                 self._send_json(503, {"error": str(error)})
         elif self.path in READ:

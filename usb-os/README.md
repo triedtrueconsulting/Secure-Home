@@ -101,7 +101,7 @@ A camera can use either network. This computer collects from both, and a camera 
 | **Range** | About that of a phone hotspot | That of your router |
 | **Who is on the same network** | Only the cameras, and phones you let in | Everything on your router |
 
-To put a camera on a hidden network, choose [Other Network](https://www.tapo.com/en/faq/67/) in the Tapo app and type the name and password. Most Tapo cameras need 2.4 GHz. Then press **Find cameras** on the System page.
+To put a camera on a hidden network, choose [Other Network](https://www.tapo.com/en/faq/67/) in the Tapo app and type the name and password. Most Tapo cameras need 2.4 GHz. Then press **Find cameras** on the System page, which searches both networks. **Set up a new camera** there lists all the steps, including the setting in the Tapo app that lets this computer log in.
 
 What happens depends on the Wi-Fi cards, and the page says which applies before you connect:
 

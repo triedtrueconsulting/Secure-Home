@@ -258,10 +258,23 @@
       <p class="hint">Frigate's recordings of the Tapo cameras are then 1280 x 720 instead of 1920 x 1080, and plates and faces are read less far away. The clips from the cameras keep their own quality. A change restarts recording, which takes about a minute.</p>
       <p class="error"></p>
     </form>
+    <details id="new-camera">
+      <summary>Set up a new camera</summary>
+      <ol>
+        <li>Charge the camera, then hold its power button for 3 seconds. A light that blinks red and green means it is ready.</li>
+        <li>In the Tapo app, press +, choose the model and follow the steps.</li>
+        <li data-on="linux">When the app asks for the Wi-Fi, choose where the camera should stay.<span id="new-camera-wifi"></span> For your router's Wi-Fi, choose its name. If it is hidden, choose Other Network and type the name and password.</li>
+        <li data-on="windows" hidden>When the app asks for the Wi-Fi, choose your router's. If it is hidden, choose Other Network and type the name and password.</li>
+        <li>In the app, turn on motion detection for the camera. Then turn on Me &gt; Third-Party Services &gt; Third-Party Compatibility. Without it, this computer can't log in.</li>
+        <li>Press Find cameras below, then Use this address. If the camera is not listed, open it in the Tapo app to wake it and search again.</li>
+        <li>Enter a name and the password of your Tapo account, and press Add camera. The list above then shows whether it could be reached.</li>
+      </ol>
+      <p class="hint">To move a camera to another Wi-Fi later, hold its reset button for 5 seconds and repeat these steps. On a C410 that keeps its other settings.</p>
+    </details>
     <div>
       <button id="find-cameras" class="quiet">Find cameras</button>
       <p class="hint" data-on="windows" hidden>Looks for Tapo cameras on the same network as this PC.</p>
-      <p class="hint" data-on="linux">Looks for Tapo cameras on your router. Cameras on the camera Wi-Fi are listed above. A camera can use either one.</p>
+      <p class="hint" data-on="linux">Looks for Tapo cameras on the camera network and on your router. A camera can use either one.</p>
       <p class="error" id="find-error"></p>
       <table><tbody id="found-cameras"></tbody></table>
     </div>
