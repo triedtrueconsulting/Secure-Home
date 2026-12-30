@@ -1,5 +1,6 @@
 import http.client
 import json
+import math
 import tempfile
 import threading
 import time
@@ -75,6 +76,23 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(self.post("/api/motion-live", {"enabled": False})[0], 200)
         self.assertFalse(files.load_settings()["motion_live"])
         self.assertEqual(self.post("/api/motion-live", {"enabled": "no"})[0], 400)
+
+    def test_page_on_the_tv(self):
+        def read(path):
+            response, answer = self.request("GET", path)
+            self.assertEqual(response.status, 200)
+            return answer
+
+        with mock.patch.object(control, "_tv_asked", -math.inf):
+            self.assertFalse(json.loads(read("/api/status"))["tv"])
+            self.assertIn(b"tv.js", read("/tv"))
+            for file in ("/tv.js", "/tv.css"):
+                self.assertTrue(read(file))
+            files.DASHBOARD.unlink()
+            self.assertIn("may_alert", json.loads(read("/api/tv")))
+            # An update counts as good only when the dashboard itself opens.
+            self.assertFalse(files.DASHBOARD.exists())
+            self.assertTrue(json.loads(read("/api/status"))["tv"])
 
     def test_alert_hours(self):
         def save(**body):
