@@ -28,16 +28,27 @@ AFTERWARDS, on the System page:
   - PIN for changes: optional, but wise, because anyone at the screen can change things.
   - The TV: plug in the HDMI cable. The alert view opens by itself.
 
-2. THE COMMAND CENTER ON THE TRUENAS (secure-home-command-center.yaml)
+2. THE TRUENAS (secure-home.yaml)
 
+  One app: alerts and cameras in a browser, the tunnel for phones, and a second copy of
+  every clip. Nothing in the file has to be changed.
   a. Apps > Discover Apps > three-dot menu next to Custom App > Install via YAML.
-     Name it secure-home-command-center and paste the whole text of the file.
+     Name it secure-home and paste the whole text of the file. This needs TrueNAS 24.10
+     or newer.
   b. Open https://<address of the TrueNAS>:8792. The browser warns about the
      certificate, because the app makes its own. Continue anyway.
   c. On the laptop: System > Phone app > Connect a phone. Enter that code and the
      laptop's address on the page, and choose a password.
+  d. On the page, open Settings to see the code for the copies. Enter it on the laptop
+     under System > Copies on a TrueNAS.
   Reserve the addresses of the laptop and the TrueNAS in your router.
-  If it is already installed: choose Edit on the app in TrueNAS and replace the text.
+  Deleting the app deletes its copies of the clips. Editing or updating it doesn't.
+
+  IF AN OLDER ONE IS INSTALLED
+  - secure-home-command-center: don't install a second one. Choose Edit on that app,
+    replace all of its text with the new one and save. Password and laptop stay
+    connected.
+  - secure-home-copies: delete that app first. Its clips stay in their dataset.
 
 3. THE PHONE (secure-home.apk)
 
@@ -50,16 +61,15 @@ AFTERWARDS, on the System page:
   d. Turn on two-step sign-in for that account. Never forward a port in the router.
   On the laptop, System > "Send a test alert" tries the whole way.
 
-4. A SECOND COPY OF EVERY CLIP (secure-home-copies.yaml), optional
+4. PLATES AND FACES (secure-home-plates-faces.yaml), optional
 
-  Install it like part 2, under the name secure-home-copies. Its log shows a code to
-  enter on the laptop under System > Copies on a TrueNAS.
-
-5. PLATES AND FACES (secure-home-truenas.zip), optional
-
-  This is the big app for the TrueNAS. Follow README.md inside, from "Install" to
-  "Plates and faces for a laptop". Add pictures of family and workers in its Face
-  Library, or they are shown as unknown.
+  Do this once part 2 runs well. It downloads several GB. The laptop needs this version
+  (part 1).
+  a. Install it like part 2, under the name secure-home-plates-faces.
+  b. After several minutes, the page from part 2 shows an address, a user name and a
+     password under Settings. Enter them on the laptop under System > Plates and faces.
+  c. Add pictures of family and workers in its Face Library, which Settings links to, or
+     they are shown as unknown.
 
 Try one camera for one night before you rely on it.
 Keep the laptop's charger plugged in. If its battery runs empty, turn it on by hand.

@@ -8,9 +8,8 @@
 | File | For |
 |---|---|
 | `secure-home.iso` (made in step 3) | the ASUS laptop |
-| `secure-home-command-center.yaml` | TrueNAS: alerts and cameras in a browser, and phones |
+| `secure-home.yaml` | TrueNAS: alerts and cameras in a browser, phones, and a second copy of every clip |
 | `secure-home.apk` | the Android phone |
-| `secure-home-copies.yaml` | TrueNAS: a second copy of every clip |
-| `secure-home-truenas.zip` | TrueNAS: plates and faces |
+| `secure-home-plates-faces.yaml` | TrueNAS: plates and faces, optional |
 
 Delete this branch when you no longer need it.
