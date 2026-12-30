@@ -27,6 +27,8 @@ DEVICES = STATE / "devices.json"
 CAMERA_IDS = STATE / "camera-ids.json"
 WIFI_LOG = STATE / "wifi-log.json"
 WIFI_NOW = RUN / "wifi.json"
+# How many devices were in range in each hour of the last day
+WIFI_HOURS = STATE / "wifi-hours.json"
 WIFI_SEEN = STATE / "wifi-seen.json"
 # Attacks, copied networks, hotspots, quiet cameras and arrivals
 WIFI_EVENTS = STATE / "wifi-events.json"

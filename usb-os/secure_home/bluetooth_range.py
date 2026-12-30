@@ -28,6 +28,28 @@ class Fit:
         return 10 ** ((self.at_one_foot - rssi) / self.slope)
 
 
+# What the three bands assume, for a sensor that wasn't walked. Phones, walls and pockets
+# move a signal by 10 dB easily, which makes the distance 2.5 times larger or smaller.
+TYPICAL = Fit(at_one_foot=-35.7, slope=24.9, spread=10, farthest=150)
+CLOSEST_FEET = 3
+
+
+def estimate(rssi: float, fitted: Fit = TYPICAL) -> dict[str, int]:
+    """The likely distance in feet, and the range that it could really be."""
+    limit = fitted.farthest * 2  # don't guess far past what is known
+
+    def rounded(level: float) -> int:
+        feet = min(limit, max(CLOSEST_FEET, fitted.feet(level)))
+        return round(feet) if feet < 10 else _tidy(feet)
+
+    return {
+        "likely": rounded(rssi),
+        "low": rounded(rssi + fitted.spread),
+        "high": rounded(rssi - fitted.spread),
+        "limit": round(limit),
+    }
+
+
 def fit(points: list[tuple[float, float]]) -> Fit | None:
     """Fit (feet, dBm) points, or None if they can't give a distance."""
     if len(points) < MIN_POINTS:

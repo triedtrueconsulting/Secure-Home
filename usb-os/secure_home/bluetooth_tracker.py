@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from . import alerts, silent
 from .bluetooth_hci import Report
 from .bluetooth_phones import PREFIX, Recognizer
-from .bluetooth_range import distance, feet_text
+from .bluetooth_range import TYPICAL, distance, estimate, feet_text
 from .bluetooth_store import fits, get_meta, set_meta
+from .trail import Hours, Trail
 
 CONFIRM_FIXED = 2  # windows before an unknown fixed device is reported
 CONFIRM_PRIVATE = 3  # windows in a row with extra private devices
@@ -42,6 +43,9 @@ class Presence:
     event: int | None = None
     owner: str | None = None  # the enrolled name the open entry belongs to
     token: str = field(default_factory=lambda: secrets.token_hex(8))
+    trail: Trail = field(default_factory=Trail)
+    public: bool = False
+    type: str | None = None
 
 
 @dataclass
@@ -57,6 +61,7 @@ class Equipment:
 class Zone:
     last: float
     count: int = 0
+    private: list[Report] = field(default_factory=list)  # in the latest window
     extra_windows: int = 0
     event: int | None = None
     event_peak: int | None = None
@@ -86,6 +91,7 @@ class Tracker:
         self.last_save = now
         self.version = None
         self.phones = Recognizer()
+        self.hours = Hours(get_meta(database, "hours", None))
         self.walk: dict | None = None
         self.walk_signals: list[int] = []
         # A power cut leaves entries open, with no way to know when they ended.
@@ -166,9 +172,15 @@ class Tracker:
                     best[report.address] = (report, zone)
         self._watch_fixed([b for b in best.values() if b[0].fixed], now, wall)
         for zone in heard:
-            private = [r.rssi for r, z in best.values() if z == zone and not r.fixed]
-            self._watch_private(zone, private, elapsed, now, wall)
+            private = [r for r, z in best.values() if z == zone and not r.fixed]
+            self.zones[zone].private = private
+            signals = [report.rssi for report in private]
+            self._watch_private(zone, signals, elapsed, now, wall)
         self._close_quiet_zones(now)
+        if heard:
+            changing = sum(zone.count for zone in self.zones.values())
+            strangers = sum(address not in self.devices for address in self.present)
+            self.hours.add(wall, len(self.present) + changing, strangers)
 
         if self.learning and heard:
             self._learn(heard, elapsed, now)
@@ -204,6 +216,11 @@ class Tracker:
                 self.present[report.address] = presence
             presence.last = now
             presence.rssi = report.rssi
+            if presence.zone != zone:
+                presence.trail = Trail()  # two sensors can't be compared
+            presence.trail.add(now, report.rssi)
+            presence.public = report.public
+            presence.type = report.type or presence.type
             presence.zone = zone
             presence.windows += 1
             if report.rssi > presence.peak:
@@ -398,6 +415,7 @@ class Tracker:
         """Keep learning progress through a restart, at one write per 5 minutes."""
         self.last_save = now
         self.database.execute("BEGIN IMMEDIATE")
+        set_meta(self.database, "hours", self.hours.shown())
         # "Learn again" may have been pressed since this window began.
         if get_meta(self.database, "learn_round", 0) == self.learn_round:
             set_meta(self.database, "learned_seconds", self.learned)
@@ -484,35 +502,59 @@ class Tracker:
                 self._close_private(name, zone)
         self.save(now)
 
+    def _shown(self, address: str, presence: Presence, now: float) -> dict:
+        device = self.devices.get(address)
+        fitted = self.fits.get(presence.zone)
+        level = presence.trail.level(now)
+        return {
+            "id": presence.token,
+            "address": address,
+            "name": device["name"] if device else None,
+            "rssi": level,
+            "distance": distance(level, fitted),
+            "feet": feet_text(level, fitted),
+            "zone": presence.zone,
+            "seconds": round(now - presence.since),
+            # For the map
+            "signal": level,
+            "estimate": estimate(level, fitted or TYPICAL),
+            "trend": presence.trail.trend(now),
+            "trail": presence.trail.shown(now),
+            "last": round(now - presence.last),
+            "public": presence.public,
+            "type": presence.type,
+        }
+
+    def _shown_private(self, zone: str, report: Report) -> dict:
+        """One signal from a device that hides its address. It gets no number."""
+        fitted = self.fits.get(zone)
+        return {
+            "signal": report.rssi,
+            "distance": distance(report.rssi, fitted),
+            "estimate": estimate(report.rssi, fitted or TYPICAL),
+            "type": report.type,
+        }
+
     def state(self, now: float) -> dict:
-        live = []
-        for address, presence in self.present.items():
-            if self._kind(address) == "equipment":
-                continue
-            device = self.devices.get(address)
-            live.append(
-                {
-                    "id": presence.token,
-                    "address": address,
-                    "name": device["name"] if device else None,
-                    "rssi": presence.rssi,
-                    "distance": distance(presence.rssi, self.fits.get(presence.zone)),
-                    "feet": feet_text(presence.rssi, self.fits.get(presence.zone)),
-                    "zone": presence.zone,
-                    "seconds": round(now - presence.since),
-                }
-            )
+        shown = {
+            address: self._shown(address, presence, now)
+            for address, presence in self.present.items()
+        }
+        equipment = {a for a in shown if self._kind(a) == "equipment"}
         hours = self.settings["learn_hours"]
         return {
             "state": "learning" if self.learning else "watching",
             "learned": min(1, self.learned / (hours * 3600)) if hours else 1,
-            "live": live,
+            "live": [one for a, one in shown.items() if a not in equipment],
+            "equipment": [one for a, one in shown.items() if a in equipment],
+            "hours": self.hours.shown(),
             "zones": [
                 {
                     "name": name,
                     "online": zone.offline is None,
                     "private_now": zone.count,
                     "private_usual": self.usual_private(name),
+                    "private": [self._shown_private(name, r) for r in zone.private],
                 }
                 for name, zone in self.zones.items()
             ],

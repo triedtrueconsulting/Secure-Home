@@ -345,6 +345,50 @@ main section.alike { display: flex; flex-wrap: wrap; align-items: center; gap: 1
 .health-chart .heat { position: absolute; left: 0; right: 0; min-height: 6px; border-radius: 2px; }
 .health-chart > b { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--edge); pointer-events: none; }
 
+/* The map on the Nearby page */
+#map { grid-column: 1 / -1; display: grid; gap: 12px; min-width: 0; }
+.map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
+.map-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 12px; }
+/* One for each small sensor below the one for this computer */
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.maps figure { margin: 0; }
+.maps figure:first-child { grid-column: 1 / -1; width: 100%; max-width: 520px; justify-self: center; }
+.maps figcaption { text-align: center; font-size: 14px; line-height: 20px; color: var(--second); }
+.rings { display: block; width: 100%; background: var(--ground); border-radius: 8px; }
+.rings .ring { fill: none; stroke: #3f3f43; stroke-width: .5; }
+.rings .middle { stroke: var(--line); stroke-width: .5; }
+.rings text { font: 400 6px/1 Plex, sans-serif; fill: var(--text); paint-order: stroke; stroke: var(--ground); stroke-width: 1.5; }
+.rings .side { font-size: 7px; fill: var(--second); }
+.rings .feet { font: 400 5.5px/1 var(--mono); fill: var(--second); stroke-width: 3; }
+.rings .here { fill: var(--text); }
+.rings .device { cursor: pointer; }
+.rings .off { stroke: var(--edge); stroke-width: .6; }
+.rings .off.chosen { stroke: var(--text); stroke-width: 1.2; }
+.rings .target { fill: transparent; }
+.rings .chosen .target { stroke: var(--text); stroke-width: .8; }
+.device rect, .device circle:not(.target) { fill: var(--bar); stroke: var(--ground); stroke-width: .6; }
+.device.is-unknown rect { fill: var(--alert); }
+.device.is-known circle:not(.target) { fill: var(--ground); stroke: var(--text); stroke-width: 1.2; }
+.changing { fill: var(--ground); stroke: var(--bar); stroke-width: .8; }
+.maps .key { gap: 4px 16px; }
+.maps .key span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.key svg { width: 16px; height: 16px; }
+.maps .hint { margin-top: 12px; }
+.devices { list-style: none; margin: 0 0 12px; padding: 0; max-height: 640px; overflow-y: auto; }
+.devices li { border-top: 1px solid var(--line); }
+.devices .row { width: 100%; justify-content: flex-start; gap: 12px; padding: 8px 4px; min-height: 56px; text-align: left; font-weight: 400; background: none; color: var(--text); border-radius: 4px; }
+.devices .row:hover, .devices .row[aria-expanded=true] { background: var(--raised); }
+.devices .row:focus-visible { outline-offset: -2px; }
+.devices .row svg { width: 18px; height: 18px; flex: none; }
+.devices .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.devices .far { flex: none; text-align: right; }
+.details { padding: 12px 4px 16px 34px; }
+.details dl { margin: 12px 0; gap: 4px 20px; }
+.trail { height: 56px; }
+.trail-axis { display: flex; justify-content: space-between; font-size: 13px; line-height: 20px; color: var(--muted); }
+.columns-chart .own { background: var(--text); }
+.columns-axis .own { color: var(--text); }
+
 /* Small laptops keep the icons and a short label. */
 @media (min-width: 701px) and (max-width: 1180px) {
   body { grid-template-columns: 88px minmax(0, 1fr); }
@@ -379,6 +423,7 @@ main section.alike { display: flex; flex-wrap: wrap; align-items: center; gap: 1
   #wall[data-count] .large { grid-area: auto; order: -1; }
   #history > *, #history > :nth-child(n) { grid-column: 1 / -1; }
   .lanes:not(.week) { grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+  .map { grid-template-columns: minmax(0, 1fr); }
   .incident { flex-wrap: wrap; gap: 4px 16px; padding: 12px 4px; }
   .incident .what { order: 1; flex-basis: 100%; }
   .linked li { flex-wrap: wrap; }

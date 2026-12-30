@@ -60,7 +60,6 @@ export function mount(root) {
   const status = make("div");
   const silent = make("input", { type: "checkbox" });
   const silentNote = make("p");
-  const live = make("div");
   const events = make("div");
   const devices = make("div");
   const form = enrollForm();
@@ -75,8 +74,6 @@ export function mount(root) {
     make("label", {}, silent, " Silent mode"),
     silentNote,
     message,
-    make("h3", { textContent: "In range now" }),
-    live,
     form.element,
     make("h3", { textContent: "Add a worker's phone" }),
     phone.element,
@@ -163,6 +160,7 @@ export function mount(root) {
         name.value = "";
         agreed.checked = false;
         element.hidden = false;
+        element.scrollIntoView({ block: "center" });
         name.focus();
       },
     };
@@ -349,19 +347,6 @@ export function mount(root) {
       ? "Silent mode is on. Phone alerts, sounds and pop-ups are off. Everything is still logged."
       : "Unknown devices at night raise an alert. By day they are only logged.";
 
-    live.replaceChildren(
-      table(
-        ["Device", "Place", "Rough distance", "Here for", ""],
-        (data.live ?? []).map((device) => [
-          device.name ?? `Unknown, ends ${device.ends}`,
-          device.zone,
-          away(device),
-          `${Math.round(device.seconds / 60)} min`,
-          device.name ? "" : button("Name this device", () => form.open(device)),
-        ]),
-        "No unrecognized or enrolled devices with a fixed address in range.",
-      ),
-    );
     events.replaceChildren(
       make("p", { textContent: `Entries are deleted after ${data.keep_days ?? 7} days unless saved with a reported incident.` }),
       table(
@@ -421,4 +406,6 @@ export function mount(root) {
   }
 
   refresh();
+  // A device on the map: its number there is the one that this sensor gave it.
+  return { name: ({ number, ends }) => form.open({ id: number, ends }) };
 }
