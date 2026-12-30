@@ -285,6 +285,24 @@
     <p class="hint" data-on="linux">If the router gives a camera a new address, the laptop finds it again within about 5 minutes.</p>
     <p class="hint" data-on="windows" hidden>If the router gives a camera a new address, this PC finds it again within about 5 minutes. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
+  <section id="reader" data-mode="lite" hidden>
+    <h2>Plates and faces</h2>
+    <div id="reader-on" hidden>
+      <p id="reader-state"></p>
+      <dl id="reader-facts"></dl>
+      <button class="quiet" id="reader-stop">Stop</button>
+      <p class="error"></p>
+    </div>
+    <form id="reader-connect">
+      <p>This computer is too slow to read plates and faces. A TrueNAS with the app "secure-home" can do it: it looks through each clip, and what it finds is added to the incidents and cases here.</p>
+      <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
+      <label>User name <input name="user" required autocomplete="off"></label>
+      <label>Password <input name="password" type="password" required autocomplete="off"></label>
+      <p class="hint">The account is one you made in that app. Afterwards write this computer's address there and start the app again, so that it finds the cameras.</p>
+      <button>Connect</button>
+      <p class="error"></p>
+    </form>
+  </section>
   <section id="copies">
     <h2>Copies on a TrueNAS</h2>
     <div id="copies-on" hidden>

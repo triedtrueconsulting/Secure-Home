@@ -95,6 +95,28 @@ class SetupTest(unittest.TestCase):
             {"width": 640, "height": 360, "fps": 5},
         )
 
+    def test_plates_and_faces_on_a_small_nas(self) -> None:
+        self.computer("avx avx2", 11, cores=2)
+        wanted = {"NETBOOK": "127.0.0.1", "PLATES_AND_FACES": "on"}
+        config = self.run_setup(("barn",), **wanted)
+        for name in ("lpr", "vehicle_recognition", "face_recognition"):
+            self.assertTrue(config[name]["enabled"])
+        self.assertEqual(config["face_recognition"]["model_size"], "small")
+        self.assertEqual(
+            config["cameras"]["barn"]["detect"],
+            {"width": 1280, "height": 720, "fps": 5},
+        )
+        before = self.config.read_text()
+        self.run_setup(("barn",), **wanted)
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_plates_and_faces_can_be_added_later(self) -> None:
+        self.computer("avx avx2", 11, cores=2)
+        self.run_setup(("barn",), NETBOOK="127.0.0.1")
+        config = self.run_setup(PLATES_AND_FACES="on")
+        self.assertTrue(config["lpr"]["enabled"])
+        self.assertEqual(config["cameras"]["barn"]["detect"]["width"], 1280)
+
     def test_old_processor_stops_with_a_reason(self) -> None:
         self.computer("fpu sse2", 16)
         with self.assertRaisesRegex(setup.SetupError, "AVX2"):

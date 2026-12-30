@@ -28,6 +28,13 @@ class TestConfig(unittest.TestCase):
         )
         self.assertEqual(config.settings, {"barn": {"privacy_mode": False}, "gate": {}})
 
+    def test_show_at_once(self):
+        camera = "cameras: {barn: {host: 10.0.0.2}}\n"
+        self.assertFalse(load(camera).show_at_once)
+        self.assertTrue(load(camera + "show_at_once: true").show_at_once)
+        with self.assertRaisesRegex(ConfigError, "true or false"):
+            load(camera + "show_at_once: 1")
+
     def test_quality(self):
         config = load(
             "cameras:\n  barn: {host: 10.0.0.2, quality: auto}\n  gate: {host: 10.0.0.3}\n"

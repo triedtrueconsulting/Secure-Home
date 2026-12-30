@@ -38,6 +38,7 @@ from . import (
     nearby as nearby_map,
     phones,
     plates_view,
+    reader,
     router_wifi,
     sounds,
     update,
@@ -578,6 +579,7 @@ READ = {
     "/api/away": away.view,
     "/api/lock": lock.view,
     "/api/copies": copies.view,
+    "/api/reader": reader.view,
     "/api/cases": cases.view,
     "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
@@ -618,6 +620,8 @@ CHANGE = {
     "/api/phones/remove": phones.remove,
     "/api/copies/connect": copies.connect,
     "/api/copies/disconnect": copies.disconnect,
+    "/api/reader/connect": reader.connect,
+    "/api/reader/disconnect": reader.disconnect,
     "/api/power": power,
     "/api/ai": on_windows_only(windows.set_ai),
     "/api/sounds/play": sounds.play,
@@ -662,6 +666,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, photo.read_bytes(), "image/jpeg", keep=True)
             else:
                 self._send_json(404, {"error": "No picture"})
+        elif self.path.startswith("/frigate/"):
+            self._send_from_frigate()
         elif self.path.startswith(f"{INCIDENTS}/"):
             self._send_incident(self.path.removeprefix(f"{INCIDENTS}/"))
         elif path := incidents_view.file(self.path.removesuffix(".jpg")):
@@ -752,6 +758,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "max-age=86400" if keep else "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_from_frigate(self) -> None:
+        found = reader.picture(self.path)
+        if not found:
+            self._send_json(404, {"error": "No picture"})
+            return
+        answer, kind = found
+        with answer, contextlib.suppress(OSError):  # one of the two sides closed
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            if length := answer.headers.get("Content-Length"):
+                self.send_header("Content-Length", length)
+            else:
+                self.send_header("Connection", "close")
+            self.end_headers()
+            shutil.copyfileobj(answer, self.wfile)
 
     def _send_still(self, clip: Path, large: bool = False) -> None:
         if image := watch.picture(clip, large):

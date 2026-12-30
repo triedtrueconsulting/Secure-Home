@@ -410,6 +410,7 @@ async function showSystem() {
   if (!status.windows) showRouter(router, network);
   showPhones(await get("/api/phones"), network, router);
   showCopies(await get("/api/copies"));
+  if (status.mode === "lite") showReader(await get("/api/reader"));
   if (!status.windows) {
     showAway(await get("/api/away"));
     showLock(await get("/api/lock"));
@@ -663,6 +664,28 @@ function showCopies({ reports, host, problem, waiting, copied_at: copiedAt, miss
   });
 }
 
+const READER = {
+  running: "On.",
+  starting: "Starting. This takes a minute.",
+  "not reachable": "No answer from the TrueNAS. Clips are still recorded, but plates and faces are not read until it is back.",
+  "needs sign-in": "The TrueNAS asks for a sign-in. Stop, then connect again.",
+  "sign-in refused": "The TrueNAS no longer accepts that user name and password. Stop, then connect again.",
+};
+
+function showReader({ server, state, cameras }) {
+  $("#reader-on").hidden = !server;
+  $("#reader-connect").hidden = Boolean(server);
+  if (!server) return;
+  const text = $("#reader-state");
+  text.className = ["running", "starting"].includes(state) ? "" : "error";
+  text.textContent = READER[state] ?? READER.starting;
+  facts("#reader-facts", {
+    TrueNAS: server,
+    "This computer's address": status.address,
+    "Has seen something at": cameras.join(", ") || "No camera yet",
+  });
+}
+
 function showNetwork(network) {
   $("#network-state").textContent = network.state === "active"
     ? (network.kind === "wifi" ? "On, using the built-in Wi-Fi (2.4 GHz)." : "On, through the network port.")
@@ -844,6 +867,21 @@ onSubmit($("#add-camera"), async ({ name, host, password }) => {
   await post("/api/cameras/add", { name: name.value, host: host.value, password: password.value });
   $("#add-camera").reset();
 });
+onSubmit($("#reader-connect"), async ({ host, user, password }) => {
+  await post("/api/reader/connect", { host: host.value, user: user.value, password: password.value });
+  $("#reader-connect").reset();
+});
+$("#reader-stop").addEventListener("click", async () => {
+  const error = $("#reader-on .error:last-child");
+  error.textContent = "";
+  try {
+    await post("/api/reader/disconnect", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
+
 onSubmit($("#copies-connect"), async ({ host, code }) => {
   await post("/api/copies/connect", { host: host.value, code: code.value });
   $("#copies-connect").reset();

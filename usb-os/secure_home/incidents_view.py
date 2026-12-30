@@ -161,13 +161,13 @@ def line(
         if picture in kept:
             picture = f"/incidents/{incident}/{picture}"
         else:
-            picture = f"{sources.FRIGATE}/api/events/{event}/thumbnail.webp"
+            picture = f"{sources.shown_from()}/api/events/{event}/thumbnail.webp"
         if data.get("video"):
             video = f"{camera}-{event}.mp4"
             if video in kept:
                 video = f"/incidents/{incident}/{video}"
             else:
-                video = f"{sources.FRIGATE}/api/events/{event}/clip.mp4"
+                video = f"{sources.shown_from()}/api/events/{event}/clip.mp4"
     if clip := data.get("clip"):
         video = f"/incidents/clip/{camera}/{clip}"
         if f"{camera}-{clip}" in kept:
@@ -206,7 +206,7 @@ def pictures(
         where = f"{signal.place}, {incidents_profile.clock(signal.start)}"
         if signal.kind == "person":
             name = f"{signal.camera}-{event}{FACE}"
-            address = f"{sources.FRIGATE}/api/events/{event}/face.webp"
+            address = f"{sources.shown_from()}/api/events/{event}/face.webp"
             if name in kept:
                 address = f"/incidents/{incident}/{name}"
             found["face"].append({"picture": address, "text": f"Face at {where}"})

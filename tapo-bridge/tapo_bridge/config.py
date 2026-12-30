@@ -31,6 +31,8 @@ class Config:
     retain_days: int = 14
     max_gb: int = 4
     clips_at_once: int = 1
+    # Don't wait for Frigate before a clip can be watched here
+    show_at_once: bool = False
     width: int = 2560
     height: int = 1440
     fps: int = 10
@@ -104,6 +106,10 @@ def load_config(path: Path) -> Config:
     ):
         raise ConfigError("'frigate_url' must look like http://frigate:5000")
 
+    show_at_once = raw.pop("show_at_once", False)
+    if not isinstance(show_at_once, bool):
+        raise ConfigError("'show_at_once' must be true or false")
+
     for name, value in raw.items():
         low, high = LIMITS[name]
         if type(value) is not int or not low <= value <= high:
@@ -114,6 +120,7 @@ def load_config(path: Path) -> Config:
         settings=settings,
         quality=quality,
         frigate_url=frigate_url,
+        show_at_once=show_at_once,
         **raw,
     )
     if config.max_poll_minutes < config.poll_minutes:

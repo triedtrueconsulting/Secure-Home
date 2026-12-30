@@ -111,7 +111,7 @@ def set_quality(name: str, quality: str, mode: str) -> None:
     if chosen[name] == quality:
         return
     _save(list_cameras(), mode, chosen | {name: quality})
-    _restart(["secure-home-clips" if mode == "lite" else "secure-home-bridge"])
+    _restart([collector()])
 
 
 def can_lighten(mode: str) -> bool:
@@ -207,7 +207,7 @@ def move(moves: dict[str, tuple[str, str]], mode: str) -> None:
                 cameras[other] = old
         cameras[name] = new
     _save(cameras, mode)
-    _restart(["secure-home-clips" if mode == "lite" else "secure-home-bridge"])
+    _restart([collector()])
 
 
 def ensure_frigate_config() -> None:
@@ -240,10 +240,21 @@ def bring_up_to_date() -> None:
         _restart(["secure-home-frigate"])
 
 
+def collector() -> str:
+    """The service that talks to the Tapo cameras. Only Lite mode needs no video stream."""
+    way = files.way_to_run(files.load_settings())
+    return "secure-home-clips" if way == "lite" else "secure-home-bridge"
+
+
+def rewrite() -> None:
+    """Save the cameras again, after the way to run has changed."""
+    _save(list_cameras(), files.load_settings()["mode"])
+
+
 def restart_services(mode: str) -> None:
     services = {
         "full": ["secure-home-bridge", "secure-home-frigate"],
-        "lite": ["secure-home-clips"],
+        "lite": [collector()],
         "screen": ["secure-home-bridge"],
     }.get(mode, [])
     if services:
@@ -277,6 +288,8 @@ def _save(
     }
     if mode in CLIPS_GB:
         config["max_gb"] = CLIPS_GB[mode]
+    if files.way_to_run(files.load_settings()) == "helped":
+        config["show_at_once"] = True
     if files.on_windows():
         config |= windows.BRIDGE | {"max_gb": windows.CLIPS_GB}
         if files.load_settings()["light_video"]:

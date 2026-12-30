@@ -59,6 +59,11 @@ CAMERA_CLOCK_UNKNOWN = (
 )
 
 
+def shown_from() -> str:
+    """Where a page gets Frigate's pictures. In Lite mode the control center signs in."""
+    return "/frigate" if files.load_settings()["mode"] == "lite" else FRIGATE
+
+
 def spell(seconds: float) -> str:
     seconds = round(abs(seconds))
     if seconds < 120:

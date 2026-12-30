@@ -177,7 +177,7 @@ docker compose exec tapo-bridge python -c "import urllib.request as r; print(r.u
 
 - Clips are copied, not moved. The originals stay on the camera's card, if it has one.
 - Played clips are deleted after `retain_days`, or sooner when the copies reach `max_gb`. Export anything you need as evidence from Frigate or the camera before then.
-- If Frigate is off, clips wait and play when it returns. Waiting clips are never deleted. If they fill `max_gb`, recording stops until there is room, and newer clips stay on the camera's card.
+- If Frigate is off, clips wait and play when it returns. Waiting clips are never deleted. If they fill `max_gb`, recording stops until there is room, and newer clips stay on the camera's card. With `show_at_once: true` they are also in the played folder from the start, and the oldest make way.
 - Clips from different cameras play one after another, so three cameras that notice the same event don't overload a small computer. The last one reaches Frigate a few minutes later. Motion alerts are not delayed. On a stronger computer, raise `clips_at_once`.
 - Each camera uses about a tenth of a CPU core between clips at full resolution, and more while a clip plays. If you don't need plates, setting `width: 1280` and `height: 720` lowers the work for the bridge and Frigate. Use the same size in Frigate's `detect` settings.
 - The video has no password. Do not publish port 8710 to your network.

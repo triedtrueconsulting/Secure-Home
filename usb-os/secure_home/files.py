@@ -45,6 +45,7 @@ POWER = RUN / "power.json"
 DEFAULT_SETTINGS = {
     # full: Frigate runs here. lite: Tapo clips only. screen: shows another computer's Frigate.
     "mode": "lite",
+    # The computer that runs Frigate, for "screen", or in Lite mode for plates and faces
     "server": "",
     "night": {"from": "20:00", "to": "06:00"},
     # When what the cameras see raises an alert: "night", "always" or "hours", which are
@@ -113,6 +114,13 @@ def load_settings() -> dict[str, Any]:
     hours = DEFAULT_SETTINGS["alert_hours"] | saved.get("alert_hours", {})
     changed = {"wifi": wifi, "night": night, "alert_hours": hours}
     return DEFAULT_SETTINGS | saved | changed
+
+
+def way_to_run(settings: dict[str, Any]) -> str:
+    """The mode, or "helped": Lite, while Frigate on another computer reads the plates
+    and faces in the clips."""
+    helped = settings["mode"] == "lite" and settings["server"]
+    return "helped" if helped else settings["mode"]
 
 
 def save_settings(settings: dict[str, Any]) -> None:

@@ -52,6 +52,17 @@ Never list a camera on both the netbook and the NAS. It would drain the battery 
 
 A camera that you delete in Secure-Home comes back at the next start if the netbook or `tapo-cameras.yml` still has it. Remove it there first.
 
+## Plates and faces for a laptop
+
+The laptop in Lite mode records the cameras itself, but can't read plates or recognize faces. This app can do that for it, and the laptop shows the results in its incidents and cases.
+
+1. Install the app as above and sign in. Under **Settings > Users**, add an account for the laptop with the viewer role.
+2. On the laptop, open **System > Plates and faces** and enter the address of the NAS and that account.
+3. In `settings.env`, write the laptop's address after `NETBOOK=` and `on` after `PLATES_AND_FACES=`. Stop and start the app.
+4. Add faces of family and workers under **Face Library**. About five clear pictures by day for each person work best.
+
+With `PLATES_AND_FACES=on` the app searches a picture of 1280x720 instead of 640x360 on a small NAS, because plates and faces can't be read in less. In a test at about the power of an AMD A6-9225, with half of it taken by another program and three cameras playing at once, it skipped 14% of the pictures, still read the plate and recognized the face on both other cameras. It used about 1.4 GB of memory. A real scene with more people and animals takes more.
+
 ## TrueNAS 24.04
 
 This version runs apps in a different way and has to be updated to 24.10 first. **Don't do that before saving your other apps.** Since June 2025 TrueNAS [no longer moves them over by itself](https://www.truenas.com/blog/app-migration-deadline/), so a movie app has to be installed again afterwards. Films and other files in your datasets are not part of the app, and stay.

@@ -138,7 +138,7 @@ def main() -> None:
     traffic = WifiTraffic()
     stores, players, parts = {}, {}, {}
     for name in config.cameras:
-        stores[name] = ClipStore(Path(sys.argv[2]) / name)
+        stores[name] = ClipStore(Path(sys.argv[2]) / name, config.show_at_once)
         parts[name] = set_up_camera(
             name, config, password, stores[name], board, traffic, stopping
         )
