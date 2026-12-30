@@ -67,6 +67,9 @@ function title(device) {
   return `${device.status === "learning" ? "New" : "Unknown"} ${device.type ? inSentence(device.type) : "device"}`;
 }
 
+/** Equipment that the sensor learned by itself has a name like this until the owner gives one. */
+const isNamed = (device) => device.name && device.name !== `Stays put, ends ${device.ends}`;
+
 /** What the device is, and what that is based on. It never sounds surer than it is. */
 function identity(device) {
   if (device.status === "known")
@@ -76,6 +79,7 @@ function identity(device) {
   if (device.camera) return "Certain, it has the address of your camera.";
   if (device.status === "yours")
     return device.host ? `It is on your Wi-Fi and calls itself ${device.host}.` : "It is on your Wi-Fi, but gives no name there.";
+  if (device.status === "equipment" && isNamed(device)) return "Certain, you named it.";
   if (device.type) return `Probably: ${inSentence(device.type)}. It says so itself.`;
   if (device.status === "equipment") return "Something that always stays here. It doesn't say what it is.";
   if (device.hides) return "Probably a phone, tablet or laptop, because it hides its address as they do.";
@@ -211,7 +215,7 @@ function details(device, actions) {
     return element;
   };
   const action = device.status === "yours" && !device.camera ? button("Enroll", actions.enroll)
-    : device.kind === "bluetooth" && device.status !== "known" ? button("Name this device", actions.name) : null;
+    : device.kind === "bluetooth" && device.status !== "known" ? button(isNamed(device) ? "Rename" : "Name this device", actions.name) : null;
   return make("div", { className: "details" }, trailChart(device), list, action);
 }
 

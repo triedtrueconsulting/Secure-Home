@@ -409,5 +409,5 @@ export function mount(root) {
 
   refresh();
   // A device on the map: its number there is the one that this sensor gave it.
-  return { name: ({ number, ends }) => form.open({ id: number, ends }) };
+  return { name: ({ number, ends, status }) => form.open({ id: number, ends, status }) };
 }
