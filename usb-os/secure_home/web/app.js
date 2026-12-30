@@ -606,7 +606,7 @@ function showNetwork(network) {
   $("#network-internet").elements.allowed.checked = network.internet;
 }
 
-function showRouter({ state, name, how, address, signal, problem, replaces }, network) {
+function showRouter({ state, name, how, address, hardware, signal, problem, replaces }, network) {
   const on = state !== "off";
   $("#router-on").hidden = !on;
   $("#router-connect").hidden = on;
@@ -624,6 +624,7 @@ function showRouter({ state, name, how, address, signal, problem, replaces }, ne
   facts("#router-facts", {
     Name: name,
     "This laptop's address": address,
+    "Hardware address": hardware,
     Signal: signal && (signal >= -60 ? "Strong" : signal >= -72 ? "Medium" : "Weak"),
     "Camera Wi-Fi": how === "alone" && network.kind !== "wifi" ? "Off. Connect the cameras to the router" : null,
   });

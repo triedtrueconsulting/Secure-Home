@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from secure_home import camera_net, camera_watch, router_wifi
+from secure_home import camera_net, camera_watch, router_wifi, wifi_watch
+from secure_home.wifi_frames import Sighting
 
 ATH9K = """Supported interface modes:
 \t\t * managed
@@ -115,6 +116,21 @@ class TestReading(unittest.TestCase):
             "192.168.1.31 dev router0 FAILED\n"
         )
         self.assertEqual(camera_watch.outside(listing), {"aa:bb:cc:00:00:01"})
+
+
+class TestStrangersOnTheRouter(unittest.TestCase):
+    def test_their_phones_are_not_the_owners(self):
+        ours, router = "02:00:00:00:00:01", "02:00:00:00:00:02"
+        watch = wifi_watch.Watch(-90, {ours, router})
+        watch.shared_networks = {router}
+        for phone, network in (("aa", ours), ("bb", router)):
+            watch.see(Sighting(phone, -40, network), 1000.0)
+        self.assertEqual(list(watch.nearby), ["aa"])
+
+    def test_the_laptop_does_not_say_its_name(self):
+        self.assertIn(
+            "dhcp-send-hostname=false", router_wifi.connection_file(settings())
+        )
 
 
 class TestConnecting(unittest.TestCase):

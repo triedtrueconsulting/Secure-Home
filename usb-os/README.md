@@ -99,7 +99,9 @@ A camera can use either network. This computer collects from both, and a camera 
 | **Movement is noticed** | Within about a second, by listening for the camera's traffic | By asking the camera every 3 seconds |
 | **If the router is off** | Keeps working | The camera is cut off |
 | **Range** | About that of a phone hotspot | That of your router |
-| **Who is on the same network** | Only the cameras, and phones you let in | Everything on your router |
+| **Who can reach the camera** | Only this computer, and phones you let in | Everyone who uses your router. They can try passwords and cut it off |
+
+**If you share the router with people you don't know, keep the cameras on the camera Wi-Fi.** A camera asks for its password on either one, but on the router strangers can also see that it is there and when it sends.
 
 To put a camera on a hidden network, choose [Other Network](https://www.tapo.com/en/faq/67/) in the Tapo app and type the name and password. Most Tapo cameras need 2.4 GHz. Then press **Find cameras** on the System page.
 
@@ -114,8 +116,8 @@ Many Atheros cards can do both, and Realtek's RTL8723BE can't, going by their Li
 - **If it doesn't work,** such as after a wrong password, everything goes back to how it was, and the page says why.
 - **Afterwards** the computer connects by itself after a restart, and tries again every minute while the router is off.
 - **Reserve its address** in the router's settings, because phones and the TrueNAS use it. A camera with a new address is found again by itself within about 5 minutes.
-- **What the router's network can reach** is only the phone app's service, which needs a code. Devices there can't reach the cameras on the camera Wi-Fi, and those cameras can't reach them.
-- **Devices on your router** don't count as unknown in the Wi-Fi watch.
+- **Everyone on the router counts as a stranger.** They only reach the phone app's service, which is encrypted and needs a code. This computer doesn't tell them its name, so look for its hardware address, shown on the System page, in the router's list. Devices there can't reach the cameras on the camera Wi-Fi, and those cameras can't reach them.
+- **In the Wi-Fi watch,** other people's devices on the router don't count as yours. To enroll a phone, connect it to the camera Wi-Fi.
 - **The password** is stored on this computer, like the camera Wi-Fi's.
 
 ## Phone app
