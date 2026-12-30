@@ -15,7 +15,7 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
-from . import files, router_wifi, watch
+from . import camera_net, files, router_wifi, watch
 
 HOST = files.WINDOWS
 FRIGATE_ENV = files.ETC / "frigate.env"
@@ -179,6 +179,14 @@ def _recorded_gb() -> float:
 def progress() -> int | None:
     """How much of Frigate is downloaded, in percent."""
     return files.read_json(PROGRESS, {}).get("percent")
+
+
+def search_networks() -> list[str] | None:
+    """Where a new camera can be. None leaves it to find_cameras."""
+    if files.on_windows() or camera_net.load() is None:
+        return None
+    home = router_wifi.home_network()
+    return [str(camera_net.NETWORK)] + ([home] if home else [])
 
 
 def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:

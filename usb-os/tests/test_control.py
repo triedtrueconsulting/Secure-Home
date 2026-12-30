@@ -352,7 +352,14 @@ class ControlTest(unittest.TestCase):
         self.assertEqual(
             json.loads(answer),
             {
-                "cameras": {"barn": {"quality": "auto", "recording": None}},
+                "cameras": {
+                    "barn": {
+                        "quality": "auto",
+                        "recording": None,
+                        "battery": None,
+                        "failures": 0,
+                    }
+                },
                 "light_video": None,
             },
         )

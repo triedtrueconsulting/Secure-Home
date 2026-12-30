@@ -459,7 +459,7 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
   if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
   if (!changed("tapo", cameras, quality)) return;
   fillTable("#tapo", cameras.map(([name, host]) => [
-    cameraName(name, host), qualityChoice(name, quality[name] ?? { quality: "full" }),
+    cameraName(name, host, quality[name]), qualityChoice(name, quality[name] ?? { quality: "full" }),
     button("Remove", async () => {
       await post("/api/cameras/remove", { name });
       await refresh();
@@ -467,12 +467,17 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
   ]), "No Tapo cameras yet.");
 }
 
-function cameraName(name, host) {
+function cameraName(name, host, { battery, failures } = {}) {
   const cell = document.createElement("div");
   const address = document.createElement("p");
   address.className = "hint";
   address.textContent = host;
-  cell.append(name, address);
+  const reached = document.createElement("p");
+  reached.className = failures ? "error" : "hint";
+  reached.textContent = failures
+    ? "Could not be reached or logged in to. Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right."
+    : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
+  cell.append(name, address, reached);
   return cell;
 }
 
@@ -691,6 +696,9 @@ function showNetwork(network) {
     ? (network.kind === "wifi" ? "On, using the built-in Wi-Fi (2.4 GHz)." : "On, through the network port.")
     : "Not running. Trying again every few seconds.";
   facts("#network-facts", { Name: network.name, Password: network.password ?? (network.name && "Hidden. Unlock it under PIN for changes") });
+  $("#new-camera-wifi").textContent = network.kind === "wifi" && network.name
+    ? ` For this computer's own, choose ${network.name}. Its password is under Camera network on this page.`
+    : "";
   fillTable("#joined", network.connected.map((device) => [
     device.name || "Unnamed device",
     device.address,
