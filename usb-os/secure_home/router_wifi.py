@@ -321,11 +321,23 @@ def read_scan(listing: str, name: str) -> list[tuple[float, str, int]]:
     return sorted(found, reverse=True)
 
 
+def second_address(first: str) -> str:
+    """A hardware address for the second side. With the same one, it can't be on."""
+    start = (int(first[:2], 16) | 0b10) ^ 0b100  # marks it as not the maker's own
+    return f"{start:02x}{first[2:]}"
+
+
 def _make_room(settings: dict[str, Any]) -> str:
     """Move the camera network to the router's channel. Returns the router's address."""
     if not (CARDS / SECOND).exists():
-        phy = (CARDS / settings["card"] / "phy80211" / "name").read_text().strip()
-        _run("iw", "phy", phy, "interface", "add", SECOND, "type", "managed")
+        card = CARDS / settings["card"]
+        phy = (card / "phy80211" / "name").read_text().strip()
+        address = second_address((card / "address").read_text().strip())
+        new = ("interface", "add", SECOND, "type", "managed", "addr", address)
+        added = _run("iw", "phy", phy, *new)
+        if added.returncode:
+            logger.warning("The card's second side: %s", added.stderr.strip())
+            raise RouterError(FAILED)
     # NetworkManager would keep the card busy with searches of its own.
     _run("nmcli", "device", "set", SECOND, "managed", "no")
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]

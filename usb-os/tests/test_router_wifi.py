@@ -78,6 +78,13 @@ class TestReading(unittest.TestCase):
         self.assertEqual([channel for _, _, channel in found], [6, 11])
         self.assertEqual(router_wifi.read_scan(SCAN, "farm æ"), [])
 
+    def test_second_address(self):
+        for first, second in (("a4", "a2"), ("02", "06"), ("06", "02"), ("00", "06")):
+            self.assertEqual(
+                router_wifi.second_address(f"{first}:11:22:33:44:55"),
+                f"{second}:11:22:33:44:55",
+            )
+
     def test_home_network(self):
         routes = '[{"dev": "eth0", "metric": 600}, {"dev": "router0", "metric": 100}]'
 
