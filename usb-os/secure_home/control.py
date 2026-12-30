@@ -8,6 +8,7 @@ import contextlib
 import errno
 import json
 import logging
+import math
 import re
 import shutil
 import socket
@@ -60,6 +61,9 @@ WEB = Path(__file__).parent / "web"
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css"),
+    "/tv": ("tv.html", "text/html; charset=utf-8"),
+    "/tv.css": ("tv.css", "text/css"),
+    "/tv.js": ("tv.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/watch.js": ("watch.js", "text/javascript"),
     "/protection.js": ("protection.js", "text/javascript"),
@@ -81,11 +85,14 @@ SPEAKER_PATH = re.compile(r"/api/speaker\?after=(\d{1,15})")
 MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
+# The page on the TV asks for news every few seconds while it is open.
+TV_SECONDS = 20
 CHUNK = 256 * 1024
 live = LiveProxy()
 motion = MotionLive()
 mains_watch = mains.PowerWatch()
 updater = update.Updater()
+_tv_asked = -math.inf
 
 
 class RequestError(ValueError):
@@ -271,6 +278,19 @@ def incident_alert() -> dict[str, Any] | None:
 
 def status() -> dict[str, Any]:
     files.DASHBOARD.touch()
+    # Only one live view can be open, and by itself it opens on the TV.
+    return news() | {"tv": time.monotonic() - _tv_asked < TV_SECONDS}
+
+
+def tv() -> dict[str, Any]:
+    """The same for the page on a TV. It can't press buttons, so it needs no more."""
+    global _tv_asked
+    _tv_asked = time.monotonic()
+    may_alert = files.may_alert(files.load_settings(), time.time())
+    return news() | {"may_alert": may_alert}
+
+
+def news() -> dict[str, Any]:
     settings = files.load_settings()
     disk = storage()
     wifi = files.read_json(files.WIFI_NOW, {"state": "starting"})
@@ -526,6 +546,7 @@ READ = {
     "/api/ai": on_windows_only(windows.ai),
     "/api/live": live_problem,
     "/api/status": status,
+    "/api/tv": tv,
     "/api/nearby": nearby,
     "/api/protection": protection,
     "/api/clips": clips,

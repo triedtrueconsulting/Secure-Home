@@ -3,6 +3,18 @@ xset s off
 xset +dpms dpms 660 660 660
 xsetroot -solid '#141415' -cursor_name left_ptr
 amixer -q sset Master 80% unmute 2>/dev/null
+alarm=/usr/lib/secure-home/alert.wav
+sound_alarm() {
+  aplay -q $alarm 2>/dev/null &
+  # The dashboard makes this file while a TV is on the HDMI port.
+  [ -e "$XDG_RUNTIME_DIR/tv" ] || return
+  aplay -l 2>/dev/null | sed -nE 's/^card ([0-9]+):.*device ([0-9]+):.*HDMI.*/\1 \2/Ip' |
+    while read -r card device; do
+      for number in 0 1 2 3; do amixer -q -c "$card" sset "IEC958,$number" on; done
+      # A TV can miss the first second or two of a sound, so play it three times.
+      aplay -q -D "plughw:$card,$device" $alarm $alarm $alarm &
+    done >/dev/null 2>&1
+}
 touch "$XDG_RUNTIME_DIR/woken"
 turn=0
 while sleep 1; do
@@ -11,7 +23,7 @@ while sleep 1; do
   if [ /run/secure-home/wake -nt "$XDG_RUNTIME_DIR/woken" ]; then
     touch "$XDG_RUNTIME_DIR/woken"
     xset dpms force on
-    aplay -q /usr/lib/secure-home/alert.wav 2>/dev/null
+    sound_alarm
   fi
 done &
 cd /usr/lib/secure-home
