@@ -406,7 +406,9 @@ async function showSystem() {
   const network = await get("/api/camera-network");
   $("#camera-network").hidden = network.kind === "none";
   if (network.kind !== "none") showNetwork(network);
-  showPhones(await get("/api/phones"), network);
+  const router = status.windows ? { state: "off" } : await get("/api/router-wifi");
+  if (!status.windows) showRouter(router, network);
+  showPhones(await get("/api/phones"), network, router);
   showCopies(await get("/api/copies"));
   if (status.mode === "lite") showReader(await get("/api/reader"));
   if (!status.windows) {
@@ -542,7 +544,7 @@ async function findCameras() {
         host.value = address;
         name.focus();
       }),
-    ]), "No Tapo camera answered. Check that it is on the same network as this PC, or type its address below.");
+    ]), "No Tapo camera answered. Check that it is on the same network as this computer, or type its address below.");
   } catch (problem) {
     $("#find-error").textContent = problem.message;
   }
@@ -583,7 +585,7 @@ function facts(selector, values) {
   }));
 }
 
-function showPhones({ phones, code, minutes_left: minutes, away }, network) {
+function showPhones({ phones, code, minutes_left: minutes, away }, network, router) {
   $("#phone-away").textContent = away
     ? "Away from the farm, it works through Tailscale. The app learns how by itself while it is connected here, and Tailscale has to be on at the phone."
     : "It works on the same network as this PC. To use it away from the farm too, install Tailscale on this PC and on the phone, and sign in to the same account on both.";
@@ -597,8 +599,16 @@ function showPhones({ phones, code, minutes_left: minutes, away }, network) {
   $("#phone-waiting").hidden = !code;
   $("#phone-code").textContent = code ? "Make a new code" : "Connect a phone";
   if (!code) return;
-  $("#phone-wifi").textContent = network.name ? `the Wi-Fi "${network.name}"` : "the same network as this computer";
-  $("#laptop-address").textContent = network.kind === "none" ? status.address ?? "Not connected" : network.address;
+  const ways = [];
+  if (network.name) ways.push([`the Wi-Fi "${network.name}"`, network.address]);
+  if (router.address) ways.push([`your router's Wi-Fi "${router.name}"`, router.address]);
+  if (!ways.length) {
+    ways.push(["the same network as this computer", network.kind === "none" ? status.address ?? "Not connected" : network.address]);
+  }
+  $("#phone-wifi").textContent = ways.map(([wifi]) => wifi).join(" or ");
+  $("#laptop-address").textContent = ways.length === 1
+    ? ways[0][1]
+    : ways.map(([wifi, address]) => `${address} on ${wifi}`).join(", or ");
   $("#one-time-code").textContent = code;
   $("#code-minutes").textContent = minutes > 1 ? `${minutes} more minutes` : "less than 2 more minutes";
 }
@@ -691,6 +701,29 @@ function showNetwork(network) {
     }),
   ]), "Nothing has joined yet.");
   $("#network-internet").elements.allowed.checked = network.internet;
+}
+
+function showRouter({ state, name, how, address, signal, problem, replaces }, network) {
+  const on = state !== "off";
+  $("#router-on").hidden = !on;
+  $("#router-connect").hidden = on;
+  $("#router-problem").textContent = !on && problem ? `${problem}.` : "";
+  $("#router-replace").hidden = !replaces;
+  $("#router-replaces").textContent = replaces ?? "";
+  $("#router-connect").elements.replace.required = Boolean(replaces);
+  $("#router-shared").hidden = how !== "shared";
+  if (!on) return;
+  const line = $("#router-state");
+  line.className = problem ? "error" : "";
+  line.textContent = problem ? `Not connected. ${problem}. Trying again every minute.`
+    : state === "connected" ? "Connected."
+    : "Connecting. This can take a minute or two.";
+  facts("#router-facts", {
+    Name: name,
+    "This laptop's address": address,
+    Signal: signal && (signal >= -60 ? "Strong" : signal >= -72 ? "Medium" : "Weak"),
+    "Camera Wi-Fi": how === "alone" && network.kind !== "wifi" ? "Off. Connect the cameras to the router" : null,
+  });
 }
 
 function pauseVideos() {
@@ -852,6 +885,20 @@ $("#reader-stop").addEventListener("click", async () => {
 onSubmit($("#copies-connect"), async ({ host, code }) => {
   await post("/api/copies/connect", { host: host.value, code: code.value });
   $("#copies-connect").reset();
+});
+onSubmit($("#router-connect"), async ({ name, password, replace }) => {
+  await post("/api/router-wifi/connect", { name: name.value, password: password.value, replace: replace.checked });
+  $("#router-connect").reset();
+});
+$("#router-stop").addEventListener("click", async () => {
+  const error = $("#router-on .error:last-child");
+  error.textContent = "";
+  try {
+    await post("/api/router-wifi/disconnect", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
 });
 $("#copies-stop").addEventListener("click", async () => {
   const error = $("#copies-on .error:last-child");

@@ -39,6 +39,7 @@ from . import (
     phones,
     plates_view,
     reader,
+    router_wifi,
     sounds,
     update,
     watch,
@@ -545,6 +546,17 @@ def on_windows_only(action: Any) -> Any:
     return run
 
 
+def on_laptop_only(action: Any) -> Any:
+    """In the Windows app, Windows itself joins the Wi-Fi."""
+
+    def run(*body: dict[str, Any]) -> Any:
+        if files.on_windows():
+            raise RequestError("Windows chooses the Wi-Fi itself")
+        return action(*body)
+
+    return run
+
+
 READ = {
     "/api/ai": on_windows_only(windows.ai),
     "/api/live": live_problem,
@@ -561,6 +573,7 @@ READ = {
     "/api/cameras": cameras.list_cameras,
     "/api/cameras/quality": quality,
     "/api/camera-network": camera_network,
+    "/api/router-wifi": on_laptop_only(router_wifi.view),
     "/api/incidents": incidents_view.view,
     "/api/phones": connected_phones,
     "/api/away": away.view,
@@ -592,6 +605,8 @@ CHANGE = {
     "/api/cameras/quality": set_quality,
     "/api/cameras/light-video": set_light_video,
     "/api/camera-network/internet": set_camera_internet,
+    "/api/router-wifi/connect": on_laptop_only(router_wifi.connect),
+    "/api/router-wifi/disconnect": on_laptop_only(router_wifi.disconnect),
     "/api/motion-live": set_motion_live,
     "/api/alert-hours": set_alert_hours,
     "/api/alert-test": test_alert,
@@ -627,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
         page = PAGES.get(self.path)
         if page and (WEB / page[0]).exists():
             self._send(200, (WEB / page[0]).read_bytes(), page[1])
-        elif self.path == "/api/find-cameras" and files.on_windows():
+        elif self.path == "/api/find-cameras":
             try:
                 self._send_json(200, windows.find_cameras())
             except ValueError as error:
@@ -844,9 +859,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     threading.Thread(target=motion.run, daemon=True).start()
     threading.Thread(target=health_watch.run, daemon=True).start()
-    if files.on_windows():
-        threading.Thread(target=moved.run, daemon=True).start()
-    else:
+    threading.Thread(target=moved.run, daemon=True).start()
+    if not files.on_windows():
         threading.Thread(target=mains_watch.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 

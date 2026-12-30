@@ -168,7 +168,7 @@
         <li>In the Secure Home app, enter this address: <b id="laptop-address"></b></li>
         <li>Enter this code: <b id="one-time-code"></b></li>
       </ol>
-      <p class="hint">The code works once, for <span id="code-minutes"></span>. Only give it to someone who may see the cameras.</p>
+      <p class="hint">The code works once, for <span id="code-minutes"></span>. Only give it to someone who may see the cameras. The TrueNAS command center connects with the same address and code.</p>
     </div>
     <button class="quiet" id="alert-test">Send a test alert</button>
     <p class="hint" id="alert-tested" hidden></p>
@@ -213,6 +213,29 @@
       <li>The phone warns about the certificate, because Frigate makes its own. Continue, and sign in as admin.</li>
     </ol>
   </div></section>
+  <section id="router-wifi" data-on="linux">
+    <h2>Your router's Wi-Fi</h2>
+    <div id="router-on" hidden>
+      <p id="router-state"></p>
+      <dl id="router-facts"></dl>
+      <p class="hint">In your router's settings, reserve this address for the laptop, so that it stays the same. Use it for the TrueNAS and for phones on the router's Wi-Fi.</p>
+      <button class="quiet" id="router-stop">Disconnect and forget the password</button>
+      <p class="error"></p>
+    </div>
+    <form id="router-connect">
+      <p>Joins the laptop to your own router, for the internet, the TrueNAS and cameras that use the router's Wi-Fi. It also works when the network is hidden.</p>
+      <label>Network name <input name="name" maxlength="32" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label>Password <input name="password" type="password" minlength="8" maxlength="63" required autocomplete="off"></label>
+      <div id="router-replace" hidden>
+        <p>This laptop's Wi-Fi card can't do both at once. Either plug in a second USB Wi-Fi adapter first, which is then used for the router, or turn off the camera Wi-Fi and connect every camera to your router.</p>
+        <label class="check"><input type="checkbox" name="replace"> Turn off <span id="router-replaces"></span></label>
+      </div>
+      <p class="hint" id="router-shared" hidden>The camera Wi-Fi stays on and uses the same channel as the router. Its cameras may drop out for a minute while it changes.</p>
+      <button>Connect</button>
+      <p class="error"></p>
+      <p class="error" id="router-problem"></p>
+    </form>
+  </section>
   <section id="camera-network" hidden>
     <h2>Camera network</h2>
     <p id="network-state"></p>
@@ -235,9 +258,10 @@
       <p class="hint">Frigate's recordings of the Tapo cameras are then 1280 x 720 instead of 1920 x 1080, and plates and faces are read less far away. The clips from the cameras keep their own quality. A change restarts recording, which takes about a minute.</p>
       <p class="error"></p>
     </form>
-    <div data-on="windows" hidden>
+    <div>
       <button id="find-cameras" class="quiet">Find cameras</button>
-      <p class="hint">Looks for Tapo cameras on the same network as this PC.</p>
+      <p class="hint" data-on="windows" hidden>Looks for Tapo cameras on the same network as this PC.</p>
+      <p class="hint" data-on="linux">Looks for Tapo cameras on your router. Cameras on the camera Wi-Fi are listed above. A camera can use either one.</p>
       <p class="error" id="find-error"></p>
       <table><tbody id="found-cameras"></tbody></table>
     </div>
@@ -258,6 +282,7 @@
       <button>Add camera</button>
       <p class="error"></p>
     </form>
+    <p class="hint" data-on="linux">If the router gives a camera a new address, the laptop finds it again within about 5 minutes.</p>
     <p class="hint" data-on="windows" hidden>If the router gives a camera a new address, this PC finds it again within about 5 minutes. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
   <section id="reader" data-mode="lite" hidden>

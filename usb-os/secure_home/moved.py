@@ -1,6 +1,7 @@
 """Finds a Tapo camera again when the router gives it a new address.
 
-Only inside the Windows app, where somebody else's router hands out the addresses. A
+Only for cameras on the owner's router. On the network that the laptop makes, a camera
+keeps its address. A
 camera says which one it is even while it sleeps, and without a password. Another device
 could pretend to be one, but it gets no password: the bridge only signs in to a camera
 that has shown that it knows it.
@@ -9,7 +10,7 @@ that has shown that it knows it.
 import logging
 import time
 
-from . import cameras, files, windows
+from . import camera_net, cameras, files, windows
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,11 @@ def run() -> None:
 
 def look() -> None:
     """Note who is at each known address, and search for whoever is missing there."""
-    known = cameras.list_cameras()
+    known = {
+        name: host
+        for name, host in cameras.list_cameras().items()
+        if not camera_net.is_inside(host)
+    }
     if not known:
         return
     asked = windows.find_cameras([f"{host}/32" for host in known.values()])

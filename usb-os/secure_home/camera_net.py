@@ -4,6 +4,7 @@ It runs on the built-in Wi-Fi, or on the Ethernet port with an outdoor access po
 plugged in: python3 -m secure_home.camera_net (starts it, as a service)
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -20,6 +21,9 @@ from . import files
 logger = logging.getLogger(__name__)
 
 SETTINGS = files.ETC / "camera-net.json"
+# Settings of a camera network that made room for the router's Wi-Fi
+ASIDE = files.ETC / "camera-net-aside.json"
+SERVICE = "secure-home-camera-net"
 LEASES = files.STATE / "camera-leases"
 RESERVED = files.ETC / "camera-addresses"
 CONNECTION = "secure-home-cameras"
@@ -31,7 +35,12 @@ CONNECTION_FILE = Path(
 # because it is listed first), and tells them the second is their router.
 CALLER = "10.42.0.2"
 ROUTER = "10.42.0.1"
+NETWORK = ipaddress.IPv4Network("10.42.0.0/24")
 CHANNEL = 6
+# Drivers of the Alfa AWUS036NHA (Atheros AR9271) and the older AWUS036H, which listen
+LISTENING_DRIVERS = ("ath9k_htc", "rtl8187")
+# Made by router_wifi, on the same card as the camera network
+SECOND_INTERFACE = "router0"
 # No characters that are easy to mix up, because this gets typed into a phone.
 LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -53,6 +62,8 @@ def find_wifi_card() -> tuple[str | None, str]:
     built_in = []
     for interface in sorted(Path("/sys/class/net").iterdir()):
         if not (interface / "phy80211").exists():
+            continue
+        if interface.name == SECOND_INTERFACE:
             continue
         if "/usb" in str((interface / "device").resolve()):
             continue  # kept for listening
@@ -99,9 +110,56 @@ def save(kind: str, name: str = "", password: str = "") -> None:
         # The Tapo app needs this to set cameras up and to send its own alerts.
         "internet": True,
     }
+    _write(settings)
+
+
+def _write(settings: dict[str, Any]) -> None:
     files.write_json(SETTINGS, settings)
     files.write_text(CONNECTION_FILE, connection_file(settings))
     subprocess.run(["nmcli", "connection", "reload"], check=True)
+
+
+def changed() -> int | None:
+    """Something else after each change of the network, such as of its channel."""
+    try:
+        return SETTINGS.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+def set_channel(channel: int) -> bool:
+    """Move the network. Its devices follow by themselves. Returns whether it moved."""
+    settings = load()
+    if settings is None or settings.get("channel", CHANNEL) == channel:
+        return False
+    _write(settings | {"channel": channel})
+    subprocess.run(["nmcli", "connection", "up", CONNECTION], check=True)
+    # Whoever looks at changed() may have looked before the network had moved.
+    os.utime(SETTINGS)
+    return True
+
+
+def put_aside() -> None:
+    """Turn the network off, but remember it."""
+    subprocess.run(["systemctl", "stop", SERVICE], check=True)
+    subprocess.run(["nmcli", "connection", "down", CONNECTION], check=False)
+    os.replace(SETTINGS, ASIDE)
+    CONNECTION_FILE.unlink(missing_ok=True)
+    subprocess.run(["nmcli", "connection", "reload"], check=True)
+
+
+def bring_back() -> None:
+    """Turn on the network that was put aside, if there is one."""
+    settings = files.read_json(ASIDE, None)
+    if settings is None:
+        return
+    _write(settings)
+    forget_aside()
+    subprocess.run(["systemctl", "--no-block", "restart", SERVICE], check=True)
+
+
+def forget_aside() -> None:
+    ASIDE.unlink(missing_ok=True)
 
 
 def connection_file(settings: dict[str, Any]) -> str:
@@ -124,7 +182,7 @@ def connection_file(settings: dict[str, Any]) -> str:
             "[wifi]",
             "mode=ap",
             "band=bg",
-            f"channel={CHANNEL}",
+            f"channel={settings.get('channel', CHANNEL)}",
             f"ssid={name}",
             "[wifi-security]",
             "key-mgmt=wpa-psk",
@@ -143,6 +201,10 @@ def connection_file(settings: dict[str, Any]) -> str:
         "method=disabled",
     ]
     return "\n".join(lines) + "\n"
+
+
+def is_inside(address: str) -> bool:
+    return ipaddress.IPv4Address(address) in NETWORK
 
 
 def load() -> dict[str, Any] | None:
@@ -186,7 +248,7 @@ def reserve(address: str) -> None:
     ]
     kept.append(f"{device['hardware']},{address}")
     files.write_text(RESERVED, "\n".join(kept) + "\n", 0o644)
-    subprocess.run(["systemctl", "kill", "-s", "HUP", "secure-home-camera-net"])
+    subprocess.run(["systemctl", "kill", "-s", "HUP", SERVICE])
 
 
 def set_internet(allowed: bool) -> None:
@@ -256,6 +318,8 @@ def run() -> None:
 
 def main() -> None:
     """With an argument, used by the setup questions. Otherwise runs the network."""
+    from . import router_wifi  # it needs this module too
+
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if sys.argv[1:] == ["options"]:
         name, reason = find_wifi_card()
@@ -265,6 +329,7 @@ def main() -> None:
     elif sys.argv[1:2] == ["save"]:
         try:
             save(*sys.argv[2:3], *os.environ.get("CAMERA_WIFI", "\n").split("\n"))
+            router_wifi.settle()
         except ValueError as error:
             sys.exit(str(error))
     else:

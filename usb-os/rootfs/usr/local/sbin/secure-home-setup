@@ -88,9 +88,9 @@ unset CAMERA_WIFI password
 
 # 3. Internet
 case $cameras in
-  wifi) box --msgbox "The built-in Wi-Fi now belongs to the cameras. For internet, plug in a network cable, or a phone by USB with tethering turned on.
+  wifi) box --msgbox "The built-in Wi-Fi now belongs to the cameras. For internet, plug in a network cable, or a phone by USB with tethering turned on. You can also join your router's Wi-Fi later, on the System page.
 
-Without internet, this computer cannot download Frigate or send phone alerts." 13 66 ;;
+Without internet, this computer cannot download Frigate or send phone alerts." 15 66 ;;
   cable) box --msgbox "The network port now belongs to the cameras. Internet can come over Wi-Fi." 9 66 ;;
 esac
 box --infobox "Looking for a network..." 7 40

@@ -50,6 +50,9 @@ CLOCK_TOLERANCE = 1_000_000
 CLOCK_SWITCHES = 3
 CLOCK_SECONDS = 60
 MAX_CLOCKS = 4
+# The camera network follows the router to another channel, and it takes a few seconds
+# until that is known here.
+MOVE_SECONDS = 10
 
 GONE_SECONDS = 300
 # Networks heard in the first minutes, or for hours on end, belong to the area.
@@ -125,6 +128,8 @@ class Protect:
         self._confirmed = False
         self.cameras: dict[str, str] = {}
         self._known_channel: int | None = None
+        self._wrong_since = 0.0
+        self._routers: set[str] = set()
         # Your transmitters that were heard: signal and channel
         self._own_heard: dict[str, tuple[int, int]] = {}
 
@@ -151,13 +156,23 @@ class Protect:
         self._restarted = False
 
     def set_own(
-        self, own: set[str], names: set[str], channel: int | None, confirmed: bool
+        self,
+        own: set[str],
+        names: set[str],
+        channel: int | None,
+        confirmed: bool,
+        routers: set[str] | None = None,
     ) -> None:
         """Your transmitters and network names.
 
         channel: if this computer sets it.
         confirmed: the transmitters of the camera network itself are among "own".
+        routers: those among "own" that this computer has joined.
         """
+        if channel != self._known_channel:
+            self._wrong_channel = 0
+        # Without a camera network of its own, the router is the one to guard.
+        self._routers = (routers or set()) if channel else set()
         self._confirmed = confirmed
         if own != self.own or channel != self._known_channel:
             self._forget_normal()
@@ -213,6 +228,8 @@ class Protect:
         )
 
     def announcement(self, frame: Announcement, now: float) -> None:
+        if frame.network in self._routers:
+            return  # may be on any channel, and says nothing about the cameras' network
         if frame.network in self.own:
             self._own_announcement(frame, now)
         elif frame.name in self.names:
@@ -223,7 +240,10 @@ class Protect:
     def _own_announcement(self, frame: Announcement, now: float) -> None:
         if self._known_channel and frame.channel not in (None, self._known_channel):
             self._wrong_channel += 1
-            if self._wrong_channel >= MIN_ANNOUNCEMENTS:
+            if self._wrong_channel == 1:
+                self._wrong_since = now
+            enough = self._wrong_channel >= MIN_ANNOUNCEMENTS
+            if enough and now - self._wrong_since >= MOVE_SECONDS:
                 self._clone(frame, now)
             return
         self._heard += 1
