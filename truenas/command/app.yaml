@@ -8,13 +8,16 @@ services:
     init: true
     volumes:
       - state:/state
+      - tunnel:/tunnel:ro
     ports:
-      # Encrypted, and with a password. Never open this port to the internet.
+      # Both are encrypted. The page asks for a password, and the phone app for a
+      # code. Never open them to the internet: that is what the tunnel is for.
       - 8792:8792
+      - 8790:8790
     # It needs little. Movies and other apps go first.
     cpu_shares: 256
     mem_limit: 256m
-    pids_limit: 128
+    pids_limit: 200
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true
@@ -34,5 +37,55 @@ services:
         runpy.run_path("/tmp/center.zip", run_name="__main__")
       - |
         @PROGRAM@
+  # For phones and computers away from home: an encrypted tunnel (Tailscale) that only
+  # your own devices can use. It does nothing until you turn it on from the page, and
+  # passes on the two ports above and nothing else.
+  tunnel:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: secure-home-nas
+      TS_USERSPACE: "true" # needs no rights on the TrueNAS
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /state
+      TS_SERVE_CONFIG: /tmp/serve.json
+      # Only for another sign-in server than Tailscale's own: --login-server=https://...
+      TS_EXTRA_ARGS: ""
+    volumes:
+      - tunnel-state:/state
+      - tunnel:/tunnel
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        umask 077
+        echo '{"TCP": {"8790": {"TCPForward": "center:8790"}, "8792": {"TCPForward": "center:8792"}}}' >/tmp/serve.json
+        exec /usr/local/bin/containerboot
+    # Tells the page how the tunnel is doing. An unused sign-in link gets old, so a
+    # tunnel that nobody signed in starts again after an hour with a new one.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          tailscale status --json --peers=false >/tunnel/new &&
+          mv /tunnel/new /tunnel/status.json &&
+          { ! grep -q '"BackendState": "NeedsLogin"' /tunnel/status.json ||
+          [ -z "$$(find /tmp/serve.json -mmin +60)" ] || kill 1; }
+      interval: 30s
+      timeout: 10s
+      start_period: 1m
+      start_interval: 3s
+    cpu_shares: 256
+    mem_limit: 256m
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=1m", "/var/run:size=1m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
 volumes:
   state:
+  tunnel:
+  tunnel-state:

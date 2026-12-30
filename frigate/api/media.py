@@ -46,6 +46,7 @@ from frigate.models import Event, Previews, Recordings, Regions, ReviewSegment
 from frigate.output.preview import get_most_recent_preview_frame
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.file import (
+    get_event_face_path,
     get_event_plate_path,
     get_event_snapshot_bytes,
     get_event_snapshot_path,
@@ -1142,6 +1143,26 @@ async def event_plate(request: Request, event_id: str):
 
     return JSONResponse(
         content={"success": False, "message": "License plate photo not found"},
+        status_code=404,
+    )
+
+
+@router.get("/events/{event_id}/face.webp")
+async def event_face(request: Request, event_id: str):
+    """Return the largest face picture that is still kept for an event."""
+    event = Event.get_or_none(Event.id == event_id)
+    if event is not None:
+        await require_camera_access(event.camera, request=request)
+        path = get_event_face_path(event.id)
+        if path is not None:
+            return FileResponse(
+                path,
+                media_type="image/webp",
+                headers={"Cache-Control": "private, no-cache"},
+            )
+
+    return JSONResponse(
+        content={"success": False, "message": "Face picture not found"},
         status_code=404,
     )
 

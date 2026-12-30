@@ -131,7 +131,7 @@ async function markSeen() {
 async function showIncidents(id) {
   if (!incidents) {
     const { mount } = await import("/incidents.js");
-    incidents = mount($("#incidents"));
+    incidents = mount($("#incidents"), { startCase: (values) => openCases((page) => page.start(values)), openCase: (id) => openCases((page) => page.show(id)) });
   }
   if (id) incidents.show(id);
   else await incidents.refresh();

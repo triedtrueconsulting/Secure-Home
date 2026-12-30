@@ -249,7 +249,7 @@ public final class AppTest {
                 "lost notification",
                 () ->
                         title(shadowOf(manager).getNotification(Notices.STATUS_ID))
-                                .startsWith("Lost the laptop"));
+                                .startsWith("Lost the computer"));
         // A short gap makes no noise. After three minutes the person hears about it.
         service.startCommand(0, 2);
         assertNull(shadowOf(manager).getNotification(2));

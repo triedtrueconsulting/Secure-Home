@@ -58,6 +58,14 @@ class FakeControl(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.asked.append(json.loads(body))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
     def log_message(self, *_) -> None:
         pass
 
@@ -398,14 +406,24 @@ class AppTextTest(unittest.TestCase):
             capture_output=True,
             text=True,
         ).stdout.removesuffix("/dev/stdout\n")
-        self.app = YAML(typ="safe").load(self.text)["services"]["center"]
+        self.services = YAML(typ="safe").load(self.text)["services"]
+        self.app = self.services["center"]
 
     def test_is_small_enough_to_paste(self) -> None:
         """TrueNAS refuses messages of more than 64 KB."""
         self.assertLess(len(json.dumps(self.text)), 50_000)
 
-    def test_opens_only_its_own_port(self) -> None:
-        self.assertEqual(self.app["ports"], [f"{center.PORT}:{center.PORT}"])
+    def test_opens_only_its_own_ports(self) -> None:
+        ports = [center.PORT, center.phone_service.PORT]
+        self.assertEqual(self.app["ports"], [f"{port}:{port}" for port in ports])
+        # The tunnel opens none, and passes on the same ones.
+        tunnel = self.services["tunnel"]
+        self.assertNotIn("ports", tunnel)
+        passed = re.search(r"echo '(.*)'", tunnel["entrypoint"][-1])[1]
+        self.assertEqual(
+            json.loads(passed)["TCP"],
+            {str(port): {"TCPForward": f"center:{port}"} for port in ports},
+        )
 
     def test_has_the_same_code_as_the_repository(self) -> None:
         import base64
