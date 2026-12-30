@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Home</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+
+<main id="door" hidden>
+  <div class="brand"><img src="/logo.svg" alt=""> Secure Home</div>
+  <form id="sign-in" hidden>
+    <h1>Sign in</h1>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+    <p class="error" role="alert"></p>
+    <button type="button" class="link" id="forgot">Forgot the password?</button>
+  </form>
+  <form id="setup" hidden>
+    <h1 id="setup-title">Connect the laptop</h1>
+    <p id="setup-why">This page shows the alerts and cameras of the Secure Home laptop.</p>
+    <ol>
+      <li>On the laptop, open <b>System</b>, find <b>Phone app</b> and choose <b>Connect a phone</b>. It shows a code for 10 minutes.</li>
+      <li>Enter that code here, and the laptop's address on your router's network.</li>
+    </ol>
+    <label>Laptop's address <input name="address" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off" required></label>
+    <label>Code from the laptop <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" required></label>
+    <label>New password for this page <input name="password" type="password" minlength="10" autocomplete="new-password" required><small>At least 10 characters</small></label>
+    <button>Connect</button>
+    <p class="error" role="alert"></p>
+    <button type="button" class="link" id="back" hidden>Back to signing in</button>
+  </form>
+</main>
+
+<div id="center" hidden>
+  <header>
+    <div class="brand"><img src="/logo.svg" alt=""> Secure Home</div>
+    <p id="link" role="status"></p>
+    <button id="sound" class="quiet"></button>
+    <button id="open-settings" class="quiet">Settings</button>
+  </header>
+  <section id="silent" class="band" hidden><strong>Silent mode is on. You won't be alerted</strong> Everything is still recorded. Turn it off on the laptop.</section>
+  <section id="trouble" class="band alerting" role="alert" hidden><strong></strong> <span></span></section>
+  <section id="now" class="now" aria-live="assertive"></section>
+  <div id="columns">
+    <div>
+      <div id="wall"></div>
+      <section class="panel"><h2>Recordings</h2><div id="recordings"></div></section>
+    </div>
+    <section class="panel" id="alerts"><h2>Alerts</h2><ol></ol></section>
+  </div>
+</div>
+
+<dialog id="player" aria-label="Recording">
+  <div class="title"><h2></h2><button class="quiet" data-close>Close</button></div>
+  <p class="error" role="alert"></p>
+</dialog>
+
+<dialog id="settings" aria-label="Settings">
+  <div class="title"><h1>Settings</h1><button class="quiet" data-close>Close</button></div>
+  <form id="laptop">
+    <h2>Laptop</h2>
+    <p>If the laptop has a new address, enter only that. To connect another laptop, or this one again, add a code from <b>System &gt; Phone app</b> on it.</p>
+    <label>Laptop's address <input name="address" inputmode="decimal" autocomplete="off" required></label>
+    <label>Code, if needed <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <button>Save</button>
+    <p class="error" role="alert"></p>
+  </form>
+  <form id="password">
+    <h2>Password</h2>
+    <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="new" type="password" minlength="10" autocomplete="new-password" required><small>Every other browser has to sign in again.</small></label>
+    <button>Change the password</button>
+    <p class="error" role="alert"></p>
+  </form>
+  <button id="sign-out" class="quiet">Sign out</button>
+</dialog>
+
+</body>
+</html>

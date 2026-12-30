@@ -266,11 +266,24 @@ The Cases page is for vehicles and people that keep coming back. It charts the h
 
 Faces, phones and Bluetooth devices are never matched between incidents, and nobody gets a profile automatically. A wrong match could point at a neighbor, a worker or a visitor. A case is a reason to call the police, never to confront anyone.
 
+## On a TV
+
+Connect a TV to the HDMI port and it opens a page of its own within about 10 seconds. Nothing on it has to be pressed, so it needs no mouse, keyboard or remote. The laptop's own screen keeps the dashboard, and unplugging the TV brings everything back to how it was.
+
+- **When nothing is going on** it shows the time, the latest picture of every camera with its age, the last activity, and which camera or sensor needs attention. The pictures are not live, because live video drains the cameras' batteries.
+- **When a camera notices movement in your alert hours** the top turns red and the live video opens by itself. After that the recorded clip plays three times and stays as a picture.
+- **Every other alert** appears the same way, with what to do. After 10 minutes the page goes back to the cameras and names the alert at the top until somebody marks it as seen on the laptop or it ends.
+- **The alert sound** plays on the TV and on the laptop. The TV's own volume decides how loud it is there.
+- **The TV stays on**, because one that loses its picture can switch itself off, and somebody would have to press its button. The picture moves by a few dots every 5 minutes.
+- **Silent mode** shows a bright band on the TV too. It is turned off at the laptop.
+
+Live video opens on the TV instead of the laptop, because only one view can be open. The TV gets 1920x1080 at most. A computer without a screen of its own shows the dashboard on its HDMI screen, as before.
+
 ## Power and processor use
 
 - Detection looks at 5 small pictures a second. Video is saved without converting it.
 - Without motion, nothing is kept.
-- After 10 minutes without use the dashboard stops its video, and the screen turns off.
+- After 10 minutes without use the dashboard stops its video, and the screen turns off. With a TV connected both screens stay on, and the laptop's shows a black page.
 - Docker and Frigate are not started in Lite and Control screen mode.
 - Closing the lid does not stop it.
 
@@ -340,6 +353,7 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Restart after a freeze | With a simulated Intel chipset, after a full freeze and after a kernel crash |
 | Copies on a TrueNAS | With the real app in Docker on an ordinary computer, including an outage in the middle of a clip. On the installed system, the copying starts once the TrueNAS app is connected, and a clip arrived there unchanged |
 | Sounds page | On the installed system with a simulated sound card, whose recording was not silent |
+| TV | With two pretend screens and cameras on an ordinary computer: connecting, disconnecting, live video and the clip |
 | Wi-Fi watch | An unknown phone at night raises an alert, and its address is not saved. A joined device does not |
 
 | Not tested | Why |
@@ -347,6 +361,7 @@ All of this ran in a virtual machine, with simulated Wi-Fi cards. No real netboo
 | Full mode | Frigate could not be downloaded where the image was made. Only the check that decides if a computer can run it was tried |
 | Copies with TrueNAS itself | None was available |
 | Sound from a real laptop's speaker | Needs the real equipment |
+| A real TV, its sound, and the laptop's HDMI port | Needs the real equipment |
 | Update with 32-bit UEFI or in Full mode | Not tried |
 | Install on eMMC storage | The virtual machine cannot imitate it. Many small laptops have it |
 | Wi-Fi range, battery use and heat | Needs the real equipment. The Health page was only tried with pretend cameras and temperatures |
