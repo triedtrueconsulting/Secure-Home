@@ -2,7 +2,10 @@
 
 Runs Secure-Home on a TrueNAS computer: recording, detection of people and vehicles, plate reading and the vehicle log. Recordings stay on the NAS. The netbook with the [USB system](../usb-os) can then be the screen, the camera Wi-Fi and the Bluetooth and Wi-Fi sensor.
 
-To keep only a second copy of the camera clips here, use [the small app for that](copies/README.md) instead. Both can run side by side.
+There are two smaller apps. They work with the laptop, need no Frigate, and can run side by side:
+
+- [The command center](command/README.md) shows the alerts and cameras of the laptop in a web browser. Use this one if the laptop records the cameras.
+- [Clip copies](copies/README.md) keeps a second copy of the camera clips here.
 
 **Status: not yet run on a real TrueNAS.** See [What has been tested](#what-has-been-tested).
 
@@ -77,9 +80,9 @@ The log starts with time, photo and plate. Color, make and model need an AI mode
 
 ## Safety
 
-- Don't forward port 8971 in your router. To look from outside the farm, use a VPN.
+- Don't forward port 8971 in your router. To look from elsewhere, use a VPN.
 - Port 5000 has no password and is deliberately not reachable. Don't add it.
-- Video from the netbook to the NAS is not encrypted, so keep both on the farm's own network.
+- Video from the netbook to the NAS is not encrypted, so keep both on your own network.
 - Anyone who can write to the share can change the program.
 
 ## Update

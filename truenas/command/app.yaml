@@ -1,0 +1,38 @@
+# Secure Home command center for TrueNAS: alerts and cameras in a web browser.
+# Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
+# Nothing has to be changed. Then open https://<address of the TrueNAS>:8792
+services:
+  center:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    volumes:
+      - state:/state
+    ports:
+      # Encrypted, and with a password. Never open this port to the internet.
+      - 8792:8792
+    # It needs little. Movies and other apps go first.
+    cpu_shares: 256
+    mem_limit: 256m
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=1m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    # The program, packed. Its source is truenas/command in the Secure-Home repository.
+    command:
+      - python3
+      - -u
+      - -c
+      - |
+        import base64, runpy, sys
+        with open("/tmp/center.zip", "wb") as file:
+            file.write(base64.b64decode(sys.argv[1]))
+        runpy.run_path("/tmp/center.zip", run_name="__main__")
+      - |
+        @PROGRAM@
+volumes:
+  state:
