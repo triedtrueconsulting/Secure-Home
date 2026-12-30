@@ -6408,6 +6408,38 @@ paths:
       security:
         - frigateUserAuth: []
       x-required-role: camera
+  /events/{event_id}/face.webp:
+    get:
+      tags:
+        - Media
+      summary: Event Face
+      description: |-
+        **Access:** Authenticated user with access to the referenced camera.
+
+        Return the largest face picture that is still kept for an event.
+      operationId: event_face_events__event_id__face_webp_get
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
   /events/{event_id}/snapshot-clean.webp:
     get:
       tags:

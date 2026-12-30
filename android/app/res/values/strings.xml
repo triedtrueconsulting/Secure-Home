@@ -3,29 +3,29 @@
     <string name="app_name">Secure Home</string>
 
     <!-- Connecting -->
-    <string name="pair_title">Connect to the laptop</string>
-    <string name="pair_wifi">1. Join the laptop\'s camera Wi-Fi. Its name and password are on the laptop\'s System page. If Android says the network has no internet, choose to stay connected.</string>
+    <string name="pair_title">Connect to Secure Home</string>
+    <string name="pair_wifi">1. For the laptop, join its camera Wi-Fi. The name and password are on its System page. If Android says the network has no internet, choose to stay connected. For a TrueNAS or PC, stay on your own Wi-Fi.</string>
     <string name="pair_wifi_button">Open Wi-Fi settings</string>
-    <string name="pair_code">2. On the laptop, open System, then choose Connect a phone. Enter the address and code it shows.</string>
+    <string name="pair_code">2. On the computer to connect to, open Secure Home and choose Connect a phone. On the laptop and PC it is on the System page. Enter the address and code it shows.</string>
     <string name="pair_address">Address</string>
     <string name="pair_code_label">Code</string>
     <string name="pair_button">Connect</string>
     <string name="pair_working">Connecting</string>
     <string name="pair_missing">Enter the address and all 12 letters and numbers of the code.</string>
-    <string name="pair_unreachable">The laptop did not answer. Check that this phone is on the laptop\'s Wi-Fi and that the address is right.</string>
+    <string name="pair_unreachable">The computer did not answer. Check that this phone is on the same Wi-Fi and that the address is right.</string>
     <string name="pair_not_laptop">Something answered that doesn\'t know the code. Nothing was sent to it. Check the address.</string>
 
     <!-- Connection -->
     <string name="state_connected">Connected</string>
-    <string name="state_connecting">Looking for the laptop</string>
-    <string name="state_lost">Lost the laptop at %1$s</string>
-    <string name="state_lost_hint">You won\'t get alerts until it is back. Check that this phone is on the laptop\'s Wi-Fi, or that Tailscale is on if you are away. Then check that the laptop is on.</string>
+    <string name="state_connecting">Looking for the computer</string>
+    <string name="state_lost">Lost the computer at %1$s</string>
+    <string name="state_lost_hint">You won\'t get alerts until it is back. Check that this phone is on the same Wi-Fi, or that Tailscale is on if you are away. Then check that the computer is on.</string>
     <string name="state_silent">Silent mode is on. You won\'t be alerted</string>
-    <string name="state_silent_hint">It was turned on at the laptop, and is turned off there. Everything is still recorded.</string>
-    <string name="state_removed">This phone was removed at the laptop. It gets no more alerts.</string>
+    <string name="state_silent_hint">It was turned on at the computer, and is turned off there. Everything is still recorded.</string>
+    <string name="state_removed">This phone was removed at the computer. It gets no more alerts.</string>
     <string name="status_connected">Connected. Alerts are on</string>
-    <string name="status_connecting">Looking for the laptop. No alerts yet</string>
-    <string name="status_lost">Lost the laptop at %1$s. No alerts until it is back</string>
+    <string name="status_connecting">Looking for the computer. No alerts yet</string>
+    <string name="status_lost">Lost the computer at %1$s. No alerts until it is back</string>
 
     <!-- What Android still has to allow -->
     <string name="allow_notifications">Alerts can\'t be shown yet, because notifications are off for this app.</string>
@@ -60,7 +60,7 @@
     <string name="disconnect_question">Disconnect this phone? It gets no more alerts until you enter a new code.</string>
     <string name="cancel">Cancel</string>
 
-    <!-- Sounds that play at the laptop or a camera -->
+    <!-- Sounds that play at the computer or a camera -->
     <string name="play_sounds">Play a sound</string>
     <string name="sound_where">Where</string>
     <string name="sound_stop">Stop</string>
@@ -76,7 +76,7 @@
     <string name="clip_loading">Loading</string>
     <string name="clip_loading_part">Loading, %1$d%%</string>
     <string name="video_failed">This phone could not play the video.</string>
-    <string name="unreachable">The laptop did not answer.</string>
+    <string name="unreachable">The computer did not answer.</string>
     <string name="back">Back</string>
     <string name="retry">Try again</string>
 
@@ -85,7 +85,7 @@
     <string name="channel_urgent">Urgent alerts</string>
     <string name="channel_urgent_always">Urgent alerts, even on silent</string>
     <string name="channel_quiet">Earlier and repeated alerts, no sound</string>
-    <string name="channel_lost">Lost the laptop</string>
+    <string name="channel_lost">Lost the computer</string>
     <string name="channel_status">Connection</string>
-    <string name="lost_title">Lost the laptop</string>
+    <string name="lost_title">Lost the computer</string>
 </resources>

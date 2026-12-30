@@ -432,3 +432,17 @@ main section.alike { display: flex; flex-wrap: wrap; align-items: center; gap: 1
   .linked li { flex-wrap: wrap; }
   main section.profile { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The case file of one visit */
+main section.case-file { margin-top: 12px; }
+.pictures { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.pictures figure { margin: 0; }
+.pictures img { display: block; height: 160px; max-width: 100%; border-radius: 6px; background: #000; }
+.pictures figcaption { font-size: 14px; line-height: 20px; color: var(--second); }
+.facts-list dd { margin: 0; overflow-wrap: anywhere; }
+.facts-list dt { color: var(--second); }
+.file .facts-list, .linked .facts-list { grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; font-size: 15px; line-height: 20px; }
+.linked li:has(details[open]) { align-items: flex-start; }
+.linked .facts-list { margin-top: 8px; }
+.file .facts-list dd, .linked .facts-list dd { margin-bottom: 8px; }
+.linked summary { cursor: pointer; font-size: 14px; color: var(--second); }

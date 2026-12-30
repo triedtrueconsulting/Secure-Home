@@ -11,14 +11,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import files, incidents_export
+from . import files, incidents_export, incidents_profile, plates
 from . import incidents_sources as sources
 from . import incidents_store as stores
-from .incidents import MAX_TRIES, folder_of
+from .incidents import FACE, MAX_TRIES, evidence_of, folder_of
 from .incidents_score import CHECK, HIGH, RULES, Signal
 from .incidents_store import LEVELS, Store, place_of
 
 MAX_LISTED = 200
+MAX_PICTURES = 4  # of each kind
 CLIP_FILE = re.compile(r"/incidents/clip/([a-z][a-z0-9_]*)/(\d+-\d+(?:[+-]\d+)?\.mp4)")
 SAVED_FILE = re.compile(r"/incidents/(\d+)/([A-Za-z0-9_.+-]+\.(?:mp4|webp))")
 
@@ -120,13 +121,22 @@ def detail(incident: int) -> dict[str, Any] | None:
         row = store.incident(incident)
         if row is None:
             return None
-        evidence = store.database.execute(
-            "SELECT * FROM evidence WHERE incident = ? ORDER BY file", (incident,)
-        ).fetchall()
+        evidence = evidence_of(store, incident)
         kept = {item["file"]: item for item in evidence if item["copied"]}
         waiting = [e for e in evidence if not e["copied"] and e["tries"] < MAX_TRIES]
-        signals = store.signals(incident, now)
+        signals = incidents_export.placed_signals(store, incident, chosen, now)
         return summary(store, row, chosen) | {
+            "profile": incidents_profile.rows(signals, True, now),
+            "pictures": pictures(signals, incident, kept, chosen),
+            "start_case": incidents_profile.suggestion(signals),
+            "cases": [
+                dict(one)
+                for one in store.database.execute(
+                    "SELECT id, name FROM cases JOIN case_incidents ON case_id = id"
+                    " WHERE incident = ?",
+                    (incident,),
+                )
+            ],
             "timeline": [line(signal, incident, kept, chosen) for signal in signals],
             "files": {
                 "copied": len(kept),
@@ -175,9 +185,39 @@ def line(
         "distance": data.get("distance"),
         "reported_start": signal.reported_start,
         "correction": signal.correction,
+        "notes": data.get("notes") or [],
         "picture": picture,
         "video": video,
     }
+
+
+def pictures(
+    signals: list[Signal], incident: int, kept: dict[str, Any], chosen: dict[str, Any]
+) -> list[dict[str, str]]:
+    """The few pictures that show most: faces, people, then vehicles and plates.
+
+    A picture that turns out not to exist is left out by the page.
+    """
+    found: dict[str, list[dict[str, str]]] = {"face": [], "person": [], "vehicle": []}
+    for signal in signals:
+        event = signal.data.get("event")
+        if signal.known or signal.kind not in ("person", "vehicle") or not event:
+            continue
+        where = f"{signal.place}, {incidents_profile.clock(signal.start)}"
+        if signal.kind == "person":
+            name = f"{signal.camera}-{event}{FACE}"
+            address = f"{sources.FRIGATE}/api/events/{event}/face.webp"
+            if name in kept:
+                address = f"/incidents/{incident}/{name}"
+            found["face"].append({"picture": address, "text": f"Face at {where}"})
+        elif (plates.photo_folder() / f"{event}-plate.jpg").exists():
+            address = f"/plates/{event}-plate.jpg"
+            found["vehicle"].append({"picture": address, "text": f"Plate at {where}"})
+        if picture := line(signal, incident, kept, chosen)["picture"]:
+            what = "Person" if signal.kind == "person" else "Vehicle"
+            shown = {"picture": picture, "text": f"{what} at {where}"}
+            found[signal.kind].append(shown)
+    return [one for several in found.values() for one in several[:MAX_PICTURES]]
 
 
 def alert() -> dict[str, Any] | None:

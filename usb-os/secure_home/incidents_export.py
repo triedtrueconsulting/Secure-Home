@@ -24,9 +24,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import incidents_profile, windows
 from . import incidents_store as stores
-from . import windows
-from .incidents import folder_of
+from .incidents import FACE, evidence_of, folder_of
 from .incidents_score import Signal
 from .incidents_store import Store, place_of
 
@@ -155,12 +155,14 @@ def copy_case(
         while folder.exists():
             folder, number = stick / f"{name} ({number})", number + 1
         folder.mkdir()
+        chosen, now = stores.settings(), time.time()
         try:
             listed = []
             for row in linked:
                 target = _free_name(folder, row)
                 write(store, row, target, names)
-                listed.append((row, target.name))
+                signals = placed_signals(store, row["id"], chosen, now)
+                listed.append((row, target.name, _profile_table(signals, names, now)))
             (folder / "case.html").write_text(_case_page(case, listed))
         except OSError:
             shutil.rmtree(folder, ignore_errors=True)
@@ -212,16 +214,31 @@ def _free_name(folder: Path, row: sqlite3.Row) -> Path:
 # The report
 
 
-def write(store: Store, row: sqlite3.Row, target: Path, names: bool) -> None:
-    now = time.time()
-    chosen = stores.settings()
-    signals = store.signals(row["id"], now)
+def placed_signals(
+    store: Store, incident: int, chosen: dict[str, Any], now: float
+) -> list[Signal]:
+    """The signals of an incident, with the owner's name for each camera's place."""
+    signals = store.signals(incident, now)
     for signal in signals:
         if signal.camera:
             signal.place = place_of(chosen, signal.camera)
-    evidence = store.database.execute(
-        "SELECT * FROM evidence WHERE incident = ? ORDER BY file", (row["id"],)
-    ).fetchall()
+    return signals
+
+
+def _profile_table(signals: list[Signal], names: bool, now: float) -> str:
+    esc = html.escape
+    lines = "".join(
+        f"<tr><th>{esc(row['what'])}</th><td>{esc(row['text'])}</td></tr>"
+        for row in incidents_profile.rows(signals, names, now)
+    )
+    return f"<table>{lines}</table>" if lines else ""
+
+
+def write(store: Store, row: sqlite3.Row, target: Path, names: bool) -> None:
+    now = time.time()
+    chosen = stores.settings()
+    signals = placed_signals(store, row["id"], chosen, now)
+    evidence = evidence_of(store, row["id"])
     kept = [item for item in evidence if item["copied"]]
     clock = store.get("frigate_clock")
     pages = {
@@ -281,7 +298,7 @@ def _table(signals: list[Signal], evidence: list[sqlite3.Row], names: bool) -> s
             signal.correction,
             SOURCES[signal.source],
             signal.place,
-            describe(signal, names),
+            ". ".join([describe(signal, names), *(signal.data.get("notes") or [])]),
             plate,
             " ".join(i["file"] for i in _files_of(signal, evidence) if i["copied"]),
         ]
@@ -318,6 +335,8 @@ def _report(
     for signal in signals:
         items = _files_of(signal, evidence)
         told = [esc(describe(signal, names))]
+        for note in signal.data.get("notes") or []:
+            told.append(f'<br><span class="note">{esc(note)}</span>')
         plate = signal.data.get("plate")
         if plate and (names or not signal.known):
             read = signal.data.get("read")
@@ -334,6 +353,8 @@ def _report(
             elif item["file"].endswith(".webp"):
                 address = f"files/{esc(item['file'])}"
                 told.append(f'<a href="{address}"><img src="{address}" alt=""></a>')
+                if item["file"].endswith(FACE):
+                    told.append('<span class="note">Face, cut from the video</span>')
             else:
                 told.append(
                     f'<br><a href="files/{esc(item["file"])}">{esc(item["file"])}</a>'
@@ -389,6 +410,8 @@ def _report(
 <p>{_local(row["start"])} to {_local(row["end"])}<br>
 <span class="note">Exported {_local(now)} by Secure-Home. The number at the end of each time is its difference from UTC.</span></p>
 {note.replace(chr(10), "<br>")}
+<h2>Summary</h2>
+{_profile_table(signals, names, now)}
 <h2>Timeline</h2>
 <table><tr><th>Time</th><th>Place</th><th>Sensor</th><th>What it noticed</th></tr>{"".join(lines)}</table>
 <h2>How to read this</h2>
@@ -398,6 +421,7 @@ def _report(
 {warning}
 <li>"Unknown" means the system did not recognize someone or something. It says nothing about who they are or what they were doing.</li>
 <li>Plates, colors, makes and models are read by software and can be wrong. Check them against the pictures.</li>
+<li>Faces are only compared with people who agreed to be recognized. The picture of anyone else is kept for this visit and was not compared with other visits.</li>
 <li>Devices are counted, not identified. One phone can count as several, and distance is rough.</li>
 {left_out}
 </ul>
@@ -408,7 +432,7 @@ def _report(
 """
 
 
-def _case_page(case: sqlite3.Row, listed: list[tuple[sqlite3.Row, str]]) -> str:
+def _case_page(case: sqlite3.Row, listed: list[tuple[sqlite3.Row, str, str]]) -> str:
     esc = html.escape
     facts = {
         "Police case number": case["police"],
@@ -424,8 +448,8 @@ def _case_page(case: sqlite3.Row, listed: list[tuple[sqlite3.Row, str]]) -> str:
     )
     incidents = "".join(
         f'<tr><td class="time">{_local(row["start"])}<br>to {_local(row["end"])}</td>'
-        f"<td>{esc(row['name'] or row['title'])}</td><td>{esc(file)}</td></tr>"
-        for row, file in listed
+        f"<td>{esc(row['name'] or row['title'])}{profile}</td><td>{esc(file)}</td></tr>"
+        for row, file, profile in listed
     )
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>{esc(case["name"])}</title><style>{STYLE}</style>
