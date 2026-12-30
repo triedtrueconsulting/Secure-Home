@@ -227,7 +227,12 @@ class TestConnecting(unittest.TestCase):
 
     def test_the_camera_network_moves_only_when_needed(self):
         self.assertFalse(camera_net.set_channel(camera_net.CHANNEL))
+        moving = []
+        self.patch(
+            subprocess, "run", lambda *_a, **_k: moving.append(camera_net.changed())
+        )
         self.assertTrue(camera_net.set_channel(11))
+        self.assertNotIn(camera_net.changed(), moving)
         self.assertIn("channel=11", camera_net.CONNECTION_FILE.read_text())
         self.assertFalse(camera_net.set_channel(11))
 

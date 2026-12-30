@@ -341,7 +341,8 @@ def _make_room(settings: dict[str, Any]) -> str:
     # NetworkManager would keep the card busy with searches of its own.
     _run("nmcli", "device", "set", SECOND, "managed", "no")
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
-    for _ in range(SEARCHES):
+    # Each search interrupts the cameras. While the router is off, one a minute will do.
+    for _ in range(1 if settings["worked"] else SEARCHES):
         # NetworkManager turns it off when it lets go, which can take a moment.
         _run("ip", "link", "set", SECOND, "up")
         # Routers with a hidden name only answer when they are asked for it.

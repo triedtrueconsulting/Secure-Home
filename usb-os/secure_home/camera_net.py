@@ -134,6 +134,8 @@ def set_channel(channel: int) -> bool:
         return False
     _write(settings | {"channel": channel})
     subprocess.run(["nmcli", "connection", "up", CONNECTION], check=True)
+    # Whoever looks at changed() may have looked before the network had moved.
+    os.utime(SETTINGS)
     return True
 
 
