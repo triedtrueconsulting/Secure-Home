@@ -1,0 +1,33 @@
+[Unit]
+Description=Reach this computer from away, through Tailscale
+# There once the owner has turned it on
+ConditionPathExists=/etc/secure-home/away.json
+After=network.target nftables.service secure-home-setup.service
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/secure-home/tailscaled --statedir=/var/lib/secure-home-away --socket=/run/secure-home-away/tailscaled.sock --tun=tailscale0 --port=41641
+ExecStopPost=/usr/lib/secure-home/tailscaled --cleanup
+Restart=always
+RestartSec=10
+# Cameras and the dashboard go first.
+Nice=5
+MemoryMax=128M
+UMask=0077
+
+StateDirectory=secure-home-away
+StateDirectoryMode=0700
+RuntimeDirectory=secure-home-away
+RuntimeDirectoryMode=0700
+
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

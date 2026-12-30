@@ -11,7 +11,7 @@ from unittest import mock
 
 import yaml
 
-from secure_home import cameras, control, files, hardware
+from secure_home import alerts, cameras, control, files, hardware, lock
 from secure_home.live import LiveError
 from secure_home.motion_live import MotionLive
 
@@ -70,6 +70,39 @@ class ControlTest(unittest.TestCase):
         kind = {"Content-Type": "application/json"}
         response, answer = self.request("POST", path, json.dumps(body), **kind)
         return response.status, json.loads(answer)
+
+    def test_test_alert(self):
+        with (
+            mock.patch.object(alerts, "send") as send,
+            mock.patch.object(control.silent, "get", return_value=False) as quiet,
+        ):
+            self.assertEqual(self.post("/api/alert-test", {})[0], 200)
+            send.assert_called_once()
+            self.assertTrue(files.WAKE.exists())
+            quiet.return_value = True
+            self.assertEqual(self.post("/api/alert-test", {})[0], 400)
+            send.assert_called_once()
+
+    def test_the_pin(self):
+        change = ("/api/motion-live", {"enabled": False})
+        with (
+            mock.patch.object(lock, "PIN", files.ETC / "lock.json"),
+            mock.patch.object(lock, "ROUNDS", 10),
+            mock.patch.object(control.camera_net, "SETTINGS", files.ETC / "net.json"),
+            mock.patch.object(control, "service_state", return_value="active"),
+        ):
+            network = {"kind": "wifi", "name": "Cams", "password": "secret-secret"}
+            files.write_json(files.ETC / "net.json", network | {"internet": True})
+            self.assertEqual(self.post("/api/lock/set", {"pin": "4711"})[0], 200)
+            self.assertEqual(self.post("/api/lock/close", {})[0], 200)
+            self.assertEqual(self.post(*change)[0], 423)
+            self.assertTrue(files.load_settings()["motion_live"])
+            page = self.request("GET", "/api/camera-network")[1]
+            self.assertNotIn(b"secret", page)
+            self.assertEqual(self.post("/api/lock/open", {"pin": "1"})[0], 400)
+            self.assertEqual(self.post("/api/lock/open", {"pin": "4711"})[0], 200)
+            self.assertEqual(self.post(*change)[0], 200)
+            self.assertEqual(self.post("/api/lock/set", {"pin": ""})[0], 200)
 
     def test_live_view_by_itself_can_be_turned_off(self):
         self.assertTrue(files.load_settings()["motion_live"])

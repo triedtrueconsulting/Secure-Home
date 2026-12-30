@@ -228,6 +228,12 @@ textarea { width: 100%; padding: 8px 12px; }
 progress { accent-color: var(--text); width: 100%; margin: 8px 0; }
 input[type=checkbox] { accent-color: var(--text); width: 20px; height: 20px; flex: none; }
 
+#alert-test { margin-top: 12px; }
+#away-sign-in img { display: block; width: 240px; height: 240px; margin: 12px 0; background: #fff; image-rendering: pixelated; border-radius: 8px; }
+#away-link { overflow-wrap: anywhere; }
+#pin { background: var(--raised, var(--ground)); color: var(--text); border: 1px solid var(--edge); border-radius: 10px; padding: 24px; width: min(440px, 92vw); }
+#pin::backdrop { background: rgb(0 0 0 / 70%); }
+
 #asleep { position: fixed; inset: 0; z-index: 1; background: #000; color: #8a8a8a; display: grid; place-content: center; text-align: center; cursor: none; }
 #asleep time { font-size: 72px; line-height: 80px; }
 #asleep-alert { color: var(--alert); font-size: 24px; line-height: 32px; }

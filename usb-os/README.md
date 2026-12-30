@@ -60,7 +60,7 @@ It opens on **Watch**: the newest open alert, every camera, the last 24 hours an
 
 - **Alerts** come from the Wi-Fi and Bluetooth sensors and, in Full mode, from Frigate. A Frigate alert shows here only in your alert hours, and only on this screen: it does not turn the screen on, play the sound or reach your phone. The picture next to a Wi-Fi or Bluetooth alert is the closest clip in time, so it may show something else.
 - **Every camera** is shown side by side with the age of its picture. The camera that saw an open alert is outlined in red and shows that moment. The **Cameras** page adds each camera's battery and what it saw. **Go live** on a Tapo camera wakes that one camera and puts any other back to sleep, because live video drains the battery. It ends when you leave the page.
-- **Movement at a Tapo camera** in your alert hours turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's Wi-Fi there is no live video, except with the [Windows app and Tailscale](../windows/README.md#away-from-the-farm).
+- **Movement at a Tapo camera** in your alert hours turns the screen on, plays the sound and sends a phone alert. If the same camera notices more within 10 minutes, that is still recorded, shown and listed on the phone, but without a sound. The screen can also show that camera live by itself. It shows the video that is being recorded anyway, so this costs no extra battery, and it never replaces a view you opened. The phone alert opens the camera in the [Android app](#phone-app). Away from this computer's networks this needs [Tailscale](#away-from-the-farm).
 - **Alert hours** are set on the System page: at night (the default), day and night, or your own hours. They decide when movement at a camera, a Frigate alert or an incident that reaches 35 raises an alert. They don't change the Wi-Fi and Bluetooth sensors, which alert at night, or the scores of incidents.
 - **Losing power** turns the screen on, plays the sound and sends an urgent phone alert, day or night, about 15 seconds after the plug is pulled or the power goes out. There is another at 20% battery, and a normal one when the power is back. It needs a computer with a working battery. An ntfy address doesn't help if your internet router loses power too.
 - **Recordings** opens Frigate, or the list of clips in Lite mode.
@@ -90,7 +90,7 @@ Cameras with an RTSP feed are added in Frigate itself, in Full mode.
 
 ## Phone app
 
-The Android app in [`android/`](../android) shows alerts and video on a phone. It works while the phone is on this computer's camera Wi-Fi, and needs no internet and no account.
+The Android app in [`android/`](../android) shows alerts and video on a phone. It works while the phone is on the same network as this computer, such as its camera Wi-Fi, and needs no internet and no account there. [Tailscale](#away-from-the-farm) makes it work anywhere.
 
 To connect a phone, choose **Connect a phone** on the System page and follow the three steps. The code works once, for 10 minutes. **Remove** on the same page cuts a phone off at once.
 
@@ -98,8 +98,29 @@ To connect a phone, choose **Connect a phone** on the System page and follow the
 - **How it is protected.** The connection is encrypted, and the app accepts only this computer's own certificate. The code proves both sides to each other, so nobody in between can listen in.
 - **What a stranger on the Wi-Fi can do.** Not connect without a code. The service also limits how many connections one device can hold, so that it can't easily keep your phone's alerts out.
 - **Silent mode.** Turning it on at the screen sends the phones a notice, so nobody can do that quietly.
+- **Whether alerts arrive.** The System page shows which phones are listening now, and **Send a test alert** tries the whole way: the screen, its sound and the phones.
 - **One live view at a time.** Opening a camera on a phone ends the view on the screen or on another phone.
 - **The cameras' own logins.** A phone on this Wi-Fi is on the same network as the cameras. The app never contacts them, and they ask for their own password.
+
+## Away from the farm
+
+Turn this on under **Away from the farm** on the System page, scan the code with the phone and sign in to [Tailscale](https://tailscale.com), or make an account there. Install the Tailscale app on the phone with the same account, and open the Secure Home app once while the phone is on this computer's network. After that, alerts, recordings and live video work wherever the phone has internet.
+
+- **How it is protected.** Tailscale encrypts everything between this computer and the phone. The app's own encryption and its connection code still apply inside it. Tailscale the company sees which of your devices are online, and not what they send. Nothing is opened to the internet.
+- **What it reaches.** Only the phone app's port, 8790. Not the dashboard, the cameras or other computers here. Cameras can't reach your phones either.
+- **It ends by itself.** Tailscale signs a device out after some months. The page shows when, and a phone alert comes two weeks before. To prevent it, turn off key expiry for this computer on Tailscale's website.
+- **It needs internet** at this computer. Without it, phones at the farm still get alerts.
+- **Turn off** signs this computer out and forgets the account.
+
+The program is built from Tailscale's own source, without the parts that aren't needed here. New versions come with updates of Secure-Home. Tailscale's Personal plan is free for non-commercial use only.
+
+## PIN for changes
+
+Without a PIN, anyone at the screen can change everything. Set one under **PIN for changes** on the System page. Watching, marking alerts as seen and playing sounds stay open. Everything else asks for it: silent mode, phones, cameras, settings, deleting and shutting down. The camera Wi-Fi's password and the code for a new phone are hidden too. It stays unlocked until 10 minutes after the last change.
+
+Five wrong PINs send an urgent phone alert and block the next tries for 5 minutes. **I forgot it** removes the PIN 24 hours later and tells the phones at once, so an intruder gains nothing by it.
+
+It doesn't protect Frigate's own pages in Full mode, the power button, or the drive if the computer is stolen.
 
 ## Wi-Fi watch
 
@@ -155,10 +176,11 @@ For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 If this computer is stolen or breaks, its clips are gone with it. A small app on a TrueNAS can keep a second copy. [Install it there first](../truenas/copies/README.md), then enter the address of the TrueNAS and the code from the app's log on the System page.
 
 - **When.** Each Tapo clip is copied a few seconds after it is saved. Clips that are already here are copied too.
+- **Incident reports.** About 10 minutes after an incident ends, a report follows: what each sensor noticed, plates and exact times, as in the copy for the police and also without the names of workers. Movement by itself gets none. A note or a late clip makes a new version, and the older one stays there too. An app installed on the TrueNAS before 30 December 2026 takes clips only, and the System page says so.
 - **After an outage** of the TrueNAS or the network, copying catches up by itself, with the newest clip first.
 - **When it fails**, the System and Watch pages say so at once. After an hour a phone alert follows, but not at night or in silent mode.
 - **What a thief can do with this computer.** Its key can only add clips. It can't show, change or delete the copies. After a theft, stop the app on the TrueNAS, so that nothing can be added either.
-- **Not copied:** Frigate's own recordings in Full mode, incidents, cases and the sensors' logs.
+- **Not copied:** Frigate's own recordings in Full mode, except those of incidents you keep, and cases.
 
 This computer needs to reach the TrueNAS over your own network, normally by cable, because the built-in Wi-Fi is used by the cameras. An internet connection through a phone doesn't reach it.
 
@@ -292,7 +314,7 @@ The days until a battery is too low are a guess from how it fell in the past 3 d
 - Security updates install by themselves. If one needs a restart, it happens at 12:00.
 - An update brings the Ubuntu packages of the day it was built. Newer security updates then install again by themselves, which needs internet.
 - For repairs, press Ctrl+Alt+F2 and sign in as `owner` with the maintenance password. Ctrl+Alt+F1 goes back.
-- Anyone at the netbook can open the cameras and settings without a password, so keep it somewhere locked.
+- Anyone at the netbook can watch the cameras, and change everything unless you set a [PIN](#pin-for-changes). Keep it somewhere locked.
 - The stick holds camera and Wi-Fi passwords and is not encrypted.
 - USB sticks wear out from constant recording. A small USB SSD lasts longer.
 
@@ -301,7 +323,7 @@ The days until a battery is too low are a guess from how it fell in the past 3 d
 On Ubuntu or Debian, with `tapo-bridge/` in this repository:
 
 ```sh
-sudo apt install debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils
+sudo apt install golang-go debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils
 sudo ./build.sh
 ```
 
