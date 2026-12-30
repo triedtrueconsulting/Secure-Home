@@ -48,7 +48,14 @@ MIN_FREE_BYTES = 500_000_000
 
 
 class ClipStore:
-    def __init__(self, folder: Path) -> None:
+    """The clips of one camera, waiting to be played and played.
+
+    With show_at_once, a clip is also among the played ones from the start. Then it can
+    be watched, and makes way for newer ones, while Frigate is away.
+    """
+
+    def __init__(self, folder: Path, show_at_once: bool = False) -> None:
+        self._show_at_once = show_at_once
         self.incoming = folder / "incoming"
         self.pending = folder / "pending"
         self.played = folder / "played"
@@ -80,6 +87,11 @@ class ClipStore:
         # Otherwise a power cut soon after can leave an empty file in its place.
         with downloaded.open("rb") as file:
             os.fsync(file.fileno())
+        if self._show_at_once:
+            shown = self.played / clip.filename
+            shown.unlink(missing_ok=True)
+            os.link(downloaded, shown)
+            self._note_clip(clip, None)
         os.replace(downloaded, self.pending / clip.filename)
 
     def pending_clips(self) -> list[Clip]:
@@ -104,6 +116,14 @@ class ClipStore:
 
     def finish(self, clip: Clip, played_at: float | None) -> None:
         """Move a clip out of the queue. played_at is None if it could not be played."""
+        self._note_clip(clip, played_at)
+        waiting = self.pending / clip.filename
+        if waiting.exists():  # or it made way for newer ones
+            os.replace(waiting, self.played / clip.filename)
+        # Moving does nothing if it was already there under both names.
+        waiting.unlink(missing_ok=True)
+
+    def _note_clip(self, clip: Clip, played_at: float | None) -> None:
         entry = {
             "clip": clip.filename,
             "recorded_start": clip.start,
@@ -117,7 +137,6 @@ class ClipStore:
         except OSError as error:
             # Keep going, or this clip would be played again and again.
             logger.error("Could not note when %s was played: %s", clip.filename, error)
-        os.replace(self.pending / clip.filename, self.played / clip.filename)
 
     def _note(self, line: bytes) -> None:
         with self._history_lock, self._history_file.open("a+b") as history:
@@ -133,10 +152,12 @@ class ClipStore:
 
         The same goes when the drive itself is nearly full.
 
-        Clips that Frigate has not seen are never deleted. Returns False when
-        those alone fill the space.
+        Clips that Frigate has not seen are only deleted with show_at_once. Returns
+        False when those alone fill the space.
         """
-        used = sum(size for _, size in _sizes(self.pending))
+        used = 0
+        if not self._show_at_once:
+            used = sum(size for _, size in _sizes(self.pending))
         played = _sizes(self.played)
         used += sum(size for _, size in played)
         played.sort(key=lambda item: Clip.from_file(item[0]))
@@ -145,6 +166,8 @@ class ClipStore:
             if used < max_bytes and free >= MIN_FREE_BYTES:
                 break
             path.unlink(missing_ok=True)
+            if self._show_at_once:
+                (self.pending / path.name).unlink(missing_ok=True)
             used -= size
             free += size
         return used < max_bytes
@@ -155,6 +178,8 @@ class ClipStore:
         for path in self.played.glob("*.mp4"):
             if Clip.from_file(path).end < limit:
                 path.unlink(missing_ok=True)
+                if self._show_at_once:
+                    (self.pending / path.name).unlink(missing_ok=True)
 
         with self._history_lock:
             if not self._history_file.exists():

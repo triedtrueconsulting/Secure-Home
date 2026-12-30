@@ -83,6 +83,31 @@ class TestClipStore(unittest.TestCase):
             self.assertTrue(self.store.make_room(1000))
         self.assertEqual(self.store.pending_clips(), [Clip(200, 230)])
 
+    def test_clips_can_be_shown_before_frigate_has_seen_them(self):
+        self.store = ClipStore(self.folder, show_at_once=True)
+        first, second = Clip(100, 130), Clip(200, 230)
+        self.add(first)
+        self.add(second)
+        self.assertTrue((self.store.played / first.filename).exists())
+        self.assertIsNone(self.history()[0]["played_start"])
+        self.assertEqual(self.store.missing(first), [])
+
+        # The oldest makes way, although Frigate has not seen it.
+        with patch.object(
+            clips.shutil, "disk_usage", lambda _: SimpleNamespace(free=10**12)
+        ):
+            self.assertTrue(self.store.make_room(6))
+        self.assertEqual(self.store.pending_clips(), [second])
+        self.store.finish(first, None)  # it was just being played
+
+        # The normal store can take over at any time.
+        ClipStore(self.folder).finish(second, 5000)
+        self.assertEqual(self.store.pending_clips(), [])
+        self.assertEqual(
+            [p.name for p in self.store.played.iterdir()], [second.filename]
+        )
+        self.assertEqual(self.history()[-1]["played_start"], 5000)
+
     def test_only_old_played_clips_are_deleted(self):
         now = int(time.time())
         old, recent = Clip(100, 130), Clip(now - 60, now - 30)

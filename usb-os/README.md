@@ -184,6 +184,19 @@ If this computer is stolen or breaks, its clips are gone with it. A small app on
 
 This computer needs to reach the TrueNAS over your own network, normally by cable, because the built-in Wi-Fi is used by the cameras. An internet connection through a phone doesn't reach it.
 
+## Plates and faces from a TrueNAS
+
+In Lite mode this computer is too slow to read plates and faces. A TrueNAS that runs [Secure-Home's Frigate app](../truenas/README.md#plates-and-faces-for-a-laptop) can do it. This computer turns each clip into a video for it, and adds what it finds to the incidents, cases and vehicles here.
+
+1. Install that app and make an account in it with the viewer role.
+2. On the System page, under **Plates and faces**, enter the address of the TrueNAS and that account.
+3. In the app's `settings.env`, write this computer's address after `NETBOOK=` and `on` after `PLATES_AND_FACES=`. Then stop and start the app.
+4. For names instead of "unknown person", add faces of family and workers in the app, under **Face Library**.
+
+While the TrueNAS is off, clips are recorded, shown and copied as before. It looks through the waiting ones when it is back. A clip that made way for newer ones by then is not searched.
+
+Only the address you enter may ask this computer for the video. The video itself is not encrypted, so use this on your own network. Finding a plate or face usually takes less than a minute after the clip ends. It never delays the alert for movement.
+
 ## Incidents
 
 The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.

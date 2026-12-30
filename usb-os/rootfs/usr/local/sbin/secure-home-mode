@@ -1,6 +1,7 @@
 #!/bin/sh
-# Succeeds if Secure-Home is set up and runs in one of the given modes.
+# Succeeds if Secure-Home is set up and runs in one of the given modes. "helped" is Lite
+# mode with a TrueNAS that reads plates and faces.
 [ -e /etc/secure-home/ready ] || exit 1
 cd /usr/lib/secure-home || exit 1
-exec python3 -c 'import sys; from secure_home.files import load_settings
-sys.exit(load_settings()["mode"] not in sys.argv[1:])' "$@"
+exec python3 -c 'import sys; from secure_home.files import load_settings, way_to_run
+sys.exit(way_to_run(load_settings()) not in sys.argv[1:])' "$@"

@@ -5,7 +5,7 @@ After=network.target
 
 [Service]
 OOMScoreAdjust=-300
-ExecCondition=/usr/local/sbin/secure-home-mode full screen
+ExecCondition=/usr/local/sbin/secure-home-mode full screen helped
 User=secure-home
 WorkingDirectory=/usr/lib/secure-home
 EnvironmentFile=/etc/secure-home/tapo.env

@@ -180,7 +180,7 @@ export function mount(root, { openIncident, openPlate }) {
       repeats.length ? make("div", { className: "files" }, ...repeats)
         : make("p", { className: "hint", textContent: page.reads_plates
           ? `None in the past ${plural(page.kept_days, "day")}. A vehicle shows up here when its plate is read on two visits.`
-          : "This computer is in Lite mode, which doesn't read plates. You can still start a case yourself." }),
+          : "This computer doesn't read plates itself. A TrueNAS can do it: see Plates and faces on the System page. You can still start a case yourself." }),
       make("h2", { textContent: "Your case files" }),
       cases.length ? make("div", { className: "files" }, ...cases)
         : make("p", { className: "hint", textContent: "Start a case to keep pictures, times, losses and the police number for one vehicle or person together." }),

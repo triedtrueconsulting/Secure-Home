@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import incidents_export, incidents_profile, incidents_view
+from . import files, incidents_export, incidents_profile, incidents_view
 from . import incidents_store as stores
 from .incidents_score import Signal
 from .incidents_store import VISIT_SECONDS, Store, plain_plate
@@ -29,7 +29,7 @@ def view() -> dict[str, Any]:
     chosen = stores.settings()
     shared = {
         "kept_days": chosen["kept_days"],
-        "reads_plates": chosen["all"]["mode"] != "lite",
+        "reads_plates": files.way_to_run(chosen["all"]) != "lite",
     }
     if not (stores.FOLDER / "incidents.db").exists():
         return shared | {

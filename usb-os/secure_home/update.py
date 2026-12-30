@@ -67,7 +67,7 @@ FIRST_SYSTEM = (
 # If one of these ran before the update, it has to run after it too.
 IMPORTANT = tuple(
     f"secure-home-{name}.service"
-    for name in ("control", "camera-net", "phones", "clips", "incidents")
+    for name in ("control", "camera-net", "phones", "clips", "bridge", "incidents")
 )
 CHECK_SECONDS = 5
 GOOD_CHECKS = 12  # in a row, so that something that keeps crashing doesn't pass

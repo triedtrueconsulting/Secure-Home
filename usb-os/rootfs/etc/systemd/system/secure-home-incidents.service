@@ -4,7 +4,7 @@ After=local-fs.target
 
 [Service]
 Group=secure-home
-ExecCondition=/usr/local/sbin/secure-home-mode full lite screen
+ExecCondition=/usr/local/sbin/secure-home-mode full lite helped screen
 WorkingDirectory=/usr/lib/secure-home
 ExecStart=/usr/bin/python3 -m secure_home.incidents
 Restart=always

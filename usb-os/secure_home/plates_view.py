@@ -69,7 +69,7 @@ def _looks(rows: list[sqlite3.Row]) -> dict[str, str | None]:
 def _photo(row: sqlite3.Row) -> str:
     if row["photo"]:
         return f"/plates/{row['event']}.jpg"
-    return f"{sources.FRIGATE}/api/events/{row['event']}/thumbnail.jpg"
+    return f"{sources.shown_from()}/api/events/{row['event']}/thumbnail.jpg"
 
 
 def _close(row: sqlite3.Row) -> str | None:
@@ -108,7 +108,10 @@ def _written(store: Store) -> dict[str, sqlite3.Row]:
 
 def view() -> dict[str, Any]:
     chosen = files.load_settings()
-    shared = {"keep_days": keep_days(chosen), "reads_plates": chosen["mode"] != "lite"}
+    shared = {
+        "keep_days": keep_days(chosen),
+        "reads_plates": files.way_to_run(chosen) != "lite",
+    }
     if not _started():
         return shared | {"plates": []}
     with Store() as store:
@@ -166,7 +169,7 @@ def _sighting(row: sqlite3.Row, chosen: dict[str, Any]) -> dict[str, Any]:
     if row["clip"]:
         video = f"/incidents/clip/{row['camera']}/{row['clip']}"
     elif row["video"]:
-        video = f"{sources.FRIGATE}/api/events/{row['event']}/clip.mp4"
+        video = f"{sources.shown_from()}/api/events/{row['event']}/clip.mp4"
     return {
         "event": row["event"],
         "start": row["start"],

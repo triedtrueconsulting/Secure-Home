@@ -2,7 +2,8 @@
 
 The first time, it writes settings that suit this computer. After that it only adds
 cameras that a Tapo bridge offers and Frigate doesn't have yet. It never changes or
-removes anything that is already in the settings.
+removes anything that is already in the settings, except for what plates and faces need
+when settings.env asks for them.
 """
 
 import json
@@ -216,6 +217,21 @@ def add_camera(config: dict[str, Any], name: str, url: str) -> None:
     print(f"Added camera {name} from {url}")
 
 
+def read_plates_and_faces(config: dict[str, Any]) -> None:
+    """Turn both on, with a picture large enough to read them in."""
+    for name in ("lpr", "vehicle_recognition", "face_recognition"):
+        if not config.get(name):
+            config[name] = {}
+        config[name]["enabled"] = True
+    # The large one takes 20 times as long.
+    config["face_recognition"].setdefault("model_size", "small")
+    for camera in (config.get("cameras") or {}).values():
+        detect = camera.get("detect") or {}
+        width, height = detect.get("width"), detect.get("height")
+        if width == SMALL_WIDTH and height:
+            detect["width"], detect["height"] = width * 2, height * 2
+
+
 def write(text: str) -> None:
     """Replace the file in one step, so a power cut never leaves half of it."""
     temporary = CONFIG.with_suffix(".tmp")
@@ -236,12 +252,14 @@ def main() -> None:
 
     editor = YAML()  # keeps the comments
     config = editor.load(CONFIG.read_text()) or {}
-    before = set(config.get("cameras") or {})
+    before = json.dumps(config, default=str)
     for bridge in sources:
         for name in offered_cameras(bridge):
             if name not in (config.get("cameras") or {}):
                 add_camera(config, name, f"{bridge}/{name}.ts")
-    if set(config.get("cameras") or {}) != before:
+    if os.environ.get("PLATES_AND_FACES", "").strip().lower() in {"on", "yes", "true"}:
+        read_plates_and_faces(config)
+    if json.dumps(config, default=str) != before:
         text = StringIO()
         editor.dump(config, text)
         write(text.getvalue())

@@ -94,7 +94,7 @@ class Joiner:
         long_look: bool,
         now: float,
     ) -> list[Signal]:
-        if settings["all"]["mode"] == "lite":
+        if files.way_to_run(settings["all"]) == "lite":
             self.store.put("frigate", "not used")
             self.store.put("frigate_clock", None)
             return []
