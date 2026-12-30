@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    alerts,
     camera_net,
     cameras,
     cases,
@@ -34,6 +35,7 @@ from . import (
     mains,
     overview,
     moved,
+    nearby as nearby_map,
     phones,
     plates_view,
     router_wifi,
@@ -42,7 +44,9 @@ from . import (
     watch,
     windows,
 )
+from .away import away
 from .live import LiveError, LiveProxy
+from .lock import Locked, lock
 from .motion_live import WAIT_SECONDS, MotionLive
 from .wifi_protect import EventLog
 
@@ -69,6 +73,7 @@ PAGES = {
     "/views.js": ("views.js", "text/javascript"),
     "/health.js": ("health.js", "text/javascript"),
     "/sounds.js": ("sounds.js", "text/javascript"),
+    "/map.js": ("map.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
     "/bluetooth.js": ("bluetooth.js", "text/javascript"),
     "/cases.js": ("cases.js", "text/javascript"),
@@ -325,6 +330,7 @@ def news() -> dict[str, Any]:
         "motion_live_enabled": settings["motion_live"],
         "alert_hours": settings["alert_hours"],
         "night": settings["night"],
+        "locked": lock.closed(),
     }
 
 
@@ -477,6 +483,8 @@ def camera_network() -> dict[str, Any]:
     if settings is None:
         return {"kind": "none", "connected": []}
     shown = {key: settings[key] for key in ("kind", "name", "password", "internet")}
+    if lock.closed():
+        shown["password"] = None
     return shown | {
         "state": service_state("secure-home-camera-net"),
         "connected": camera_net.connected(),
@@ -486,6 +494,20 @@ def camera_network() -> dict[str, Any]:
 
 def set_camera_internet(body: dict[str, Any]) -> None:
     camera_net.set_internet(body.get("allowed") is True)
+
+
+def connected_phones() -> dict[str, Any]:
+    seen = phones.view()
+    # With the code, anyone at the screen could connect a phone of their own.
+    return seen | {"code": None} if lock.closed() else seen
+
+
+def test_alert(_body: dict[str, Any]) -> None:
+    """The same way a real one goes: the screen, its sound, and the phones."""
+    if silent and silent.get():
+        raise RequestError("Silent mode is on, so no alert would come")
+    files.wake(time.time())
+    alerts.send("Test alert", "If you hear this, alerts reach this phone.")
 
 
 def remove_camera(body: dict[str, Any]) -> None:
@@ -540,6 +562,7 @@ READ = {
     "/api/status": status,
     "/api/tv": tv,
     "/api/nearby": nearby,
+    "/api/nearby/map": nearby_map.view,
     "/api/protection": protection,
     "/api/clips": clips,
     "/api/watch": watch.summary,
@@ -551,7 +574,9 @@ READ = {
     "/api/camera-network": camera_network,
     "/api/router-wifi": on_laptop_only(router_wifi.view),
     "/api/incidents": incidents_view.view,
-    "/api/phones": phones.view,
+    "/api/phones": connected_phones,
+    "/api/away": away.view,
+    "/api/lock": lock.view,
     "/api/copies": copies.view,
     "/api/cases": cases.view,
     "/api/plates": plates_view.view,
@@ -582,6 +607,13 @@ CHANGE = {
     "/api/router-wifi/disconnect": on_laptop_only(router_wifi.disconnect),
     "/api/motion-live": set_motion_live,
     "/api/alert-hours": set_alert_hours,
+    "/api/alert-test": test_alert,
+    "/api/away/start": away.start,
+    "/api/away/stop": away.stop,
+    "/api/lock/open": lock.open,
+    "/api/lock/close": lock.close,
+    "/api/lock/set": lock.set,
+    "/api/lock/forgot": lock.forgot,
     "/api/phones/code": phones.make_code,
     "/api/phones/remove": phones.remove,
     "/api/copies/connect": copies.connect,
@@ -689,7 +721,10 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body, dict):
                 raise RequestError("Expected an object")
+            lock.check(self.path)
             action(body)
+        except Locked:
+            self._send_json(423, {"error": "Enter the PIN first"})
         except ValueError as error:  # includes unreadable JSON
             self._send_json(400, {"error": str(error)})
         except Exception as error:  # the page must hear about any failure

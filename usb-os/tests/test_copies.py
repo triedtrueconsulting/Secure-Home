@@ -40,6 +40,7 @@ class CopiesTest(unittest.TestCase):
             (files, "CLIPS", self.base / "clips"),
             (copies, "CONNECTION", self.base / "copies.json"),
             (copies, "COPIED", self.base / "copied.json"),
+            (copies, "REPORTS", self.base / "reports"),
             (copies, "NOW", self.base / "status.json"),
             (copies, "_service", mock.Mock()),
             (copies.shutil, "chown", mock.Mock()),
@@ -156,6 +157,65 @@ class CopiesTest(unittest.TestCase):
         self.look()
         self.assertEqual(self.there(), [b"video"])
         self.assertEqual(copies.view()["missed"], 0)
+
+    def report(self, version="a", content=b"report", start=START):
+        name = f"{start}-{start + 9 * 3600}-12-{version * 12}.zip"
+        copies.REPORTS.mkdir(exist_ok=True)
+        (copies.REPORTS / name).write_bytes(content)
+        return copies.REPORTS / name
+
+    def reports_there(self):
+        return sorted(self.nas.glob("Incident reports/*/*.zip"))
+
+    def test_reports_are_copied_and_a_newer_one_replaces_nothing(self):
+        first = self.report()
+        self.connect()
+        self.look()
+        self.look()
+        first.unlink()
+        self.report("b", b"with a name")
+        self.look()
+        found = self.reports_there()
+        self.assertEqual({p.read_bytes() for p in found}, {b"report", b"with a name"})
+        self.assertTrue(all("incident-12" in p.name for p in found))
+        shown = copies.view()
+        self.assertEqual((shown["there"]["reports"], shown["there"]["clips"]), (2, 0))
+        self.assertEqual((shown["reports"], shown["missed"]), (True, 0))
+        self.assertIsNone(shown["problem"])
+        # A restart of the app on the TrueNAS counts them again.
+        self.stop_nas()
+        self.start_nas()
+        self.look(1000)
+        self.assertEqual(copies.view()["there"]["reports"], 2)
+
+    def test_a_replaced_report_does_not_count_as_lost(self):
+        self.connect()
+        self.look()
+        self.stop_nas()
+        path = self.report()
+        self.look()
+        self.assertEqual(copies.view()["waiting"], 1)
+        path.unlink()
+        self.look()
+        self.assertEqual((copies.view()["waiting"], copies.view()["missed"]), (0, 0))
+
+    def test_an_older_app_on_the_truenas_still_gets_the_clips(self):
+        old = receiver.Shelf.summary
+
+        def summary(shelf):
+            return {k: v for k, v in old(shelf).items() if k != "reports"}
+
+        with mock.patch.object(receiver.Shelf, "summary", summary):
+            self.report()
+            self.record()
+            self.connect()
+            self.look()
+            self.look()
+        self.assertEqual(self.there(), [b"video"])
+        self.assertEqual(self.reports_there(), [])
+        shown = copies.view()
+        self.assertEqual((shown["reports"], shown["problem"]), (False, None))
+        self.assertEqual((shown["waiting"], shown["refused"]), (0, 0))
 
     def test_the_laptops_key_can_only_add(self):
         self.record()

@@ -9,6 +9,8 @@ name. Names and addresses of other people's networks are never saved.
 import struct
 from dataclasses import dataclass
 
+from .bluetooth_range import Fit
+
 # How much of the 802.11 header to keep: frame type, three addresses and a counter
 HEADER_BYTES = 24
 # Enough of an announcement for the longest name and the channel after it
@@ -17,6 +19,10 @@ ANNOUNCEMENT_BYTES = 84
 # Rough on purpose: walls, pockets and phone models change the strength a lot.
 NEAR_DBM = -55
 MEDIUM_DBM = -70
+
+# The same bands as a formula, to place a device on the map. A signal that is 10 dB off,
+# which is common, makes the distance 2.3 times larger or smaller.
+TYPICAL = Fit(at_one_foot=-23.2, slope=27, spread=10, farthest=150)
 
 SEARCH, ANNOUNCE, LEAVE, DISCONNECT = 0x40, 0x80, 0xA0, 0xC0
 

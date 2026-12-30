@@ -61,21 +61,18 @@
 </main>
 
 <main id="nearby">
+  <div id="map"></div>
   <section id="protection"></section>
   <section>
     <h2>Wi-Fi</h2>
     <p id="wifi-state"></p>
-    <div id="wifi-now">
-      <h3>In range now</h3>
-      <table><tbody id="devices"></tbody></table>
-      <form id="enroll" hidden>
-        <p>Enroll this phone so it is shown by name and does not raise an alert. The time it arrives is logged too, for security only.</p>
-        <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
-        <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
-        <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>
-        <p class="error"></p>
-      </form>
-    </div>
+    <form id="enroll" hidden>
+      <p>Enroll this phone so it is shown by name and does not raise an alert. The time it arrives is logged too, for security only.</p>
+      <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
+      <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>
+      <p class="error"></p>
+    </form>
     <h3>Enrolled</h3>
     <ul id="enrolled"></ul>
     <h3>Unknown devices</h3>
@@ -161,7 +158,7 @@
   </section>
   <section id="phones">
     <h2>Phone app</h2>
-    <p>Alerts and video on an Android phone. <span data-on="linux">It works only while the phone is on the same network as this computer.</span></p>
+    <p>Alerts and video on an Android phone. <span data-on="linux">It works while the phone is on the same network as this computer, and anywhere once you turn that on below.</span></p>
     <p id="phone-away" data-on="windows" hidden></p>
     <table><tbody id="phone-list"></tbody></table>
     <button id="phone-code">Connect a phone</button>
@@ -173,7 +170,40 @@
       </ol>
       <p class="hint">The code works once, for <span id="code-minutes"></span>. Only give it to someone who may see the cameras. The TrueNAS command center connects with the same address and code.</p>
     </div>
+    <button class="quiet" id="alert-test">Send a test alert</button>
+    <p class="hint" id="alert-tested" hidden></p>
     <p class="error"></p>
+  </section>
+  <section id="away" data-on="linux">
+    <h2>Away from the farm</h2>
+    <p id="away-state"></p>
+    <div id="away-sign-in" hidden>
+      <ol>
+        <li>Scan this with your phone's camera, and sign in to Tailscale or make a free account.<br><img alt="Code to scan"></li>
+        <li>Install the Tailscale app on the phone, sign in to the same account and leave it on.</li>
+        <li>Open the Secure Home app once while the phone is here. It then works anywhere.</li>
+      </ol>
+      <p class="hint">Without a camera, open <b id="away-link"></b></p>
+    </div>
+    <dl id="away-facts"></dl>
+    <p class="hint" id="away-expiry" hidden></p>
+    <button id="away-start">Turn on</button>
+    <button class="quiet" id="away-stop" hidden>Turn off</button>
+    <p class="hint">Uses Tailscale, a service of another company. It connects your own devices to each other, and nothing is opened to the internet. This computer needs internet for it. Tailscale's Personal plan is free for non-commercial use only.</p>
+    <p class="error"></p>
+  </section>
+  <section id="lock" data-on="linux">
+    <h2>PIN for changes</h2>
+    <p id="lock-state"></p>
+    <form>
+      <label>New PIN <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" title="4 to 12 digits" required autocomplete="off"></label>
+      <button>Save</button>
+      <button type="button" class="quiet" id="lock-open" hidden>Unlock</button>
+      <button type="button" class="quiet" id="lock-now" hidden>Lock now</button>
+      <button type="button" class="quiet" id="lock-remove" hidden>Remove the PIN</button>
+      <p class="error"></p>
+    </form>
+    <p class="hint">With a PIN, anyone can still watch the cameras here, mark alerts as seen and play sounds. Silent mode, phones, cameras, settings, shutting down and deleting need it. It doesn't protect Frigate's own pages, or the drive if the computer is stolen.</p>
   </section>
   <section data-on="linux"><div data-mode="full">
     <h2>Open Frigate on a phone</h2>
@@ -264,7 +294,7 @@
       <p class="error"></p>
     </div>
     <form id="copies-connect">
-      <p>Each camera clip is copied to your TrueNAS a few seconds after it is saved. If this computer is stolen, the copies can't be deleted or watched with it.</p>
+      <p>Each camera clip is copied to your TrueNAS a few seconds after it is saved, and a report of each incident after it ends. If this computer is stolen, the copies can't be deleted or watched with it.</p>
       <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
       <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
       <p class="hint">Install the app "secure-home-copies" on the TrueNAS first. The code is the last line of its log.</p>
@@ -275,6 +305,17 @@
 </main>
 </div>
 
+<dialog id="pin">
+  <form method="dialog">
+    <h2>Enter the PIN</h2>
+    <p>This change needs the PIN. After that, no PIN is needed for 10 minutes.</p>
+    <label>PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
+    <p class="error"></p>
+    <button value="open">Continue</button>
+    <button type="button" class="quiet" id="pin-cancel">Cancel</button>
+    <p class="hint"><button type="button" class="quiet" id="pin-forgot">I forgot it</button> <span id="pin-forgotten"></span></p>
+  </form>
+</dialog>
 <div id="asleep" hidden><time></time><p id="asleep-alert"></p><p id="asleep-silent" hidden>Silent mode is on</p><p>Still watching. Press a key or move the mouse.</p></div>
 <div id="starting"><img src="logo.svg" alt=""><h1>Secure Home</h1><p>Starting</p></div>
 <!-- The control center can be restarting while this loads. -->

@@ -1,6 +1,6 @@
 # Clip copies for TrueNAS
 
-A small app that keeps a second copy of Secure-Home's camera clips on a TrueNAS, so that a stolen or broken computer doesn't take them with it. It needs neither the Secure-Home app for TrueNAS nor Frigate, and about 25 MB of memory.
+A small app that keeps a second copy of Secure-Home's camera clips and incident reports on a TrueNAS, so that a stolen or broken computer doesn't take them with it. It needs neither the Secure-Home app for TrueNAS nor Frigate, and about 25 MB of memory.
 
 **Status: not yet run on a real TrueNAS.** It was tested with Docker Compose on an ordinary Linux computer.
 
@@ -17,6 +17,8 @@ Each code works once. Connecting another computer ends the access of the first o
 ## What it keeps
 
 Clips are sorted by camera and day: `driveway/2026-01-31/2026-01-31 22-15-04 to 22-15-34 driveway.mp4`, in the time of the computer that recorded them.
+
+What the sensors noticed is in `Incident reports`, with one .zip file for each incident that a person, a vehicle or a high score was part of. Open `report.html` inside it. A changed report comes as a second file. To get these with an app from before 30 December 2026, delete that app in TrueNAS, install the new text with the same folder, and connect the computer again. The clips stay.
 
 - **For 90 days**, counted from when a clip arrived. Change `KEEP_DAYS`.
 - **Up to 200 GB.** Change `MAX_GB`. When that is reached, the oldest clips make room, but never one that arrived in the last 30 days. If there are only those, new clips are refused and the Secure-Home computer says so.

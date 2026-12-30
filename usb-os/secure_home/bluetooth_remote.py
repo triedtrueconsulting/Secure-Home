@@ -80,7 +80,8 @@ class RemoteSensors:
             address = body[position + 1 : position + 7][::-1].hex(":").upper()
             rssi = struct.unpack_from("b", body, position + 7)[0]
             if rssi != 127:
-                reports.append(Report(address, is_fixed(kind, address), rssi))
+                fixed = is_fixed(kind, address)
+                reports.append(Report(address, fixed, rssi, public=kind in (0, 2)))
         return self.sensors[sensor]["zone"], reports
 
     def close(self) -> None:

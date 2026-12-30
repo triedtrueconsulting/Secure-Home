@@ -1,3 +1,4 @@
+import { drawMap } from "./map.js";
 import { drawProtection } from "./protection.js";
 import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, newestAlert, readable } from "./watch.js";
 import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
@@ -23,7 +24,7 @@ let watched = { at: 0, data: null };
 let vehiclesAt = 0;
 const drawn = {};
 let enrolling = null;
-let bluetoothShown = false;
+let bluetoothForms = null;
 let incidents = null;
 let cases = null;
 let plates = null;
@@ -32,6 +33,41 @@ let drawHealth = null;
 let healthAt = 0;
 let powerAction = null;
 let motionShown = null;
+
+// Every page asks through this. When a change needs the PIN, it asks for that and tries again.
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (path, options) => {
+  const response = await plainFetch(path, options);
+  if (response.status !== 423 || !(await askPin())) return response;
+  return plainFetch(path, options);
+};
+let asking = null;
+
+/** Show the box for the PIN. Several changes at once share one. True once it is right. */
+function askPin() {
+  asking ??= new Promise((resolve) => {
+    const box = $("#pin");
+    const form = box.querySelector("form");
+    const error = form.querySelector(".error");
+    form.reset();
+    error.textContent = "";
+    $("#pin-forgotten").textContent = "";
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      try {
+        await post("/api/lock/open", { pin: form.elements.pin.value });
+        resolve(true);
+        box.close();
+      } catch (problem) {
+        error.textContent = problem.message;
+        form.reset();
+      }
+    };
+    box.onclose = () => resolve(false); // no effect after the right PIN
+    box.showModal();
+  }).finally(() => { asking = null; });
+  return asking;
+}
 
 async function get(path) {
   const response = await fetch(path);
@@ -288,6 +324,13 @@ function unknownVisit(visit) {
   return cell;
 }
 
+function openEnroll(device) {
+  enrolling = device.number;
+  $("#enroll").hidden = false;
+  $("#enroll").scrollIntoView({ block: "center" });
+  $("#enroll").elements.name.focus();
+}
+
 async function showNearby() {
   const nearby = await get("/api/nearby");
   $("#wifi-state").textContent = {
@@ -296,15 +339,6 @@ async function showNearby() {
     off: "Turned off.",
     starting: "Starting.",
   }[nearby.state];
-  $("#wifi-now").hidden = nearby.state !== "listening";
-  const devices = nearby.devices.sort((a, b) => b.signal - a.signal);
-  fillTable("#devices", devices.map((device) => [
-    device.name ?? (device.own_wifi ? "On your Wi-Fi, not enrolled" : "Unknown device"),
-    distanceMark(device.distance),
-    device.own_wifi && !device.name
-      ? button("Enroll", () => { enrolling = device.id; $("#enroll").hidden = false; $("#enroll").elements.name.focus(); })
-      : "",
-  ]), "Nothing in range.");
   $("#enrolled").replaceChildren(...nearby.enrolled.map((name) => {
     const item = document.createElement("li");
     item.append(name, button("Remove", async () => {
@@ -314,12 +348,15 @@ async function showNearby() {
     return item;
   }));
   if (!nearby.enrolled.length) {
-    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose Enroll above.";
+    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose it in the list above and press Enroll.";
   }
   fillTable("#visits", nearby.visits.map((visit) => [
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
     unknownVisit(visit),
     [
+      visit.closer ? "came closer" : "",
+      visit.unusual ? "unusual at that hour" : "",
+      visit.end - visit.start < 60 && visit.distance !== "near" ? "passed by" : "",
       visit.night ? "at night" : "",
       visit.enrolled_nearby.length ? `with ${visit.enrolled_nearby.join(", ")}` : "",
       visit.recorded ? `marked on ${visit.camera}` : "",
@@ -346,12 +383,12 @@ async function showNearby() {
       await refresh();
     });
   }
-  if (status.bluetooth && !bluetoothShown) {
-    bluetoothShown = true;
+  if (status.bluetooth && !bluetoothForms) {
     $("#bluetooth").hidden = false;
     const { mount } = await import("/bluetooth.js");
-    mount($("#bluetooth"));
+    bluetoothForms = mount($("#bluetooth"));
   }
+  drawMap($("#map"), await get("/api/nearby/map"), { enroll: openEnroll, name: (device) => bluetoothForms.name(device) });
 }
 
 async function showSystem() {
@@ -373,7 +410,11 @@ async function showSystem() {
   if (!status.windows) showRouter(router, network);
   showPhones(await get("/api/phones"), network, router);
   showCopies(await get("/api/copies"));
-  if (!status.windows) showUpdate(await get("/api/update"));
+  if (!status.windows) {
+    showAway(await get("/api/away"));
+    showLock(await get("/api/lock"));
+    showUpdate(await get("/api/update"));
+  }
   const cameras = Object.entries(await get("/api/cameras"));
   showTapo(cameras, await get("/api/cameras/quality"));
   $("#own-address").textContent = status.address ?? "secure-home.local";
@@ -547,8 +588,8 @@ function showPhones({ phones, code, minutes_left: minutes, away }, network, rout
   $("#phone-away").textContent = away
     ? "Away from the farm, it works through Tailscale. The app learns how by itself while it is connected here, and Tailscale has to be on at the phone."
     : "It works on the same network as this PC. To use it away from the farm too, install Tailscale on this PC and on the phone, and sign in to the same account on both.";
-  fillTable("#phone-list", phones.map(({ id, name, added }) => [
-    name, `Since ${dayAndTime(added)}`,
+  fillTable("#phone-list", phones.map(({ id, name, added, here }) => [
+    name, here === "now" ? "Gets alerts now" : here ? `Last here ${dayAndTime(here)}` : `Not here now. Connected ${dayAndTime(added)}`,
     button("Remove", async () => {
       await post("/api/phones/remove", { id });
       await refresh();
@@ -571,19 +612,52 @@ function showPhones({ phones, code, minutes_left: minutes, away }, network, rout
   $("#code-minutes").textContent = minutes > 1 ? `${minutes} more minutes` : "less than 2 more minutes";
 }
 
-function showCopies({ host, problem, waiting, copied_at: copiedAt, missed, refused, there }) {
+function showAway({ state, new: isNew, url, picture, address, name, online, days_left: days }) {
+  $("#away").hidden = state === "missing";
+  $("#away-state").textContent = {
+    off: "Off. The phone app gets alerts and video only while the phone is on the same network as this computer.",
+    starting: "Starting.",
+    sign_in: url ? (isNew ? "Almost done. Three steps on your phone:" : "Signed out. Sign in again:") : "Asking Tailscale for a code. This needs internet.",
+    approve: "Signed in. Tailscale waits until you approve this computer on its website.",
+    on: online ? "On. The phone app works anywhere." : "On, but there is no internet now, so it works only here.",
+  }[state] ?? "";
+  $("#away-sign-in").hidden = state !== "sign_in" || !url;
+  const image = $("#away-sign-in img");
+  image.hidden = !picture;
+  if (picture && image.src !== picture) image.src = picture;
+  $("#away-link").textContent = url ?? "";
+  facts("#away-facts", state === "on" ? { "Address there": address, Name: name } : {});
+  $("#away-expiry").hidden = state !== "on" || days === null;
+  $("#away-expiry").textContent = `Tailscale signs this computer out in ${days} days. To prevent that, open the list of machines on Tailscale's website and turn off key expiry for this one.`;
+  $("#away-start").hidden = state !== "off";
+  $("#away-stop").hidden = state === "off";
+}
+
+function showLock({ set, closed, removed_at: removedAt }) {
+  $("#lock-state").textContent = !set
+    ? "Off. Anyone at this screen can change everything."
+    : removedAt
+      ? `On. It will be removed on ${dayAndTime(removedAt)}, because somebody said it was forgotten. Entering the PIN stops that.`
+      : closed ? "On." : "On, and open now. It locks by itself 10 minutes after the last change.";
+  $("#lock-open").hidden = !closed;
+  $("#lock-now").hidden = !set || closed;
+  $("#lock-remove").hidden = !set;
+}
+
+function showCopies({ reports, host, problem, waiting, copied_at: copiedAt, missed, refused, there }) {
   $("#copies-on").hidden = !host;
   $("#copies-connect").hidden = Boolean(host);
   if (!host) return;
   const state = $("#copies-state");
   state.className = problem ? "error" : "";
-  state.textContent = problem ? `${problem}.` : waiting ? "Copying." : waiting === 0 ? "Every clip has been copied." : "Starting.";
+  state.textContent = problem ? `${problem}.` : waiting ? "Copying." : waiting === 0 ? "Everything has been copied." : "Starting.";
   const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
   facts("#copies-facts", {
     TrueNAS: host,
     "Waiting to be copied": waiting ? String(waiting) : null,
     "Last copied": copiedAt ? dayAndTime(copiedAt) : null,
-    "Copies there": there ? `${there.clips}, ${gigabytes(there.bytes)} of ${gigabytes(there.limit)} GB` : null,
+    "Clips there": there ? `${there.clips}, ${gigabytes(there.bytes)} of ${gigabytes(there.limit)} GB` : null,
+    "Incident reports there": reports === false ? "None. The app on the TrueNAS is too old for them. Install the newer one there" : there ? String(there.reports) : null,
     "Deleted here before they were copied": missed ? String(missed) : null,
     "Refused or unreadable": refused ? String(refused) : null,
   });
@@ -593,7 +667,7 @@ function showNetwork(network) {
   $("#network-state").textContent = network.state === "active"
     ? (network.kind === "wifi" ? "On, using the built-in Wi-Fi (2.4 GHz)." : "On, through the network port.")
     : "Not running. Trying again every few seconds.";
-  facts("#network-facts", { Name: network.name, Password: network.password });
+  facts("#network-facts", { Name: network.name, Password: network.password ?? (network.name && "Hidden. Unlock it under PIN for changes") });
   fillTable("#joined", network.connected.map((device) => [
     device.name || "Unnamed device",
     device.address,
@@ -809,6 +883,59 @@ for (const item of document.querySelectorAll("[data-power]")) {
     $("#confirm").hidden = false;
   });
 }
+$("#alert-test").addEventListener("click", async () => {
+  const error = $("#phones .error");
+  const told = $("#alert-tested");
+  error.textContent = "";
+  told.hidden = true;
+  try {
+    await post("/api/alert-test", {});
+    const { phones } = await get("/api/phones");
+    const here = phones.filter((phone) => phone.here === "now").map((phone) => phone.name);
+    told.textContent = here.length
+      ? `Sent. You should hear it here and on ${here.join(", ")} within a few seconds.`
+      : "Sent to this screen only, because no phone is listening now.";
+    told.hidden = false;
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
+for (const step of ["start", "stop"]) {
+  $(`#away-${step}`).addEventListener("click", async () => {
+    const error = $("#away .error");
+    error.textContent = "";
+    try {
+      await post(`/api/away/${step}`, {});
+      await refresh();
+    } catch (problem) {
+      error.textContent = problem.message;
+    }
+  });
+}
+onSubmit($("#lock form"), async ({ pin }) => {
+  await post("/api/lock/set", { pin: pin.value });
+  $("#lock form").reset();
+});
+$("#lock-open").addEventListener("click", async () => {
+  if (await askPin()) await refresh();
+});
+$("#lock-now").addEventListener("click", async () => {
+  await post("/api/lock/close", {});
+  await refresh();
+});
+$("#lock-remove").addEventListener("click", async () => {
+  try {
+    await post("/api/lock/set", { pin: "" });
+    await refresh();
+  } catch (problem) {
+    $("#lock .error").textContent = problem.message;
+  }
+});
+$("#pin-cancel").addEventListener("click", () => $("#pin").close());
+$("#pin-forgot").addEventListener("click", async () => {
+  await post("/api/lock/forgot", {});
+  $("#pin-forgotten").textContent = "It will be removed in 24 hours. The phones have been told.";
+});
 $("#watch-live").addEventListener("click", () => watchLive(true).catch(console.error));
 $("#phone-code").addEventListener("click", async () => {
   const error = $("#phones .error");

@@ -234,11 +234,22 @@ def _profile_table(signals: list[Signal], names: bool, now: float) -> str:
     return f"<table>{lines}</table>" if lines else ""
 
 
-def write(store: Store, row: sqlite3.Row, target: Path, names: bool) -> None:
+def write(
+    store: Store, row: sqlite3.Row, target: Path, names: bool, clips: bool = True
+) -> None:
+    """Without clips, the Tapo clips are left out, because they are kept elsewhere."""
     now = time.time()
     chosen = stores.settings()
     signals = placed_signals(store, row["id"], chosen, now)
     evidence = evidence_of(store, row["id"])
+    if not clips:
+        elsewhere = "it is among the camera clips on the TrueNAS"
+        evidence = [
+            dict(item) | {"copied": None, "problem": elsewhere}
+            if item["origin"].startswith("tapo/")
+            else item
+            for item in evidence
+        ]
     kept = [item for item in evidence if item["copied"]]
     clock = store.get("frigate_clock")
     pages = {

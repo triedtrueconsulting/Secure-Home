@@ -10,6 +10,8 @@ MIRROR=${MIRROR:-http://archive.ubuntu.com/ubuntu}
 BOOT_MB=256
 ROOT_LABEL=SECUREHOME
 BOOT_LABEL=SH-BOOT
+# Checked by Go against its public list of checksums
+TAILSCALE=v1.106.8
 
 here=$(cd "$(dirname "$0")" && pwd)
 bridge=${TAPO_BRIDGE_DIR:-$here/../tapo-bridge}
@@ -23,9 +25,9 @@ version=$(date -u +%Y.%m.%d.%H%M)
 
 [ "$(id -u)" = 0 ] || { echo "Run this with sudo." >&2; exit 1; }
 [ -d "$bridge/tapo_bridge" ] || { echo "tapo-bridge not found at $bridge" >&2; exit 1; }
-for tool in debootstrap mke2fs mkfs.vfat mcopy sfdisk mksquashfs xorriso xz; do
+for tool in debootstrap mke2fs mkfs.vfat mcopy sfdisk mksquashfs xorriso xz go; do
   command -v "$tool" >/dev/null || {
-    echo "Missing $tool. Install: debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils" >&2
+    echo "Missing $tool. Install: golang-go debootstrap e2fsprogs dosfstools mtools fdisk squashfs-tools xorriso xz-utils" >&2
     exit 1
   }
 done
@@ -91,6 +93,7 @@ add_secure_home() {
   mkdir -p "$root/usr/lib/secure-home"
   cp -r --no-preserve=ownership "$here/secure_home" "$bridge/tapo_bridge" "$root/usr/lib/secure-home/"
   make_alert_sound "$root/usr/lib/secure-home/alert.wav"
+  make_tailscale
   find "$root/usr/lib/secure-home" -name '*.pyc' -delete
 
   cp "$bridge/requirements.txt" "$root/var/tmp/requirements.txt"
@@ -142,6 +145,32 @@ EOF
     "1000 1000 999 990 1001 1001" ]
   in_root apt-get clean
   find "$root/var/lib/apt/lists" "$root/var/log" -type f -delete
+}
+
+# Tailscale from its source, with only what the laptop needs: a quarter of the usual size,
+# and it reports nothing to the company. The one program is also the command for it.
+make_tailscale() {
+  local made=$out/tailscaled-$TAILSCALE source tags
+  local parts=cli,osrouter,nattraversal,udptransport,portmapper,health,ipnbus,qrcodes
+  if [ ! -x "$made" ]; then
+    export GOFLAGS=-mod=mod GOTOOLCHAIN=auto CGO_ENABLED=0
+    source=$(cd "$out" && go mod download -json "tailscale.com@$TAILSCALE" |
+      sed -n 's/^\t"Dir": "\(.*\)",$/\1/p')
+    [ -n "$source" ] || { echo "Could not download Tailscale" >&2; exit 1; }
+    (
+      cd "$source"
+      tags=$(go run ./cmd/featuretags --min \
+        --add="$parts,sdnotify,unixsocketidentity,dnsresolvecache,cachenetmap,gro")
+      stamp=tailscale.com/version
+      GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -trimpath -tags "$tags" -o "$made" \
+        -ldflags "-w -s -X $stamp.longStamp=${TAILSCALE#v} -X $stamp.shortStamp=${TAILSCALE#v}" \
+        ./cmd/tailscaled
+    )
+    cp "$source/LICENSE" "$out/tailscale-license"
+  fi
+  install -m 755 "$made" "$root/usr/lib/secure-home/tailscaled"
+  ln -sfn tailscaled "$root/usr/lib/secure-home/tailscale"
+  install -m 644 "$out/tailscale-license" "$root/usr/lib/secure-home/tailscale-license.txt"
 }
 
 make_alert_sound() {

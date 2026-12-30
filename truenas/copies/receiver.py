@@ -1,6 +1,6 @@
-"""Keeps a second copy of the camera clips on the NAS.
+"""Keeps a second copy of the camera clips and incident reports on the NAS.
 
-The computer that sends them can only add clips. Nothing here reads one back, lists, changes or deletes
+The computer that sends them can only add files. Nothing here reads one back, lists, changes or deletes
 one on request, so whoever steals it can't get at the copies. Old clips are
 deleted by age. They only make room for new ones after SAFE_DAYS, so nobody can push
 out recent clips by sending many new ones.
@@ -41,6 +41,8 @@ DAY = 86400
 RESERVE_BYTES = GB
 MAX_CLIP_BYTES = GB
 MAX_CLIP_SECONDS = 6 * 3600
+# An incident lasts as long as somebody stays
+MAX_REPORT_SECONDS = 14 * DAY
 CLEAN_UP_SECONDS = 3600
 MAX_CONNECTIONS = 16
 # So that one device that says nothing can't keep the sender out
@@ -56,7 +58,12 @@ LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 MAX_ATTEMPTS = 5
 
 CAMERA = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
-SAVED = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*/\d{4}-\d\d-\d\d/[^/]+\.mp4")
+# With a space, so that no camera can have this name
+REPORTS = "Incident reports"
+SAVED = re.compile(
+    r"[A-Za-z0-9_][A-Za-z0-9_-]*/\d{4}-\d\d-\d\d/[^/]+\.mp4"
+    rf"|{REPORTS}/\d{{4}}-\d\d-\d\d/[^/]+\.zip"
+)
 
 
 class Refused(Exception):
@@ -76,19 +83,23 @@ class Clip:
     offset: int
     size: int
     sha256: str
+    # What happened in an incident. Its name is in the camera's place.
+    report: bool = False
 
     @classmethod
-    def from_query(cls, query: str) -> "Clip":
+    def from_query(cls, query: str, report: bool = False) -> "Clip":
         fields = dict(urllib.parse.parse_qsl(query))
+        longest = MAX_REPORT_SECONDS if report else MAX_CLIP_SECONDS
         try:
             start, end, offset, size = (
                 int(fields[name]) for name in ("start", "end", "offset", "size")
             )
-            clip = cls(fields["camera"], start, end, offset, size, fields["sha256"])
+            camera, sha256 = fields["camera"], fields["sha256"]
+            clip = cls(camera, start, end, offset, size, sha256, report)
             valid = (
                 CAMERA.fullmatch(clip.camera)
                 and re.fullmatch(r"[0-9a-f]{64}", clip.sha256)
-                and 0 < start <= end <= start + MAX_CLIP_SECONDS
+                and 0 < start <= end <= start + longest
                 and end < 2**32
                 and abs(offset) <= 15 * 3600
                 and size > 0
@@ -109,9 +120,10 @@ class Clip:
         day = time.strftime("%Y-%m-%d", start)
         name = time.strftime("%Y-%m-%d %H-%M-%S to ", start)
         name += time.strftime("%H-%M-%S", end) + f" {self.camera}"
-        yield f"{self.camera}/{day}/{name}.mp4"
+        folder, kind = (REPORTS, "zip") if self.report else (self.camera, "mp4")
+        yield f"{folder}/{day}/{name}.{kind}"
         for number in range(2, 100):
-            yield f"{self.camera}/{day}/{name} ({number}).mp4"
+            yield f"{folder}/{day}/{name} ({number}).{kind}"
 
 
 def file_hash(path: Path) -> str:
@@ -138,7 +150,7 @@ class Shelf:
         """Delete what is older than KEEP_DAYS, and look at what is there."""
         with self._lock:
             self._saved = {}
-            for path in self._folder.glob("*/*/*.mp4"):
+            for path in self._folder.glob("*/*/*.*"):
                 if SAVED.fullmatch(path.relative_to(self._folder).as_posix()):
                     with contextlib.suppress(FileNotFoundError):
                         details = path.stat()
@@ -230,7 +242,13 @@ class Shelf:
     def summary(self) -> dict[str, int]:
         with self._lock:
             used = sum(size for _, size in self._saved.values())
-            return {"clips": len(self._saved), "bytes": used, "limit": self._max_bytes}
+            reports = sum(path.suffix == ".zip" for path in self._saved)
+            return {
+                "clips": len(self._saved) - reports,
+                "reports": reports,
+                "bytes": used,
+                "limit": self._max_bytes,
+            }
 
 
 def proof(key: bytes, side: str, nonce: str, fingerprint: str) -> str:
@@ -327,10 +345,12 @@ class Handler(BaseHTTPRequestHandler):
         self._answer({"/v1/status": self._status})
 
     def do_POST(self) -> None:
-        self._answer({"/v1/pair": self._pair, "/v1/clip": self._offer})
+        self._answer(
+            {"/v1/pair": self._pair, "/v1/clip": self._offer, "/v1/report": self._offer}
+        )
 
     def do_PUT(self) -> None:
-        self._answer({"/v1/clip": self._save})
+        self._answer({"/v1/clip": self._save, "/v1/report": self._save})
 
     def _answer(self, actions: dict[str, Any]) -> None:
         path = self.path.partition("?")[0]
@@ -374,13 +394,17 @@ class Handler(BaseHTTPRequestHandler):
     def _status(self) -> dict[str, int]:
         return self.server.shelf.summary()
 
+    def _clip(self) -> Clip:
+        path, _, query = self.path.partition("?")
+        return Clip.from_query(query, report=path == "/v1/report")
+
     def _offer(self) -> dict[str, bool]:
         """Asked before a clip is sent, so that none is sent for nothing."""
-        clip = Clip.from_query(self.path.partition("?")[2])
+        clip = self._clip()
         return {"have": self.server.shelf.has(clip)}
 
     def _save(self) -> dict[str, bool]:
-        clip = Clip.from_query(self.path.partition("?")[2])
+        clip = self._clip()
         if self._length() != clip.size:
             raise Refused(400, "That is not a clip")
         self.server.shelf.add(clip, self.rfile)

@@ -20,11 +20,12 @@ import subprocess
 import threading
 import time
 from collections import Counter
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import files, overview, sounds, update
+from . import away, files, overview, sounds, update
 
 try:
     # Added by the Bluetooth sensor
@@ -39,6 +40,8 @@ CONTROL = ("127.0.0.1", 8080)
 FRIGATE = ("127.0.0.1", 5000)
 FOLDER = files.STATE.with_name("secure-home-phones")
 CODE = files.RUN / "phone-code.json"
+# Which phones hear alerts now, and until when the others did. In memory only.
+HERE = Path("/run/secure-home-phones/here.json")
 CODE_SECONDS = 600
 MAX_ATTEMPTS = 5
 # Slows down guessing. The app has to use the same number.
@@ -108,8 +111,10 @@ def phones() -> list[dict[str, Any]]:
 
 
 def away_address() -> str | None:
-    """Where phones reach this computer from anywhere, if Tailscale runs on the PC."""
-    return files.read_json(files.WINDOWS, {}).get("away")
+    """Where phones reach this computer from anywhere, if Tailscale is on."""
+    if files.on_windows():
+        return files.read_json(files.WINDOWS, {}).get("away")
+    return away.address()
 
 
 # Used by the control center, which has administrator rights
@@ -121,9 +126,13 @@ def view() -> dict[str, Any]:
     code = files.read_json(CODE, {})
     known = phones()
     waiting = bool(code) and code_problem(code, known, now) is None
+    here = files.read_json(HERE, {})
     return {
         "phones": [
-            {key: phone[key] for key in ("id", "name", "added")} for phone in known
+            {key: phone[key] for key in ("id", "name", "added")}
+            # "now", when it was last here, or None if it wasn't since the start
+            | {"here": here.get(phone["id"])}
+            for phone in known
         ],
         "code": "-".join(re.findall("....", code["code"])) if waiting else None,
         "minutes_left": round((code["expires"] - now) / 60) if waiting else None,
@@ -197,6 +206,36 @@ class Pairing:
         logger.info("A phone was connected: %s", name)
         answer = proof(key, "laptop", nonce, self._fingerprint)
         return {"token": token, "proof": answer}
+
+
+class Listeners:
+    """Which phones wait for alerts, so that the owner can see that alerts reach them."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: Counter[str] = Counter()
+        self._left: dict[str, float] = {}
+
+    @contextlib.contextmanager
+    def listening(self, phone: str) -> Iterator[None]:
+        self._change(phone, 1)
+        try:
+            yield
+        finally:
+            self._change(phone, -1)
+
+    def _change(self, phone: str, by: int) -> None:
+        with self._lock:
+            self._open[phone] += by
+            self._left[phone] = time.time()
+            here = {
+                one: "now" if self._open[one] > 0 else left
+                for one, left in self._left.items()
+            }
+            try:
+                files.write_json(HERE, here)
+            except OSError as error:  # the alerts matter more
+                logger.warning("Could not save which phones are here: %s", error)
 
 
 class AlertBoard:
@@ -420,14 +459,19 @@ class Handler(BaseHTTPRequestHandler):
         board = self.server.board
         if after > board.newest():  # the laptop was set up again
             after = 0
+        with self.server.listeners.listening(phone):
+            self._keep_sending(after, phone)
+
+    def _keep_sending(self, after: int, phone: str) -> None:
+        board = self.server.board
         said, quiet = 0.0, None
         while self._still_welcome(phone):
             now = time.monotonic()
             if quiet != is_silent() or now - said >= PING_SECONDS:
                 quiet, said = is_silent(), now
                 # The app keeps this address for when the phone leaves the network.
-                away = away_address()
-                self._send_line({"silent": quiet} | ({"away": away} if away else {}))
+                there = away_address()
+                self._send_line({"silent": quiet} | ({"away": there} if there else {}))
             for alert in board.after(after, 5):
                 after = alert["id"]
                 # The phone's own clock may be wrong when there is no internet.
@@ -533,6 +577,7 @@ class PhoneServer(ThreadingHTTPServer):
         self.pairing = Pairing(self.fingerprint)
         self.board = board
         self.places = Places()
+        self.listeners = Listeners()
         super().__init__(address, Handler)
 
     def process_request(self, request: Any, client_address: Any) -> None:

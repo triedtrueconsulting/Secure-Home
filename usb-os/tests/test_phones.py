@@ -82,6 +82,7 @@ class PhonesTest(unittest.TestCase):
         self.silent = False
         for patch in (
             mock.patch.object(phones, "FOLDER", base),
+            mock.patch.object(phones, "HERE", base / "here.json"),
             mock.patch.object(phones, "CODE", base / "code.json"),
             mock.patch.object(phones, "CONTROL", control.server_address),
             mock.patch.object(phones, "ROUNDS", 10),
@@ -190,6 +191,26 @@ class PhonesTest(unittest.TestCase):
         self.assertEqual(self.get("/v1/home", token)[0], 200)
         phones.remove({"id": phones.view()["phones"][0]["id"]})
         self.assertEqual(self.get("/v1/home", token)[0], 401)
+
+    def test_shows_which_phones_get_alerts_now(self):
+        token = self.paired()
+        here = lambda: phones.view()["phones"][0]["here"]
+        self.assertIsNone(here())
+        link = self.connect()
+        ask = {"Authorization": f"Bearer {token}"}
+        link.request("GET", "/v1/alerts?after=0", headers=ask)
+        answer = link.getresponse()
+        answer.readline()
+        self.assertEqual(here(), "now")
+        answer.close()
+        link.close()
+        for _ in range(100):  # it notices when it next says something
+            alerts.send("Test alert", "")
+            self.board.collect()
+            if here() != "now":
+                break
+            time.sleep(0.1)
+        self.assertAlmostEqual(here(), time.time(), delta=5)
 
     def test_passes_on_nothing_but_pictures_and_video(self):
         token = self.paired()
