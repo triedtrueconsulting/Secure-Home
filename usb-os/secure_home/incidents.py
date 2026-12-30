@@ -42,6 +42,9 @@ LATE_SECONDS = 15 * 60
 PERSON_AGAIN_SECONDS = 30 * 60
 
 MAX_TRIES = 9
+# How the picture of a face is named. Most people never show theirs to the camera.
+FACE = "-face.webp"
+NO_FACE = "no face picture"
 FREE_BYTES = 1_000_000_000
 
 
@@ -249,12 +252,26 @@ def wanted_files(signals: list[Signal]) -> dict[str, tuple[str, str]]:
                 signal.key,
                 f"events/{event}/snapshot-clean.webp",
             )
+        if signal.kind == "person":
+            wanted[f"{signal.camera}-{event}{FACE}"] = (
+                signal.key,
+                f"events/{event}/face.webp",
+            )
         if data.get("video") and not clip:
             wanted[f"{signal.camera}-{event}.mp4"] = (
                 signal.key,
                 f"events/{event}/clip.mp4",
             )
     return wanted
+
+
+def evidence_of(store: Store, incident: int) -> list[sqlite3.Row]:
+    """The files of a kept incident, without faces that were never seen."""
+    return store.database.execute(
+        "SELECT * FROM evidence WHERE incident = ? AND ifnull(problem, '') != ?"
+        " ORDER BY file",
+        (incident, NO_FACE),
+    ).fetchall()
 
 
 class Keeper:
@@ -304,6 +321,13 @@ class Keeper:
         except (OSError, ValueError) as error:
             partial.unlink(missing_ok=True)
             problem = str(error)
+            if item["file"].endswith(FACE) and getattr(error, "code", None) == 404:
+                self.store.database.execute(
+                    "UPDATE evidence SET tries = ?, problem = ?"
+                    " WHERE incident = ? AND file = ?",
+                    (MAX_TRIES, NO_FACE, item["incident"], item["file"]),
+                )
+                return
         if problem is None:
             change = "copied = ?, size = ?, sha256 = ?, problem = NULL"
             values: tuple = (now, size, digest.hexdigest())
