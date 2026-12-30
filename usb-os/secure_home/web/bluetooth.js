@@ -158,6 +158,8 @@ export function mount(root) {
         id = device.id;
         title.textContent = `Name the device ending ${device.ends}`;
         name.value = "";
+        kind.value = device.status === "equipment" ? "equipment" : "worker";
+        kind.onchange();
         agreed.checked = false;
         element.hidden = false;
         element.scrollIntoView({ block: "center" });
@@ -356,7 +358,7 @@ export function mount(root) {
           describe(event),
           event.zone,
           event.distance ? away(event) : ["unknown", "private"].includes(event.kind) ? "Can't tell" : "",
-          lasted(event),
+          [lasted(event), event.closer && "came closer", event.unusual && "unusual at that hour"].filter(Boolean).join(", "),
           OUTCOMES[event.outcome],
           event.camera,
           event.incident

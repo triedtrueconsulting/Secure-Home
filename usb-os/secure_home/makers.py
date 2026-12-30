@@ -1,6 +1,6 @@
-"""Which company made a device, from the start of its address.
+"""Which company made a device, from the start of its address or its company number.
 
-Uses the public list that Ubuntu installs with udev, so nothing is looked up on the
+Uses the public lists that Ubuntu installs with udev, so nothing is looked up on the
 internet. Only an address that was given out by a maker says something. Phones make up
 their own addresses to stay private, and those are left alone.
 """
@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 LIST = Path("/usr/lib/udev/hwdb.d/20-OUI.hwdb")
+COMPANIES = Path("/usr/lib/udev/hwdb.d/20-bluetooth-vendor-product.hwdb")
 # Makers own blocks of three sizes. The smallest block is the most exact.
 DIGITS = (9, 7, 6)
 
@@ -23,23 +24,31 @@ def made_up(address: str) -> bool:
 def maker(address: str) -> str | None:
     digits = address.replace(":", "").upper()
     # Only the start is remembered. It is the same for thousands of devices.
-    return _look_up(digits[: DIGITS[0]])
+    return _look_up(LIST, *(f"OUI:{digits[:size]}*" for size in DIGITS))
+
+
+def company(number: int | None) -> str | None:
+    """The company with this number in Bluetooth broadcasts."""
+    if number is None:
+        return None
+    return _look_up(COMPANIES, f"bluetooth:v{number:04X}*")
 
 
 @functools.lru_cache(maxsize=512)
-def _look_up(start: str) -> str | None:
+def _look_up(path: Path, *entries: str) -> str | None:
+    """The name behind the first entry that is in the list."""
     try:
         with (
-            open(LIST, "rb") as file,
+            open(path, "rb") as file,
             mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text,
         ):
-            for size in DIGITS:
-                entry = text.find(f"\nOUI:{start[:size]}*\n".encode())
-                if entry >= 0:
+            for entry in entries:
+                place = text.find(f"\n{entry}\n".encode())
+                if place >= 0:
                     break
             else:
                 return None
-            text.seek(entry + 1)
+            text.seek(place + 1)
             text.readline()
             name = text.readline().decode(errors="replace").partition("=")[2]
     except (OSError, ValueError):  # not there, or empty

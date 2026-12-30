@@ -10,7 +10,7 @@ import struct
 import time
 from dataclasses import dataclass, replace
 
-from .bluetooth_types import device_type
+from .bluetooth_types import company, device_type
 
 AF_BLUETOOTH = 31
 BTPROTO_HCI = 1
@@ -46,6 +46,7 @@ class Report:
     rssi: int
     public: bool = False  # the address was given out by its maker
     type: str | None = None  # such as "Watch", if the device says so
+    company: int | None = None  # whose device it is, if it says so
 
 
 def is_fixed(address_type: int, address: str) -> bool:
@@ -86,8 +87,10 @@ def parse_reports(packet: bytes) -> list[Report]:
         # 127 means the strength is unknown, and 0xFF that no address was sent.
         if rssi != 127 and address_type != 0xFF:
             fixed = is_fixed(address_type, address)
-            kind = device_type(packet[end - packet[length_place] : end])
-            reports.append(Report(address, fixed, rssi, address_type in (0, 2), kind))
+            data = packet[end - packet[length_place] : end]
+            public = address_type in (0, 2)
+            says = device_type(data), company(data)
+            reports.append(Report(address, fixed, rssi, public, *says))
     return reports
 
 
@@ -173,13 +176,13 @@ class Listener:
     def _collect(heard: dict[str, Report], packets: list[bytes]) -> None:
         for packet in packets:
             for report in parse_reports(packet):
-                known = heard.get(report.address)
-                if known is None or report.rssi > known.rssi:
-                    if known and not report.type:
-                        report = replace(report, type=known.type)
-                    heard[report.address] = report
-                elif report.type and not known.type:
-                    heard[report.address] = replace(known, type=report.type)
+                known = heard.get(report.address, report)
+                # A device may say what it is in only some of its broadcasts.
+                heard[report.address] = replace(
+                    max(known, report, key=lambda one: one.rssi),
+                    type=known.type or report.type,
+                    company=known.company or report.company,
+                )
 
     def _enable(self, on: bool) -> list[bytes]:
         # Stopping a scan that isn't running is refused, which is harmless.

@@ -329,7 +329,36 @@ def _move_back(signal: Signal, clip: dict[str, Any] | None) -> None:
     signal.data["clip"] = clip["clip"]
 
 
+PASSED_SECONDS = 60
+STAYED_SECONDS = 120
+
+
+def notes(
+    marks: dict[str, Any], distance_word: str | None, start: float, end: float | None
+) -> list[str]:
+    """What the signal of an unknown device says, in plain words. Never a name."""
+    found = []
+    if marks.get("closer"):
+        found.append("Came closer")
+    if marks.get("unusual"):
+        found.append("More unknown devices than usual at that hour")
+    if end is not None and end - start >= STAYED_SECONDS:
+        found.append(f"Stayed about {spell(end - start)}")
+    elif (
+        end is not None
+        and end - start < PASSED_SECONDS
+        and distance_word in ("medium", "far")
+        and not marks.get("closer")
+    ):
+        found.append("Passed by, heard for under a minute")
+    return found
+
+
 # Wi-Fi and Bluetooth. Neither log holds an address, so none can end up here.
+
+
+def _noted(found: list[str]) -> dict[str, list[str]]:
+    return {"notes": found} if found else {}
 
 
 def wifi_signals(since: float, now: float) -> list[Signal]:
@@ -351,7 +380,16 @@ def wifi_signals(since: float, now: float) -> list[Signal]:
                     "distance": visit["distance"],
                     "count": visit["signals"],
                     "enrolled": visit.get("enrolled_nearby", []),
-                },
+                }
+                | {mark: True for mark in ("closer", "unusual") if visit.get(mark)}
+                | _noted(
+                    notes(
+                        visit,
+                        visit["distance"],
+                        visit["start"],
+                        None if going_on else visit["end"],
+                    )
+                ),
             )
         )
     return found
@@ -416,8 +454,7 @@ def bluetooth_signals(since: float) -> list[Signal]:
     database.row_factory = sqlite3.Row
     try:
         rows = database.execute(
-            "SELECT id, kind, name, started, ended, peak, zone, count FROM events"
-            " WHERE ifnull(ended, started) >= ? OR ended IS NULL",
+            "SELECT * FROM events WHERE ifnull(ended, started) >= ? OR ended IS NULL",
             (since,),
         ).fetchall()
     finally:
@@ -430,6 +467,10 @@ def bluetooth_signals(since: float) -> list[Signal]:
         data = {"what": row["kind"]}
         if kind == "device" and row["kind"] != "known":
             data |= {"distance": distance(row["peak"]), "count": row["count"]}
+            # An older version of the sensor may have made this file.
+            marks = {"closer", "unusual"} & set(row.keys())
+            data |= {mark: True for mark in marks if row[mark]}
+            data |= _noted(notes(data, data["distance"], row["started"], row["ended"]))
         elif kind == "equipment":
             data["name"] = row["name"]
         found.append(

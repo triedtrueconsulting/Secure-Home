@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS events (
     camera_checked INTEGER NOT NULL DEFAULT 0,
     camera TEXT,
     camera_event TEXT,
-    incident TEXT
+    incident TEXT,
+    closer INTEGER NOT NULL DEFAULT 0,
+    unusual INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS events_started ON events (started);
 CREATE TABLE IF NOT EXISTS learning (
@@ -92,6 +94,16 @@ def connect() -> sqlite3.Connection:
     database.row_factory = sqlite3.Row
     database.execute("PRAGMA secure_delete = ON")
     database.executescript(SCHEMA)
+    columns = {row["name"] for row in database.execute("PRAGMA table_info(events)")}
+    for column in {"closer", "unusual"} - columns:  # made by an earlier version
+        try:
+            database.execute(
+                f"ALTER TABLE events ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+            )
+        except sqlite3.OperationalError as error:
+            # The sensor and the control center can both get here at the same time.
+            if "duplicate column" not in str(error):
+                raise
     if os.geteuid() == 0:
         # The control center runs as root. Leave the file to the sensor's user.
         # SQLite gives its own temporary files the same owner.

@@ -3,7 +3,7 @@
 // device keeps its spot on its side, so that a moving mark always means a changed distance.
 
 import { between, panel, plural, say } from "./charts.js";
-import { distanceMark, make } from "./watch.js";
+import { capital, clockTime, distanceMark, make, readable } from "./watch.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const KINDS = { wifi: "Wi-Fi", bluetooth: "Bluetooth" };
@@ -58,14 +58,37 @@ const isKnown = ({ status }) => ["known", "yours", "equipment"].includes(status)
 const byDistance = (a, b) => b.signal - a.signal;
 const minus = (number) => String(number).replace("-", "\u2212");
 
+const inSentence = (type) => (type.startsWith("Apple") ? type : type[0].toLowerCase() + type.slice(1));
+
 function title(device) {
   if (device.name) return device.name;
-  if (device.status === "yours") return "On your Wi-Fi, not enrolled";
-  return device.status === "learning" ? "New device" : "Unknown device";
+  if (device.camera) return `Camera: ${capital(readable(device.camera))}`;
+  if (device.status === "yours") return device.host ?? "On your Wi-Fi, not enrolled";
+  return `${device.status === "learning" ? "New" : "Unknown"} ${device.type ? inSentence(device.type) : "device"}`;
+}
+
+/** What the device is, and what that is based on. It never sounds surer than it is. */
+function identity(device) {
+  if (device.status === "known")
+    return device.kind === "wifi" && device.hides
+      ? "Certain, you added it. Its address is one it made up for your Wi-Fi, so it may show as unknown when it isn't joined."
+      : "Certain, you added it.";
+  if (device.camera) return "Certain, it has the address of your camera.";
+  if (device.status === "yours")
+    return device.host ? `It is on your Wi-Fi and calls itself ${device.host}.` : "It is on your Wi-Fi, but gives no name there.";
+  if (device.type) return `Probably: ${inSentence(device.type)}. It says so itself.`;
+  if (device.status === "equipment") return "Something that always stays here. It doesn't say what it is.";
+  if (device.hides) return "Probably a phone, tablet or laptop, because it hides its address as they do.";
+  return "Can't tell, it doesn't say.";
+}
+
+function maker(device) {
+  if (device.maker) return `${device.maker}, ${device.maker_said ? "as it says itself" : "by its address"}`;
+  return device.hides ? "Can't tell, it hides its address" : null;
 }
 
 function about(device) {
-  const facts = [code(device), KINDS[device.kind], device.type, device.maker, device.place];
+  const facts = [code(device), KINDS[device.kind], device.name ? device.type : null, device.maker, device.place];
   if (device.status === "equipment") facts.push("equipment that stays here");
   if (device.hides) facts.push("hides its address, as phones do");
   return facts.filter(Boolean).join(", ");
@@ -171,13 +194,13 @@ function trailChart({ trail }) {
 
 function details(device, actions) {
   const facts = {
+    "What it is": identity(device),
     Distance: `Most likely ${likely(device.estimate).toLowerCase()}, could be ${range(device.estimate)}`,
     Movement: TRENDS[device.trend] ?? "Not enough signals yet to tell",
     Signal: `${minus(device.signal)} dBm`,
     "In range for": duration(device.seconds),
     "Last heard": device.last < 20 ? "Just now" : `${duration(device.last)} ago`,
-    "Says it is": device.type,
-    "Made by": device.maker ?? (device.hides ? "Can't tell, it hides its address" : null),
+    "Made by": maker(device),
     "Address ends in": device.ends,
   };
   const list = make("dl", {}, ...Object.entries(facts).filter(([, text]) => text)
@@ -187,8 +210,8 @@ function details(device, actions) {
     element.addEventListener("click", () => run(device));
     return element;
   };
-  const action = device.status === "yours" ? button("Enroll", actions.enroll)
-    : device.kind === "bluetooth" && !device.name ? button("Name this device", actions.name) : null;
+  const action = device.status === "yours" && !device.camera ? button("Enroll", actions.enroll)
+    : device.kind === "bluetooth" && device.status !== "known" ? button("Name this device", actions.name) : null;
   return make("div", { className: "details" }, trailChart(device), list, action);
 }
 
@@ -215,6 +238,38 @@ function summary({ devices, changing }) {
     changing.length && `${plural(changing.length, "other signal")} from phones that keep changing their address`,
   ];
   return `${parts.filter(Boolean).join(", ")}.`;
+}
+
+/** One sentence for each thing that the server concluded from the signals. */
+function conclusion(insight, devices) {
+  const name = () => {
+    const device = devices.find(({ id }) => id === insight.device);
+    return device ? code(device) : "An unknown device";
+  };
+  switch (insight.what) {
+    case "closer":
+      return `${name()} is coming closer, now about ${insight.feet} ft away.`;
+    case "camera":
+      return `${capital(readable(insight.camera))} noticed movement at ${clockTime(insight.time)}, within 5 minutes of ${name()} coming into range.`;
+    case "both":
+      return "Something unknown came into range by Wi-Fi and by Bluetooth within 2 minutes. Two sensors that agree mean more than one.";
+    case "unusual":
+      return `More unknown ${KINDS[insight.kind]} signals than usual at this hour: ${insight.now} now, normally ${insight.usual ? `up to ${insight.usual}` : "none"}.`;
+    case "stays":
+      return `${name()} has stayed at the same distance for ${duration(insight.seconds)}. If it is yours, choose it and name it, so that it no longer counts as unknown.`;
+    case "learning":
+      return `Learning what is normal at this hour: ${insight.days} of ${insight.needed} days so far.`;
+    default:
+      return null;
+  }
+}
+
+const SERIOUS = ["closer", "camera", "both", "unusual"];
+
+function conclusions({ insights, devices }) {
+  const lines = insights.map((insight) => [SERIOUS.includes(insight.what), conclusion(insight, devices)]).filter(([, text]) => text);
+  if (!lines.some(([serious]) => serious)) lines.unshift([false, "Nothing stands out right now."]);
+  return make("ul", { className: "insights" }, ...lines.map(([serious, text]) => make("li", { className: serious ? "serious" : "", textContent: text })));
 }
 
 function problems({ wifi, bluetooth, offline }) {
@@ -302,7 +357,7 @@ export function drawMap(root, data, actions) {
     make("p", { className: "hint", textContent: "Only the distance from the middle means something. One receiver can't tell direction, so a mark's place around the circle doesn't show where a device is. The line through a mark shows how far off the distance can be." }));
   const right = make("div", { className: "found" }, ...problems(data), list,
     make("p", { className: "hint", textContent: `Wi-Fi signals weaker than ${minus(data.wifi.weakest)} dBm are left out. You can change that in the Wi-Fi settings below. What you see here about an unknown device is forgotten soon after it leaves. The logs below keep only when it came and how near.` }));
-  const map = panel("Devices around you", summary(data), make("div", { className: "map" }, left, right));
+  const map = panel("Devices around you", summary(data), conclusions(data), make("div", { className: "map" }, left, right));
   root.replaceChildren(map, make("div", { className: "map-charts" }, dayChart(data, data.time), channelChart(data.wifi)));
   root.querySelector(".devices").scrollTop = scrolled;
   if (focused) root.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });

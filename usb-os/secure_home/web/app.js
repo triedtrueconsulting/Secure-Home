@@ -319,6 +319,9 @@ async function showNearby() {
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
     unknownVisit(visit),
     [
+      visit.closer ? "came closer" : "",
+      visit.unusual ? "unusual at that hour" : "",
+      visit.end - visit.start < 60 && visit.distance !== "near" ? "passed by" : "",
       visit.night ? "at night" : "",
       visit.enrolled_nearby.length ? `with ${visit.enrolled_nearby.join(", ")}` : "",
       visit.recorded ? `marked on ${visit.camera}` : "",

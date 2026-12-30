@@ -44,8 +44,10 @@ class Presence:
     owner: str | None = None  # the enrolled name the open entry belongs to
     token: str = field(default_factory=lambda: secrets.token_hex(8))
     trail: Trail = field(default_factory=Trail)
+    closer: bool = False  # already noted for the open entry
     public: bool = False
     type: str | None = None
+    company: int | None = None
 
 
 @dataclass
@@ -88,6 +90,7 @@ class Tracker:
         self.last_window = now
         self.last_wall = 0.0
         self.last_event = 0
+        self.unusual: set[int] = set()  # open entries that have this mark
         self.last_save = now
         self.version = None
         self.phones = Recognizer()
@@ -180,7 +183,8 @@ class Tracker:
         if heard:
             changing = sum(zone.count for zone in self.zones.values())
             strangers = sum(address not in self.devices for address in self.present)
-            self.hours.add(wall, len(self.present) + changing, strangers)
+            self.hours.add(wall, len(self.present) + changing, strangers + changing)
+            self._judge(now, wall)
 
         if self.learning and heard:
             self._learn(heard, elapsed, now)
@@ -190,6 +194,33 @@ class Tracker:
             self.daytime = {}
         if now - self.last_save >= SAVE_SECONDS:
             self.save(now)
+
+    def _judge(self, now: float, wall: float) -> None:
+        """Note what makes an open entry about an unknown device more serious."""
+        unknown = [
+            presence
+            for address, presence in self.present.items()
+            if presence.event is not None and self._kind(address) is None
+        ]
+        if self.hours.unusual(wall):
+            events = [presence.event for presence in unknown]
+            events += [zone.event for zone in self.zones.values() if zone.event]
+            for event in set(events) - self.unusual:
+                self._mark(event, "unusual")
+            self.unusual = set(events)
+        for presence in unknown:
+            if presence.closer or presence.trail.trend(now) != "closer":
+                continue
+            level = presence.trail.level(now)
+            if distance(level, self.fits.get(presence.zone)) == "far":
+                continue
+            presence.closer = True
+            self._mark(presence.event, "closer")
+            if self._loud_hours(wall) and self._outcome() == "alert":
+                self._notify("closer", level, presence.zone, None)
+
+    def _mark(self, event: int, column: str) -> None:
+        self.database.execute(f"UPDATE events SET {column} = 1 WHERE id = ?", (event,))
 
     def _min_rssi(self, zone: str) -> int:
         for sensor in self.settings["sensors"]:
@@ -221,6 +252,7 @@ class Tracker:
             presence.trail.add(now, report.rssi)
             presence.public = report.public
             presence.type = report.type or presence.type
+            presence.company = report.company or presence.company
             presence.zone = zone
             presence.windows += 1
             if report.rssi > presence.peak:
@@ -242,6 +274,7 @@ class Tracker:
             # Enrolled or removed while in range.
             self._close(presence.event, presence.peak, presence.peak_zone, wall)
             presence.event = None
+            presence.closer = False
             presence.since_wall = wall
         if presence.event is not None or self._kind(address) == "equipment":
             return
@@ -415,7 +448,7 @@ class Tracker:
         """Keep learning progress through a restart, at one write per 5 minutes."""
         self.last_save = now
         self.database.execute("BEGIN IMMEDIATE")
-        set_meta(self.database, "hours", self.hours.shown())
+        set_meta(self.database, "hours", self.hours.kept())
         # "Learn again" may have been pressed since this window began.
         if get_meta(self.database, "learn_round", 0) == self.learn_round:
             set_meta(self.database, "learned_seconds", self.learned)
@@ -472,6 +505,8 @@ class Tracker:
             title, text = f"Sensor offline: {zone}", "It may have lost power or Wi-Fi."
         else:
             title = f"Unknown Bluetooth device: {zone}"
+            if kind == "closer":
+                title = f"Unknown Bluetooth device is coming closer: {zone}"
             fitted = self.fits.get(zone)
             band = feet_text(peak, fitted) or distance(peak)
             text = f"Rough distance: {band}. " if band else ""
@@ -523,6 +558,7 @@ class Tracker:
             "last": round(now - presence.last),
             "public": presence.public,
             "type": presence.type,
+            "company": presence.company,
         }
 
     def _shown_private(self, zone: str, report: Report) -> dict:
@@ -548,6 +584,7 @@ class Tracker:
             "live": [one for a, one in shown.items() if a not in equipment],
             "equipment": [one for a, one in shown.items() if a in equipment],
             "hours": self.hours.shown(),
+            "normal": self.hours.normal(self.last_wall),
             "zones": [
                 {
                     "name": name,

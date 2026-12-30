@@ -4,7 +4,9 @@ A trail lives in memory only and is forgotten with the device, a few minutes aft
 last signal. The hours hold numbers of devices, and nothing about any one of them.
 """
 
+import math
 import statistics
+import time
 from typing import Any
 
 SLOT_SECONDS = 15
@@ -16,7 +18,11 @@ MIN_SLOTS = 2
 # People turning around, or a car in between, change a signal by less than this.
 TREND_DB = 6
 HOUR = 3600
-KEEP_HOURS = 24
+SHOWN_HOURS = 24
+KEEP_HOURS = 28 * 24
+# This many earlier days say what is usual at an hour.
+MIN_DAYS = 5
+USUAL_SHARE = 0.9
 
 
 class Trail:
@@ -61,12 +67,14 @@ class Trail:
 
 
 class Hours:
-    """The most devices that were in range at once, for each of the last 24 hours."""
+    """The most devices that were in range at once, for each hour of the last four weeks."""
 
     def __init__(self, saved: Any = None) -> None:
         self._hours: list[list[int]] = saved if isinstance(saved, list) else []
+        self._now = 0
 
     def add(self, now: float, devices: int, unknown: int) -> None:
+        self._now = unknown
         start = int(now // HOUR) * HOUR
         # Hours after this one are left from before the clock was set back.
         self._hours = [
@@ -77,5 +85,26 @@ class Hours:
         hour = self._hours[-1]
         hour[1:] = [max(hour[1], devices), max(hour[2], unknown)]
 
-    def shown(self) -> list[list[int]]:
+    def kept(self) -> list[list[int]]:
         return self._hours
+
+    def shown(self) -> list[list[int]]:
+        return self._hours[-SHOWN_HOURS:]
+
+    def normal(self, now: float) -> dict[str, int | None]:
+        """How many unknown devices there are now, and at most on most days at this hour."""
+        start = int(now // HOUR) * HOUR
+        clock = time.localtime(now).tm_hour
+        before = sorted(
+            unknown
+            for hour, _, unknown in self._hours
+            if hour < start and time.localtime(hour).tm_hour == clock
+        )
+        usual = None
+        if len(before) >= MIN_DAYS:
+            usual = before[math.ceil(len(before) * USUAL_SHARE) - 1]
+        return {"now": self._now, "usual": usual, "days": len(before)}
+
+    def unusual(self, now: float) -> bool:
+        normal = self.normal(now)
+        return normal["usual"] is not None and normal["now"] > normal["usual"]

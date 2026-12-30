@@ -55,7 +55,7 @@ After three spots, distances show as a range, such as "about 15 to 65 ft". The r
 ## Privacy
 
 - It only listens to what devices broadcast. It never connects, pairs or asks for more.
-- From a broadcast it reads the address, the signal strength and the type of device, such as a watch or a tracker tag. It skips the name, which often is a person's. The type is only shown while the device is in range, and never logged.
+- From a broadcast it reads the address, the signal strength, the type of device, such as a watch or a tracker tag, and which company's it is. It skips the name, which often is a person's. The type and the company are only shown while the device is in range, and never logged.
 - The log never holds the address of an unknown device, so it can't show whether the same device came before.
 - Changing addresses are never linked to each other, except for phones whose owners agreed and paired.
 - Workers' phone keys are in `/var/lib/secure-home-bluetooth/keys.json`, which only the sensor and the administrator can read. The disk isn't encrypted, so someone who steals the netbook could get them. A key lets its holder recognize that phone nearby. It doesn't give access to the phone.
