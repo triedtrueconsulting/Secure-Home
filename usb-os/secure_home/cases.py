@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import incidents_export, incidents_view
+from . import incidents_export, incidents_profile, incidents_view
 from . import incidents_store as stores
 from .incidents_score import Signal
 from .incidents_store import VISIT_SECONDS, Store, plain_plate
@@ -20,6 +20,7 @@ from .incidents_store import VISIT_SECONDS, Store, plain_plate
 KINDS = ("vehicle", "person", "other")
 REVIEW_DAYS = 90
 MAX_RECENT = 60
+MAX_VISITS = 6
 TEXTS = {"name": 80, "plate": 15, "look": 500, "losses": 500, "police": 80}
 TEXTS["note"] = 2000
 
@@ -31,7 +32,13 @@ def view() -> dict[str, Any]:
         "reads_plates": chosen["all"]["mode"] != "lite",
     }
     if not (stores.FOLDER / "incidents.db").exists():
-        return shared | {"cases": [], "repeats": [], "recent": [], "drives": []}
+        return shared | {
+            "cases": [],
+            "repeats": [],
+            "recent": [],
+            "visits": [],
+            "drives": [],
+        }
     now = time.time()
     with Store() as store:
         cases = [_case(store, row, chosen, now) for row in _rows(store)]
@@ -44,6 +51,7 @@ def view() -> dict[str, Any]:
             "cases": cases,
             "repeats": _repeats(store, chosen, cases),
             "recent": [_incident(store, row, chosen, now) for row in recent],
+            "visits": _visits(store, recent, cases, chosen, now),
             "drives": [
                 {"id": drive["path"], "name": drive["name"]}
                 for drive in incidents_export.drives()
@@ -65,9 +73,17 @@ def _case(
         " ON incidents.id = incident WHERE case_id = ? ORDER BY start DESC",
         (row["id"],),
     ).fetchall()
+    incidents = [
+        _incident(store, one, chosen, now) | _profile(store, one["id"], chosen, now)
+        for one in linked
+    ]
+    own = {store.joined_plate(plate) for one in incidents for plate in one["plates"]}
+    if row["plate"]:
+        own.add(store.joined_plate(row["plate"]))
     return dict(row) | {
+        "suggested": _suggested(store, own, {one["id"] for one in linked}),
         "review_due": row["closed"] is None and row["review"] < now,
-        "incidents": [_incident(store, one, chosen, now) for one in linked],
+        "incidents": incidents,
     }
 
 
@@ -92,6 +108,51 @@ def _incident(
         "plates": sorted({s.data["plate"] for s in seen if s.data.get("plate")}),
         "picture": _picture(row["id"], seen, kept, chosen),
     }
+
+
+def _profile(
+    store: Store, incident: int, chosen: dict[str, Any], now: float
+) -> dict[str, Any]:
+    signals = incidents_export.placed_signals(store, incident, chosen, now)
+    return {"profile": incidents_profile.rows(signals, True, now)}
+
+
+def _suggested(store: Store, own: set[str], linked: set[int]) -> dict[int, str]:
+    """Other incidents with a plate of this case. Only the owner can add them."""
+    return {
+        incident: signal.data["plate"]
+        for incident, signal in store.unfamiliar_vehicles()
+        if incident not in linked and store.joined_plate(signal.data["plate"]) in own
+    }
+
+
+def _visits(
+    store: Store,
+    recent: list[sqlite3.Row],
+    cases: list[dict[str, Any]],
+    chosen: dict[str, Any],
+    now: float,
+) -> list[dict[str, Any]]:
+    """The newest visits that are in no case yet, each with what all sensors noticed."""
+    linked = {one["id"] for case in cases for one in case["incidents"]}
+    found = []
+    for row in [row for row in recent if row["id"] not in linked][:MAX_VISITS]:
+        signals = store.signals(row["id"], now)
+        found.append(
+            _incident(store, row, chosen, now)
+            | _profile(store, row["id"], chosen, now)
+            | {
+                "saved": bool(row["saved"]),
+                "start_case": incidents_profile.suggestion(signals),
+                "matches": [
+                    {"id": case["id"], "name": case["name"]}
+                    | {"plate": case["suggested"][row["id"]]}
+                    for case in cases
+                    if row["id"] in case["suggested"] and not case["closed"]
+                ],
+            }
+        )
+    return found
 
 
 def _place(signal: Signal, chosen: dict[str, Any]) -> str:

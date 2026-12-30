@@ -1,7 +1,7 @@
 // The Cases page: vehicles that came back, the owner's case files, and when and where it happens.
 // The owner decides what belongs to a case. Only license plates are matched automatically.
 import { between, hourName, panel, plural, say } from "./charts.js";
-import { button, copiedTo, day, doing } from "./incidents.js";
+import { button, caseFrom, copiedTo, day, doing, profileList } from "./incidents.js";
 import { capital, clockTime, make, plate, readable } from "./watch.js";
 
 const KINDS = { vehicle: "Vehicle", person: "Unknown person", other: "Other" };
@@ -141,6 +141,20 @@ export function mount(root, { openIncident, openPlate }) {
         button("Everything about this plate", () => openPlate(one.plate), { className: "quiet" }),
         one.case ? button("Open its case", () => go(one.case), { className: "quiet" })
           : button("Start a case", () => edit({ kind: "vehicle", name: `Vehicle ${one.plate}`, plate: one.plate, look: capital(readable(one.looks)), incidents: one.incidents })))));
+    const visits = page.visits.map((one) => {
+      const problem = make("p", { className: "error", role: "status" });
+      return make("article", { className: "panel file" }, picture(one.picture),
+        make("div", { className: "about" },
+          make("strong", { textContent: heading(one) }),
+          make("span", { className: "facts", textContent: when(one.start) }),
+          profileList(one.profile),
+          make("small", { textContent: one.saved ? "Kept" : `Deleted after ${plural(page.kept_days, "day")} unless you keep it or start a case` }),
+          button("Pictures and timeline", () => openIncident(one.id), { className: "quiet" }),
+          ...one.matches.map((match) => make("div", {},
+            make("p", { className: "unfamiliar", textContent: `Plate ${match.plate} is also in the case ${match.name}. Compare the pictures first.` }),
+            button("Yes, add it to that case", doing(problem, async () => { await ask("/link", { id: match.id, incident: one.id }); await go(match.id); })))),
+          one.matches.length ? "" : button("Start a case with this", () => edit(caseFrom(one)), { className: "quiet" }), problem));
+    });
     const cases = page.cases.map((one) => {
       const [last] = one.incidents;
       const card = make("button", { type: "button", className: `panel file${one.review_due ? " due" : ""}` },
@@ -159,6 +173,9 @@ export function mount(root, { openIncident, openPlate }) {
         button("Start a case", () => edit({ kind: "person", incidents: [] }))),
       page.recent.length >= 3 ? patterns(page.recent)
         : make("p", { className: "hint", textContent: "Charts of when and where it happens appear after 3 incidents." }),
+      make("h2", { textContent: "Newest visits" }),
+      visits.length ? make("div", { className: "files" }, ...visits)
+        : make("p", { className: "hint", textContent: "None right now. Each visit worth checking gets its own case file here, with everything the cameras, plate reader, face recognition, Wi-Fi and Bluetooth noticed." }),
       make("h2", { textContent: "Unfamiliar vehicles that came back" }),
       repeats.length ? make("div", { className: "files" }, ...repeats)
         : make("p", { className: "hint", textContent: page.reads_plates
@@ -167,7 +184,7 @@ export function mount(root, { openIncident, openPlate }) {
       make("h2", { textContent: "Your case files" }),
       cases.length ? make("div", { className: "files" }, ...cases)
         : make("p", { className: "hint", textContent: "Start a case to keep pictures, times, losses and the police number for one vehicle or person together." }),
-      make("p", { className: "hint", textContent: "You decide which incidents belong together. Faces and phones are never matched, because a wrong match could point at an innocent visitor." }),
+      make("p", { className: "hint", textContent: "You decide which incidents belong together. Only people who agreed to it are recognized by face or phone. The faces and phones of strangers are never matched between visits, because a wrong match could point at an innocent visitor." }),
     ];
   }
 
@@ -185,6 +202,7 @@ export function mount(root, { openIncident, openPlate }) {
       "Review on": day(one.review),
     }).filter(([, value]) => value).flatMap(([name, value]) => [make("dt", { textContent: name }), make("dd", {}, value)]);
     const linked = new Set(one.incidents.map(({ id }) => id));
+    const same = page.recent.filter(({ id }) => one.suggested[id]);
     const others = page.recent.filter(({ id }) => !linked.has(id));
     const choice = make("select", { ariaLabel: "Incident to add" }, ...others.map((other) =>
       make("option", { value: other.id, textContent: `${when(other.start)}: ${heading(other)}` })));
@@ -211,9 +229,17 @@ export function mount(root, { openIncident, openPlate }) {
           make("p", { className: "hint", textContent: "Put together by you. The system hasn't confirmed that it was the same person or vehicle." }),
           make("ol", { className: "linked" }, ...one.incidents.map((incident) => make("li", {},
             incident.picture ? make("img", { src: incident.picture, alt: "", loading: "lazy" }) : "",
-            make("div", {}, make("strong", { textContent: heading(incident) }), make("small", { textContent: when(incident.start) })),
+            make("div", {}, make("strong", { textContent: heading(incident) }), make("small", { textContent: when(incident.start) }),
+              make("details", {}, make("summary", { textContent: "What was noticed" }), profileList(incident.profile))),
             button("Timeline", () => openIncident(incident.id), { className: "quiet" }),
             button("Take out", act("/unlink", { incident: incident.id }), { className: "quiet" })))),
+          same.length ? make("h3", { textContent: "Does this belong here too?" }) : "",
+          same.length ? make("ol", { className: "linked" }, ...same.map((other) => make("li", {},
+            other.picture ? make("img", { src: other.picture, alt: "", loading: "lazy" }) : "",
+            make("div", {}, make("strong", { textContent: heading(other) }),
+              make("small", { textContent: `${when(other.start)}. Plate ${one.suggested[other.id]} was read. Compare the pictures first.` })),
+            button("Timeline", () => openIncident(other.id), { className: "quiet" }),
+            button("Yes, add it", act("/link", { incident: other.id }), { className: "quiet" })))) : "",
           others.length ? make("p", { className: "actions" }, choice,
             button("Add incident", (event) => act("/link", { incident: Number(choice.value) })(event), { className: "quiet" })) : ""),
         make("section", { className: "panel" }, make("h2", { textContent: "For the police" }), policeCopy(one),
