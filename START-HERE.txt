@@ -23,8 +23,11 @@ NEW INSTALLATION. This erases the laptop's drive, including Windows, and the sti
 AFTERWARDS, on the System page:
   - Your router's Wi-Fi: enter the name and password of your hidden network, if the
     laptop is not on a network cable.
-  - Cameras: in the Tapo app, connect each camera to the Wi-Fi SecureHome-Cameras. Its
-    password is on the System page. Then add the camera on that page.
+  - Cameras (Tapo C410): on the System page, open "Set up a new camera" and follow the
+    steps. In short: connect the camera in the Tapo app, either to the Wi-Fi
+    SecureHome-Cameras or to your router's, and turn on Me > Third-Party Services >
+    Third-Party Compatibility there. Then press "Find cameras" on the System page and
+    add the camera with the password of your Tapo account.
   - PIN for changes: optional, but wise, because anyone at the screen can change things.
   - The TV: plug in the HDMI cable. The alert view opens by itself.
 

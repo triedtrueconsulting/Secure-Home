@@ -1,4 +1,4 @@
-# All Secure-Home files, version 2026.12.30.0512
+# All Secure-Home files, version 2026.12.30.2043
 
 1. [Download the ZIP](https://github.com/triedtrueconsulting/secure-home/archive/refs/heads/downloads.zip), about 500 MB. No sign-in is needed.
 2. Right-click the downloaded file and choose **Extract All**.
