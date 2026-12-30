@@ -8,7 +8,9 @@ from secure_home.wifi_frames import Announcement, Disconnect
 from secure_home.wifi_protect import (
     ANNOUNCE_SECONDS,
     AWAY_SECONDS,
+    ATTACK_MESSAGES,
     BASELINE_TURNS,
+    MOVE_SECONDS,
     LEARN_SECONDS,
     MAX_NETWORKS,
     SETTLED_SECONDS,
@@ -17,6 +19,7 @@ from secure_home.wifi_protect import (
     Protect,
 )
 
+ROUTER = "02:00:00:00:00:77"
 FARM = "00:11:22:33:44:55"
 CAMERA = "66:77:88:99:aa:bb"
 STRANGER = "a2:b4:c6:d8:e0:f2"
@@ -133,7 +136,24 @@ class CopyTest(ProtectTest):
 
     def test_a_copied_address_on_another_channel(self):
         self.announce(FARM, "Farm", 5, channel=11)
+        self.assertEqual(self.new(), [])  # this computer may have moved it just now
+        self.now += MOVE_SECONDS
+        self.announce(FARM, "Farm", 1, channel=11)
         self.assertEqual(self.new(), ["fake_network"])
+
+    def test_the_camera_network_moved(self):
+        self.announce(FARM, "Farm", 30, channel=11)
+        self.protect.set_own({FARM}, {"Farm"}, 11, True)
+        self.now += MOVE_SECONDS
+        self.announce(FARM, "Farm", 30, channel=11)
+        self.assertEqual(self.new(), [])
+
+    def test_the_router_may_be_on_any_channel(self):
+        self.protect.set_own({FARM, ROUTER}, {"Farm"}, 6, True, {ROUTER})
+        self.announce(ROUTER, "Home", 200, channel=11)
+        self.assertEqual(self.new(), [])
+        self.disconnect(ATTACK_MESSAGES, 0.2, network=ROUTER)
+        self.assertEqual(self.new(), ["attack"])
 
 
 class BlockedTest(ProtectTest):

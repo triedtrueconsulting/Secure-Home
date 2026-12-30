@@ -333,15 +333,18 @@ class Guard:
         self.protect = Protect(self.events, wifi["min_signal"], now)
         self.cameras = camera_watch.CameraWatch(self.events, now)
         self._next_check = 0.0
+        self._network_changed: int | None = None
 
     def check(self, now: float, watch: Watch | None = None) -> None:
         """Once a minute, with or without a listening adapter."""
         # It is never more than a minute ahead, unless the clock was set back.
         if self._next_check > now + 60 + CLOCK_JUMP_SECONDS:
             self.start_over(now)
-        if now < self._next_check <= now + 60:
+        moved = camera_net.changed()
+        if now < self._next_check <= now + 60 and moved == self._network_changed:
             return
         self._next_check = now + 60
+        self._network_changed = moved
         wifi = self._settings["wifi"]
         network = camera_net.load() or {}
         own = own_networks()
@@ -362,6 +365,7 @@ class Guard:
             {network.get("name", ""), wifi["network"]},
             channel,
             confirmed=joined is not None or bool(wifi["access_points"]),
+            routers=router_wifi.joined_networks(),
         )
         hardware = camera_watch.find_cameras()
         elsewhere, answered = (

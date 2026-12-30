@@ -214,6 +214,13 @@ def view() -> dict[str, Any]:
     }
 
 
+def joined_networks() -> set[str]:
+    """Transmitters of the router this computer has joined."""
+    card = interface()
+    words = _run("iw", "dev", card, "link").stdout.split() if card else []
+    return {words[2].lower()} if words[:2] == ["Connected", "to"] else set()
+
+
 def settle() -> None:
     """Fit in with a camera network that the setup questions have just changed."""
     settings = load()
@@ -321,9 +328,10 @@ def _make_room(settings: dict[str, Any]) -> str:
         _run("iw", "phy", phy, "interface", "add", SECOND, "type", "managed")
     # NetworkManager would keep the card busy with searches of its own.
     _run("nmcli", "device", "set", SECOND, "managed", "no")
-    _run("ip", "link", "set", SECOND, "up")
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
     for _ in range(SEARCHES):
+        # NetworkManager turns it off when it lets go, which can take a moment.
+        _run("ip", "link", "set", SECOND, "up")
         # Routers with a hidden name only answer when they are asked for it.
         scan = _run(
             "iw", "dev", SECOND, "scan", "freq", *frequencies, "ssid", settings["name"]

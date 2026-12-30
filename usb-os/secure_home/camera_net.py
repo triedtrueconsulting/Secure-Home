@@ -119,6 +119,14 @@ def _write(settings: dict[str, Any]) -> None:
     subprocess.run(["nmcli", "connection", "reload"], check=True)
 
 
+def changed() -> int | None:
+    """Something else after each change of the network, such as of its channel."""
+    try:
+        return SETTINGS.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
 def set_channel(channel: int) -> bool:
     """Move the network. Its devices follow by themselves. Returns whether it moved."""
     settings = load()
