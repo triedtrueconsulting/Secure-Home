@@ -9,7 +9,7 @@ A Linux system on a USB stick that starts straight into the Secure-Home control 
 - A computer with a 64-bit Intel or AMD processor.
 - A USB stick. 1 GB is enough for the installer. Everything on the stick is erased.
 - To install: a built-in drive of 16 GB or more.
-- Internet by cable, a USB network adapter or a phone tethered by USB, if the built-in Wi-Fi is going to be used for the cameras.
+- Internet by cable, over [your router's Wi-Fi](#your-routers-wi-fi), or from a phone tethered by USB.
 - For the Wi-Fi watch: a USB adapter that supports monitor mode, such as the Alfa AWUS036NHA (Atheros AR9271) or the older AWUS036H. Both hear 2.4 GHz only and have no Bluetooth.
 
 ## Install it on a computer
@@ -88,9 +88,39 @@ Clips arrive about every 10 minutes, to spare the camera's battery. Keep alerts 
 
 Cameras with an RTSP feed are added in Frigate itself, in Full mode.
 
+## Your router's Wi-Fi
+
+Under **Your router's Wi-Fi** on the System page, enter the name and password of your own router. This leads to the internet, a TrueNAS on the same router, and cameras that use the router. The network may be hidden. Capital letters in its name matter.
+
+A camera can use either network. This computer collects from both, and a camera is always added here, never on the TrueNAS too:
+
+| | This computer's camera Wi-Fi | Your router's Wi-Fi |
+|---|---|---|
+| **Movement is noticed** | Within about a second, by listening for the camera's traffic | By asking the camera every 3 seconds |
+| **If the router is off** | Keeps working | The camera is cut off |
+| **Range** | About that of a phone hotspot | That of your router |
+| **Who is on the same network** | Only the cameras, and phones you let in | Everything on your router |
+
+To put a camera on a hidden network, choose [Other Network](https://www.tapo.com/en/faq/67/) in the Tapo app and type the name and password. Most Tapo cameras need 2.4 GHz. Then press **Find cameras** on the System page.
+
+What happens depends on the Wi-Fi cards, and the page says which applies before you connect:
+
+1. **A second USB Wi-Fi adapter**, besides the one that listens, is used for the router. Nothing else changes.
+2. **A built-in card that can do both** joins the router and keeps the camera Wi-Fi. Both then share one channel. When the router changes its channel, the camera Wi-Fi follows, and the cameras drop out for up to a minute. The router needs to offer 2.4 GHz on channels 1 to 11. Setting it to a fixed channel avoids the changes.
+3. **A built-in card that can only do one** needs your consent to turn the camera Wi-Fi off. All cameras then have to use the router. **Disconnect** brings the camera Wi-Fi back as it was.
+
+Many Atheros cards can do both, and Realtek's RTL8723BE can't, going by their Linux drivers. A network cable to the router avoids all of this.
+
+- **If it doesn't work,** such as after a wrong password, everything goes back to how it was, and the page says why.
+- **Afterwards** the computer connects by itself after a restart, and tries again every minute while the router is off. With one card for both, the cameras drop out for about 10 seconds when the router goes off.
+- **Reserve its address** in the router's settings, because phones and the TrueNAS use it. A camera with a new address is found again by itself within about 5 minutes.
+- **What the router's network can reach** is only the phone app's service, which needs a code. Devices there can't reach the cameras on the camera Wi-Fi, and those cameras can't reach them.
+- **Devices on your router** don't count as unknown in the Wi-Fi watch.
+- **The password** is stored on this computer, like the camera Wi-Fi's.
+
 ## Phone app
 
-The Android app in [`android/`](../android) shows alerts and video on a phone. It works while the phone is on the same network as this computer, such as its camera Wi-Fi, and needs no internet and no account there. [Tailscale](#away-from-the-farm) makes it work anywhere.
+The Android app in [`android/`](../android) shows alerts and video on a phone. It works while the phone is on the same network as this computer, such as its camera Wi-Fi or your router, and needs no internet and no account there. [Tailscale](#away-from-the-farm) makes it work anywhere.
 
 To connect a phone, choose **Connect a phone** on the System page and follow the three steps. The code works once, for 10 minutes. **Remove** on the same page cuts a phone off at once.
 
@@ -182,7 +212,7 @@ If this computer is stolen or breaks, its clips are gone with it. A small app on
 - **What a thief can do with this computer.** Its key can only add clips. It can't show, change or delete the copies. After a theft, stop the app on the TrueNAS, so that nothing can be added either.
 - **Not copied:** Frigate's own recordings in Full mode, except those of incidents you keep, and cases.
 
-This computer needs to reach the TrueNAS over your own network, normally by cable, because the built-in Wi-Fi is used by the cameras. An internet connection through a phone doesn't reach it.
+This computer needs to reach the TrueNAS over your own network, by cable or over [your router's Wi-Fi](#your-routers-wi-fi). An internet connection through a phone doesn't reach it.
 
 ## Incidents
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
-from . import files, watch
+from . import files, router_wifi, watch
 
 HOST = files.WINDOWS
 FRIGATE_ENV = files.ETC / "frigate.env"
@@ -182,11 +182,14 @@ def progress() -> int | None:
 
 
 def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
-    """Tapo cameras on the PC's network, or on these. Asking does not wake them."""
-    if networks is None:
+    """Tapo cameras on the owner's network, or on these. Asking does not wake them."""
+    if networks is None and files.on_windows():
         networks = (host() or {}).get("networks", [])
+    elif networks is None:
+        home = router_wifi.home_network()
+        networks = [home] if home else []
     if not networks:
-        raise ValueError("This PC is not connected to a network")
+        raise ValueError(f"This {files.computer()} is not connected to your router")
     try:
         result = subprocess.run(
             [BRIDGE_PYTHON, "-m", "tapo_bridge.find", *networks],

@@ -1,0 +1,14 @@
+[Unit]
+Description=Connection to the owner's router over Wi-Fi
+ConditionPathExists=/etc/secure-home/router-wifi.json
+After=NetworkManager.service secure-home-camera-net.service secure-home-setup.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/usr/lib/secure-home
+ExecStart=/usr/bin/python3 -m secure_home.router_wifi
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
