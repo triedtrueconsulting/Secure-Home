@@ -21,7 +21,8 @@ HOST = files.WINDOWS
 FRIGATE_ENV = files.ETC / "frigate.env"
 PROGRESS = files.RUN / "download.json"
 BRIDGE_PYTHON = "/opt/secure-home/venv/bin/python"
-FIND_SECONDS = 20
+# The search takes about 10. A small laptop that just started needs far longer.
+FIND_SECONDS = 60
 DRIVE = re.compile(r"/mnt/[a-z](?=/)")
 VISION_MODEL = "qwen3-vl:4b"
 
