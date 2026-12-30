@@ -89,7 +89,7 @@ export function image(source, description, missing) {
   return picture;
 }
 
-function describe(item) {
+export function describe(item) {
   if (item.kind === "protection") return item.what;
   if (item.kind !== "camera") return capital(devices(item.count));
   if (item.name) return item.name;
@@ -97,7 +97,7 @@ function describe(item) {
   return `Unknown ${readable(item.what)}`;
 }
 
-function detail(item) {
+export function detail(item) {
   return [
     item.place && capital(readable(item.place)),
     item.plate && `plate ${item.plate}`,
