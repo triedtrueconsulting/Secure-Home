@@ -5,7 +5,8 @@ with a code from the laptop's System page. It never connects to a camera itself,
 makes no difference which Wi-Fi a camera uses. It only makes connections to the
 laptop, never the other way round, and the laptop needs no other open port.
 
-Phones with the Secure Home app connect to phone_service.py, on another port.
+Phones with the Secure Home app connect to phone_service.py, on another port. What the
+other containers add to the page is in extras.py.
 
 make_app.py packs this file and the web folder into the app's text, so that nothing
 has to be copied to the NAS. It uses only what comes with Python, and openssl.
@@ -42,6 +43,7 @@ PAGES = {
     "/app.js": ("app.js", "text/javascript"),
     "/logo.svg": ("logo.svg", "image/svg+xml"),
 }
+KINDS = {".mp4": "video/mp4", ".zip": "application/zip"}
 HEADERS = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; "
@@ -250,6 +252,7 @@ class Laptop:
         self._stream: ssl.SSLSocket | None = None
 
     def start(self) -> None:
+        extras.tell_address(self.link and self.link["address"])
         for work in (self._listen, self._keep_looking, self._notice_silence):
             threading.Thread(target=work, daemon=True).start()
 
@@ -270,6 +273,7 @@ class Laptop:
                 with contextlib.suppress(OSError):
                     socket.socket.shutdown(self._stream, socket.SHUT_RDWR)
             self._change()
+        extras.tell_address(link["address"])
         self._look.set()
 
     def _change(self) -> None:
@@ -769,6 +773,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, self.server.phones.view())
         elif self.path == "/api/live-problem":
             self._send_json(200, {"problem": self.server.laptop.live_problem})
+        elif self.path == "/api/extras":
+            self._send_json(200, extras.view())
+        elif self.path == "/api/copies":
+            self._send_json(200, extras.days())
+        elif self.path.startswith("/api/copies/"):
+            day = self.path.removeprefix("/api/copies/")
+            self._send_json(200, extras.saved(day))
+        elif self.path.startswith("/copies/"):
+            self._send_file(extras.saved_file(self.path))
         else:
             self._send_media(self.path.removeprefix("/laptop"))
 
@@ -894,8 +907,12 @@ class Handler(BaseHTTPRequestHandler):
         if saved is None:
             self._pass_on(path)
             return
-        kind = "video/mp4" if path.endswith(".mp4") else "image/jpeg"
-        with saved.open("rb") as file:
+        self._send_file(saved, "video/mp4" if path.endswith(".mp4") else "image/jpeg")
+
+    def _send_file(self, path: Path, kind: str = "") -> None:
+        """Send a file, or the part of it that a video player asks for."""
+        kind = kind or KINDS[path.suffix]
+        with path.open("rb") as file:
             size = os.fstat(file.fileno()).st_size
             first, last = 0, size - 1
             wanted = re.fullmatch(
@@ -1093,5 +1110,6 @@ def main() -> None:
     center.serve_forever()
 
 
-# At the end, because that part builds on this one
+# At the end, because these parts build on this one
+import extras
 import phone_service

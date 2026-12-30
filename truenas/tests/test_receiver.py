@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from collections import namedtuple
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ruamel.yaml import YAML
@@ -92,7 +94,7 @@ class ShelfTest(unittest.TestCase):
         self.assertEqual(len(self.saved()), 2)
 
     def test_a_full_disk_refuses_clips(self) -> None:
-        self.disk.return_value = Disk(0, 0, receiver.RESERVE_BYTES)
+        self.disk.return_value = Disk(0, 0, receiver.GB)
         with self.assertRaises(receiver.Refused):
             self.add(b"video")
 
@@ -165,6 +167,18 @@ class DoorTest(unittest.TestCase):
         second = self.pair(self.door.code)["token"]
         self.assertFalse(self.door.knows(first))
         self.assertTrue(receiver.Door(self.folder, "f" * 64).knows(second))
+
+    def test_tells_the_page_the_code_and_what_is_here(self) -> None:
+        shelf = receiver.Shelf(self.folder / "clips", keep_days=90, max_bytes=100)
+        both = SimpleNamespace(shelf=shelf, door=self.door)
+        path = self.folder / "copies.json"
+        with patch.object(receiver.time, "sleep", side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                receiver.show(both, path)
+        told = json.loads(path.read_text())
+        self.assertEqual(told["code"].replace("-", ""), self.door.code)
+        self.assertEqual((told["connected"], told["clips"]), (False, 0))
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
 
     def test_someone_in_between_is_refused(self) -> None:
         with self.assertRaises(receiver.Refused):

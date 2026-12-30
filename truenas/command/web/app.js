@@ -439,7 +439,101 @@ async function changePhones(action, body) {
 }
 
 $("#connect-phone").addEventListener("click", () => changePhones("code"));
-setInterval(() => { if ($("#settings").open) showPhones(); }, 3000);
+setInterval(() => { if ($("#settings").open) { showPhones(); showExtras(); } }, 3000);
+
+// The other parts of the app: copies of the clips, and plates and faces
+
+const size = (bytes) => (bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+
+function drawExtra(section, text, values) {
+  const [state, how] = $(section).querySelectorAll("p");
+  state.textContent = text;
+  how.hidden = !values;
+  const places = [...how.querySelectorAll("b")].slice(1);
+  if (values) places.forEach((place, index) => { place.textContent = values[index]; });
+}
+
+async function showExtras() {
+  const answer = await fetch("/api/extras").catch(() => null);
+  if (!answer?.ok) return;
+  const { copies, plates } = await answer.json();
+  if (!copies) {
+    drawExtra("#copies", "This part of the app is not running.");
+  } else if (copies.connected) {
+    drawExtra("#copies", `The laptop is connected. ${copies.clips} clips and ${copies.reports} incident reports are here, ${size(copies.bytes)} of at most ${size(copies.limit)}.`);
+  } else {
+    drawExtra("#copies", "Each clip can be copied to this TrueNAS, so that it is not lost with the laptop.", [location.hostname, copies.code]);
+  }
+  const faces = $("#faces");
+  faces.hidden = !plates?.ready;
+  faces.querySelector("a").href = `https://${location.hostname}:8971/faces`;
+  faces.querySelectorAll("b")[1].textContent = plates?.owner_password ?? "";
+  if (!plates) {
+    drawExtra("#plates", "Not installed. It is a second app, secure-home-plates-faces, because it is large.");
+  } else if (plates.ready) {
+    drawExtra("#plates", plates.cameras.length
+      ? `It is running, and looks at ${plates.cameras.map(readable).join(", ")}.`
+      : "It is running. The cameras appear here a few minutes after the laptop is connected to it.",
+    [location.hostname, plates.user, plates.password]);
+  } else {
+    drawExtra("#plates", plates.problem || "It is starting. The first time takes several minutes.");
+  }
+}
+
+async function openSaved() {
+  const dialog = $("#saved");
+  const choice = dialog.querySelector("select");
+  dialog.querySelector(".error").textContent = "";
+  dialog.querySelector("ul").replaceChildren();
+  choice.replaceChildren();
+  dialog.showModal();
+  const days = await fetch("/api/copies").then((answer) => (answer.ok ? answer.json() : [])).catch(() => []);
+  dialog.querySelector("label").hidden = !days.length;
+  if (!days.length) {
+    dialog.querySelector(".error").textContent = "Nothing has been copied here yet. Settings says how to turn it on.";
+    return;
+  }
+  choice.append(...days.map((day) => make("option", {
+    value: day,
+    textContent: new Date(`${day}T12:00`).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" }),
+  })));
+  showDay();
+}
+
+async function showDay() {
+  const dialog = $("#saved");
+  const day = dialog.querySelector("select").value;
+  const items = await fetch(`/api/copies/${day}`).then((answer) => (answer.ok ? answer.json() : [])).catch(() => []);
+  if (dialog.querySelector("select").value !== day) return;
+  dialog.querySelector("ul").replaceChildren(...items.map((item) => {
+    const save = make("a", { href: item.address, download: item.name, textContent: "Save" });
+    const text = `${item.time}, ${item.report ? "incident report" : readable(item.camera)}`;
+    if (item.report) return make("li", {}, make("span", { textContent: text }), save);
+    const play = make("button", { className: "quiet", textContent: "Play" });
+    play.addEventListener("click", () => {
+      const video = dialog.querySelector("video");
+      dialog.querySelector(".error").textContent = "";
+      video.hidden = false;
+      video.src = item.address;
+      video.play().catch(() => {});
+    });
+    return make("li", {}, make("span", { textContent: text }), play, save);
+  }));
+}
+
+function closeSaved() {
+  const video = $("#saved video");
+  video.hidden = true;
+  video.removeAttribute("src");
+  video.load();
+}
+
+$("#open-saved").addEventListener("click", openSaved);
+$("#saved select").addEventListener("change", () => { closeSaved(); showDay(); });
+$("#saved").addEventListener("close", closeSaved);
+$("#saved video").addEventListener("error", () => {
+  if ($("#saved video").hasAttribute("src")) $("#saved .error").textContent = "This copy could not be played. Save it instead.";
+});
 $("#player").addEventListener("close", () => {
   const video = $("#player video");
   video?.removeAttribute("src");
@@ -452,6 +546,7 @@ for (const button of document.querySelectorAll("[data-close]")) {
 $("#open-settings").addEventListener("click", () => {
   $("#laptop input").value = state?.address ?? "";
   showPhones();
+  showExtras();
   $("#settings").showModal();
 });
 $("#sound").addEventListener("click", async () => {

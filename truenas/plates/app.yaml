@@ -1,0 +1,80 @@
+# Plate and face reading for Secure Home on TrueNAS. Optional, and large: it downloads
+# several GB. Install secure-home.yaml first and connect the laptop to its page.
+# Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
+# Nothing has to be changed.
+x-frigate: &frigate
+  # The official image. Keep the version the same as VERSION in the Makefile.
+  image: ghcr.io/blakeblackshear/frigate:0.18.4
+x-program: &program
+  # The program, packed. Its source is truenas/plates in the Secure-Home repository.
+  - python3
+  - -u
+  - -c
+  - |
+    import base64, lzma, runpy, sys
+    with open("/tmp/app.zip", "wb") as file:
+        file.write(lzma.decompress(base64.b64decode(sys.argv[1])))
+    runpy.run_path("/tmp/app.zip", run_name="__main__")
+  - |
+    @PROGRAM@
+x-log: &log
+  driver: json-file
+  options: { max-size: 5m, max-file: "2" }
+services:
+  # Runs once at each start, before Frigate
+  setup:
+    <<: *frigate
+    entrypoint: *program
+    environment: { RUN: prepare }
+    healthcheck: { disable: true }
+    restart: "no"
+    volumes:
+      - code:/code
+      - config:/config
+      - shared:/shared
+      - /dev/dri:/dev/dri
+    device_cgroup_rules: ["c 226:* rw"]
+    logging: *log
+  # Adds new cameras, and tells the command center's page how it goes
+  helper:
+    <<: *frigate
+    depends_on: { setup: { condition: service_completed_successfully } }
+    entrypoint: *program
+    environment: { RUN: look_after }
+    healthcheck: { disable: true }
+    restart: unless-stopped
+    init: true
+    volumes:
+      - code:/code:ro
+      - config:/config
+      - shared:/shared
+    cpu_shares: 128
+    mem_limit: 256m
+    logging: *log
+  frigate:
+    <<: *frigate
+    depends_on: { setup: { condition: service_completed_successfully } }
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 512mb
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - code:/opt/frigate/frigate:ro
+      - config:/config
+      - recordings:/media/frigate
+      - /dev/dri:/dev/dri
+      - { type: tmpfs, target: /tmp/cache, tmpfs: { size: 512000000 } }
+    device_cgroup_rules: ["c 226:* rw"]
+    # When the processor is busy, movies and other apps go first.
+    cpu_shares: 512
+    mem_limit: 3g
+    ports:
+      # Encrypted, and asks for a password. Port 5000 has neither. Never add it here.
+      - 8971:8971
+    logging: *log
+volumes:
+  code:
+  config:
+  recordings:
+  shared:
+    name: secure-home-shared

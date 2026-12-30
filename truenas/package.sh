@@ -30,7 +30,8 @@ cp "$here"/{README.md,compose.yaml,tapo.yaml,settings.env,tapo-cameras.yml,truen
 # The guide for the bridge is inside this folder, not next to it.
 sed -i "s,](../tapo-bridge/,](tapo-bridge/," "$folder/README.md"
 # Those apps are installed on their own, from their own text.
-sed -i "/^There are two smaller apps/,/](copies\/README.md)/d" "$folder/README.md"
+sed -i "/^- \[Clip copies\]/,/^$/d" "$folder/README.md"
+sed -i "s,\[the app for that\](command/README.md),the app in \`secure-home.yaml\`," "$folder/README.md"
 cp -r "$here/app" "$repo/tapo-bridge" "$folder/"
 rm -rf "$folder/tapo-bridge/tests"
 cp -r "$repo/frigate" "$repo/migrations" "$folder/app/"
