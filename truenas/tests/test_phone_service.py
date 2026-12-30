@@ -7,9 +7,8 @@ import ssl
 import time
 import unittest
 
-from test_command import CLIP, NAME, CenterTest, FakeControl, alerts, center, phones
-
 import phone_service
+from test_command import CLIP, NAME, CenterTest, FakeControl, alerts, center, phones
 
 NONE = {"running": False, "address": None, "link": None}
 

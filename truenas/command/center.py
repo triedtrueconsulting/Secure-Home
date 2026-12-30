@@ -1094,4 +1094,4 @@ def main() -> None:
 
 
 # At the end, because that part builds on this one
-import phone_service  # noqa: E402
+import phone_service

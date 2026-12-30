@@ -20,7 +20,7 @@ ROOT = Path(__file__).parents[2]
 sys.path[:0] = [str(ROOT / "usb-os"), str(ROOT / "tapo-bridge")]
 sys.path.append(str(ROOT / "truenas/command"))
 
-from secure_home import alerts, control, files, phones, silent  # noqa: E402
+from secure_home import alerts, control, files, phones, silent
 
 THROUGH_TRUENAS = os.environ.get("THROUGH") == "truenas"
 LAPTOP_PORT = 18790 if THROUGH_TRUENAS else phones.PORT
