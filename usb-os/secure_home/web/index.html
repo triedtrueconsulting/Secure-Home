@@ -188,16 +188,16 @@
     <div id="router-on" hidden>
       <p id="router-state"></p>
       <dl id="router-facts"></dl>
-      <p class="hint">In your router's settings, reserve this address for the laptop, so that it stays the same. The laptop has no name in the router's list, so look for its hardware address. Use it for the TrueNAS and for phones on the router's Wi-Fi.</p>
+      <p class="hint">In your router's settings, reserve this address for the laptop, so that it stays the same. Use it for the TrueNAS and for phones on the router's Wi-Fi.</p>
       <button class="quiet" id="router-stop">Disconnect and forget the password</button>
       <p class="error"></p>
     </div>
     <form id="router-connect">
-      <p>Joins the laptop to your own router, for the internet, the TrueNAS and cameras that use the router's Wi-Fi. It also works when the network is hidden. Other people on the router can't open anything on this laptop without a code.</p>
+      <p>Joins the laptop to your own router, for the internet, the TrueNAS and cameras that use the router's Wi-Fi. It also works when the network is hidden.</p>
       <label>Network name <input name="name" maxlength="32" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label>Password <input name="password" type="password" minlength="8" maxlength="63" required autocomplete="off"></label>
       <div id="router-replace" hidden>
-        <p>This laptop's Wi-Fi card can't do both at once. Either plug in a second USB Wi-Fi adapter first, which is then used for the router, or turn off the camera Wi-Fi and connect every camera to your router. If you share the router with people you don't know, choose the adapter: on the router, they can reach the cameras, try passwords and cut them off.</p>
+        <p>This laptop's Wi-Fi card can't do both at once. Either plug in a second USB Wi-Fi adapter first, which is then used for the router, or turn off the camera Wi-Fi and connect every camera to your router.</p>
         <label class="check"><input type="checkbox" name="replace"> Turn off <span id="router-replaces"></span></label>
       </div>
       <p class="hint" id="router-shared" hidden>The camera Wi-Fi stays on and uses the same channel as the router. Its cameras may drop out for a minute while it changes.</p>
@@ -231,7 +231,7 @@
     <div>
       <button id="find-cameras" class="quiet">Find cameras</button>
       <p class="hint" data-on="windows" hidden>Looks for Tapo cameras on the same network as this PC.</p>
-      <p class="hint" data-on="linux">Looks for Tapo cameras on your router. Cameras on the camera Wi-Fi are listed above. A camera can use either one. The camera Wi-Fi is safer: everyone who uses your router can reach a camera there, try passwords and cut it off.</p>
+      <p class="hint" data-on="linux">Looks for Tapo cameras on your router. Cameras on the camera Wi-Fi are listed above. A camera can use either one.</p>
       <p class="error" id="find-error"></p>
       <table><tbody id="found-cameras"></tbody></table>
     </div>

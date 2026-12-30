@@ -78,8 +78,6 @@ class Watch:
     def __init__(self, min_signal: int, own_networks: set[str]) -> None:
         self.min_signal = min_signal
         self.own_networks = own_networks
-        # The router, which people the owner doesn't know may use too
-        self.shared_networks: set[str] = set()
         self.enrolled: dict[str, str] = {}
         self.nearby: dict[str, dict[str, Any]] = {}
         self.visit: dict[str, Any] | None = None
@@ -91,7 +89,7 @@ class Watch:
         """Record a signal. Returns True if it starts a new visit."""
         if sighting.device in self.own_networks:
             return False  # this computer's own Wi-Fi card, looking for networks
-        on_own_wifi = sighting.network in self.own_networks - self.shared_networks
+        on_own_wifi = sighting.network in self.own_networks
         if sighting.network and not on_own_wifi:
             return False  # someone else's network, such as a neighbor's house
         if sighting.signal is None or sighting.signal < self.min_signal:
@@ -359,7 +357,6 @@ class Guard:
                     joined = camera_watch.joined(run_iw("dev", card, "station", "dump"))
         if watch:
             watch.own_networks = own
-            watch.shared_networks = router_wifi.networks()
         self.protect.set_own(
             own | set(wifi["access_points"]),
             {network.get("name", ""), wifi["network"]},

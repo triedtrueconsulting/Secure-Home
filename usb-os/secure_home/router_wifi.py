@@ -8,9 +8,6 @@ the router. There are three ways, chosen by what this computer has:
   Both then have to be on the same channel, so the camera network follows the router.
 - alone: the built-in card can only do one of the two, or there is no camera network
   on it. A camera network that was there is put aside until this is turned off.
-
-Others may use the same router, so everything on it counts as a stranger: it only
-reaches the phone app's service, and is not told what this computer is.
 """
 
 import ipaddress
@@ -189,7 +186,6 @@ def _undo() -> None:
     _run("nmcli", "connection", "reload")
     if settings and settings["how"] == "shared":
         _run("iw", "dev", SECOND, "del")
-    _run("nft", "delete", "table", "inet", "secure_home_router")
     camera_net.bring_back()
 
 
@@ -201,12 +197,7 @@ def view() -> dict[str, Any]:
             now = {"state": "connecting"}
         names = ("state", "address", "signal", "problem")
         shown = {name: now.get(name) for name in names}
-        return shown | {
-            "name": settings["name"],
-            "how": settings["how"],
-            # To find it in the router's list, where it has no name
-            "hardware": _hardware(settings["interface"]),
-        }
+        return shown | {"name": settings["name"], "how": settings["how"]}
     found = find_card()
     how = found[0] if found else None
     replaces = (camera_net.load() or {}).get("name") if how == "alone" else None
@@ -219,20 +210,6 @@ def view() -> dict[str, Any]:
         # The camera network that would have to go
         "replaces": replaces,
     }
-
-
-def _hardware(card: str) -> str | None:
-    try:
-        return (CARDS / card / "address").read_text().strip()
-    except OSError:
-        return None
-
-
-def networks() -> set[str]:
-    """Transmitters of the router this computer has joined."""
-    card = interface()
-    words = _run("iw", "dev", card, "link").stdout.split() if card else []
-    return {words[2].lower()} if words[:2] == ["Connected", "to"] else set()
 
 
 def settle() -> None:
@@ -306,46 +283,10 @@ def connection_file(settings: dict[str, Any], bssid: str | None = None) -> str:
         f"psk={password}",
         "[ipv4]",
         "method=auto",
-        # The name would tell everyone on the router what this computer does.
-        "dhcp-send-hostname=false",
         "[ipv6]",
-        "method=disabled",
+        "method=auto",
     ]
     return "\n".join(lines) + "\n"
-
-
-def firewall(card: str) -> str:
-    """Closes on this card what nftables.conf leaves open for the owner's own network.
-
-    A rule can only refuse here. What passes still has to pass the other rules.
-    """
-    return f"""
-table inet secure_home_router
-delete table inet secure_home_router
-table inet secure_home_router {{
-  chain input {{
-    type filter hook input priority filter - 1;
-    iifname != "{card}" return
-    ct state established,related return
-    udp sport 67 udp dport 68 return
-    ip protocol icmp return
-    tcp dport 8790 return comment "Phone app and TrueNAS, which need a code"
-    drop
-  }}
-  chain forward {{
-    type filter hook forward priority filter - 1;
-    iifname "{card}" ct state new drop
-  }}
-  chain output {{
-    type filter hook output priority filter - 1;
-    oifname "{card}" udp dport 5353 drop comment "Would announce secure-home.local"
-  }}
-}}
-"""
-
-
-def _protect(card: str) -> None:
-    subprocess.run(["nft", "-f", "-"], input=firewall(card), text=True, check=True)
 
 
 def read_scan(listing: str, name: str) -> list[tuple[float, str, int]]:
@@ -440,8 +381,6 @@ def _publish(what: str, **more: Any) -> None:
 def run() -> None:
     tries = refusals = 0
     lost = None
-    if settings := load():
-        _protect(settings["interface"])  # before it can connect
     while settings := load():
         if now := state(settings):
             if camera_net.is_inside(now["address"]) and camera_net.load():
