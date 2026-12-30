@@ -294,11 +294,11 @@
       <p class="error"></p>
     </div>
     <form id="reader-connect">
-      <p>This computer is too slow to read plates and faces. A TrueNAS with the app "secure-home" can do it: it looks through each clip, and what it finds is added to the incidents and cases here.</p>
+      <p>This computer is too slow to read plates and faces. A TrueNAS with the app for plates and faces can do it: it looks through each clip, and what it finds is added to the incidents and cases here.</p>
       <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
       <label>User name <input name="user" required autocomplete="off"></label>
       <label>Password <input name="password" type="password" required autocomplete="off"></label>
-      <p class="hint">The account is one you made in that app. Afterwards write this computer's address there and start the app again, so that it finds the cameras.</p>
+      <p class="hint">The TrueNAS command center shows the user name and password under Settings. It finds the cameras by itself a few minutes later.</p>
       <button>Connect</button>
       <p class="error"></p>
     </form>
@@ -315,7 +315,7 @@
       <p>Each camera clip is copied to your TrueNAS a few seconds after it is saved, and a report of each incident after it ends. If this computer is stolen, the copies can't be deleted or watched with it.</p>
       <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
       <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
-      <p class="hint">Install the app "secure-home-copies" on the TrueNAS first. The code is the last line of its log.</p>
+      <p class="hint">Install the Secure Home app on the TrueNAS first. Its page shows the code under Settings.</p>
       <button>Connect</button>
       <p class="error"></p>
     </form>

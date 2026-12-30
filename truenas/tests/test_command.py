@@ -2,6 +2,8 @@ import contextlib
 import http.client
 import io
 import json
+import lzma
+import os
 import re
 import ssl
 import subprocess
@@ -388,6 +390,46 @@ class CenterTest(unittest.TestCase):
             self.assertEqual((self.state / name).stat().st_mode & 0o077, 0, name)
         self.assertNotIn(PASSWORD, (self.state / "password.json").read_text())
 
+    def test_shows_the_copies_and_nothing_else_there(self) -> None:
+        copies, shared = self.state / "copies", self.state / "shared"
+        day = "2026-01-31"
+        clip = f"gate/{day}/{day} 22-15-04 to 22-15-34 gate.mp4"
+        report = f"Incident reports/{day}/{day} 22-15-04 to 22-40-00 person (2).zip"
+        for name in (clip, report, f"gate/{day}/secret.txt", ".incoming/abc"):
+            (copies / name).parent.mkdir(parents=True, exist_ok=True)
+            (copies / name).write_bytes(CLIP)
+        shared.mkdir()
+        self.patch(center.extras, "COPIES", copies)
+        self.patch(center.extras, "SHARED", shared)
+        self.assertEqual(self.ask("GET", "/api/copies").status, 401)
+        self.set_up()
+        address = json.loads((shared / "laptop.json").read_text())
+        self.assertEqual(address, {"address": "127.0.0.1"})
+        self.assertEqual(json.loads(self.ask("GET", "/api/copies").read()), [day])
+        found = json.loads(self.ask("GET", f"/api/copies/{day}").read())
+        self.assertEqual([one["report"] for one in found], [True, False])
+        self.assertEqual((found[1]["camera"], found[1]["time"]), ("gate", "22:15"))
+        part = self.ask("GET", found[1]["address"], Range="bytes=5-9")
+        self.assertEqual((part.status, part.read()), (206, CLIP[5:10]))
+        self.assertEqual(self.ask("GET", found[0]["address"]).read(), CLIP)
+        for wrong in (
+            f"/copies/gate/{day}/secret.txt",
+            "/copies/.incoming/abc",
+            "/copies/../laptop.json",
+            "/copies/%2e%2e/laptop.json",
+            "/api/copies/..",
+        ):
+            self.assertEqual(self.ask("GET", wrong).status, 404, wrong)
+        self.assertEqual(
+            json.loads(self.ask("GET", "/api/extras").read())["copies"], None
+        )
+        center.write_json(shared / "copies.json", {"code": "ABCD"})
+        extras = json.loads(self.ask("GET", "/api/extras").read())
+        self.assertEqual(extras, {"copies": {"code": "ABCD"}, "plates": None})
+        os.utime(shared / "copies.json", (0, 0))  # that part stopped long ago
+        extras = json.loads(self.ask("GET", "/api/extras").read())
+        self.assertIsNone(extras["copies"])
+
     def test_strangers_leave_room_for_signed_in_browsers(self) -> None:
         places = center.Places()
         places.welcome("10.0.0.9")
@@ -428,9 +470,13 @@ class AppTextTest(unittest.TestCase):
     def test_has_the_same_code_as_the_repository(self) -> None:
         import base64
 
-        packed = zipfile.ZipFile(io.BytesIO(base64.b64decode(self.app["command"][-1])))
+        self.assertEqual(self.services["receiver"]["command"], self.app["command"])
+        program = lzma.decompress(base64.b64decode(self.app["command"][-1]))
+        packed = zipfile.ZipFile(io.BytesIO(program))
+        receiver = (ROOT / "truenas/copies/receiver.py").read_bytes()
+        self.assertEqual(packed.read("receiver.py"), receiver)
         for name in packed.namelist():
-            if name != "__main__.py":
+            if name not in ("__main__.py", "receiver.py"):
                 self.assertEqual(packed.read(name), (COMMAND / name).read_bytes())
         for name, _ in center.PAGES.values():
             self.assertIn(f"web/{name}", packed.namelist())

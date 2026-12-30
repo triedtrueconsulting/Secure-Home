@@ -37,13 +37,12 @@ STATE = Path("/state")
 GB = 1000**3
 SAFE_DAYS = 30
 DAY = 86400
-# Left free for whatever else is on the disk
-RESERVE_BYTES = GB
 MAX_CLIP_BYTES = GB
 MAX_CLIP_SECONDS = 6 * 3600
 # An incident lasts as long as somebody stays
 MAX_REPORT_SECONDS = 14 * DAY
 CLEAN_UP_SECONDS = 3600
+SHOW_SECONDS = 300
 MAX_CONNECTIONS = 16
 # So that one device that says nothing can't keep the sender out
 MAX_FROM_ONE = 4
@@ -134,11 +133,15 @@ def file_hash(path: Path) -> str:
 class Shelf:
     """The clips on the NAS."""
 
-    def __init__(self, folder: Path, keep_days: int, max_bytes: int) -> None:
+    def __init__(
+        self, folder: Path, keep_days: int, max_bytes: int, reserve: int = GB
+    ) -> None:
         self._folder = folder
         self._incoming = folder / ".incoming"
         self._keep_days = keep_days
         self._max_bytes = max_bytes
+        # Left free for whatever else is on the disk
+        self._reserve = reserve
         self._lock = threading.Lock()
         # When each clip arrived by the NAS's own clock, and its size
         self._saved: dict[Path, tuple[float, int]] = {}
@@ -169,7 +172,7 @@ class Shelf:
     def _make_room(self, size: int) -> None:
         used = sum(each for _, each in self._saved.values())
         free = shutil.disk_usage(self._folder).free
-        missing = max(used + size - self._max_bytes, size + RESERVE_BYTES - free)
+        missing = max(used + size - self._max_bytes, size + self._reserve - free)
         limit = time.time() - SAFE_DAYS * DAY
         old = sorted(
             (arrived, path, each)
@@ -316,6 +319,10 @@ class Door:
             "token": token,
             "proof": proof(key, "truenas", nonce, self._fingerprint),
         }
+
+    @property
+    def connected(self) -> bool:
+        return bool(self._token)
 
     def knows(self, token: str) -> bool:
         return bool(self._token) and hmac.compare_digest(self._token, digest(token))
@@ -476,11 +483,32 @@ def setting(name: str, default: int) -> int:
     return int(value)
 
 
+def show(receiver: Receiver, path: Path) -> None:
+    """Give the command center's page the code, and how much is here."""
+    written = 0.0
+    before = None
+    while True:
+        now = receiver.shelf.summary() | {
+            "code": "-".join(re.findall("....", receiver.door.code)),
+            "connected": receiver.door.connected,
+        }
+        if now != before or time.monotonic() - written > SHOW_SECONDS:
+            temporary = path.with_suffix(".tmp")
+            try:
+                temporary.touch(0o600)
+                temporary.write_text(json.dumps(now))
+                temporary.replace(path)
+            except OSError as error:
+                print(f"The page can't be told: {error}")
+            before, written = now, time.monotonic()
+        time.sleep(2)
+
+
 def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     os.umask(0o022)
     keep_days, max_gb = setting("KEEP_DAYS", 90), setting("MAX_GB", 200)
-    shelf = Shelf(CLIPS, keep_days, max_gb * GB)
+    shelf = Shelf(CLIPS, keep_days, max_gb * GB, setting("FREE_GB", 1) * GB)
 
     def look_after() -> None:
         while True:
@@ -493,7 +521,10 @@ def main() -> None:
     threading.Thread(target=look_after, daemon=True).start()
     held = shelf.summary()
     print(f"Holding {held['clips']} clips, {held['bytes'] / GB:.1f} of {max_gb} GB")
-    Receiver(("", PORT), shelf, STATE).serve_forever()
+    receiver = Receiver(("", PORT), shelf, STATE)
+    if shown := os.environ.get("SHOWN_ON_PAGE"):
+        threading.Thread(target=show, args=(receiver, Path(shown)), daemon=True).start()
+    receiver.serve_forever()
 
 
 if __name__ == "__main__":

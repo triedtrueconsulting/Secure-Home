@@ -2,6 +2,8 @@
 
 A small app that keeps a second copy of Secure-Home's camera clips and incident reports on a TrueNAS, so that a stolen or broken computer doesn't take them with it. It needs neither the Secure-Home app for TrueNAS nor Frigate, and about 25 MB of memory.
 
+[The Secure Home app](../command/README.md) already contains it. Use this one if you want only the copies, in a dataset of your own.
+
 **Status: not yet run on a real TrueNAS.** It was tested with Docker Compose on an ordinary Linux computer.
 
 ## Install

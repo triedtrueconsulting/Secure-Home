@@ -2,10 +2,9 @@
 
 Runs Secure-Home on a TrueNAS computer: recording, detection of people and vehicles, plate reading and the vehicle log. Recordings stay on the NAS. The netbook with the [USB system](../usb-os) can then be the screen, the camera Wi-Fi and the Bluetooth and Wi-Fi sensor.
 
-There are two smaller apps. They work with the laptop, need no Frigate, and can run side by side:
+**If the laptop records the cameras, use [the app for that](command/README.md) instead.** It is installed by pasting a text, without copying files, and shows alerts and cameras in a web browser, keeps copies of the clips and can read plates and faces. The app on this page is for a TrueNAS that records cameras by itself. Don't install both: they use the same port.
 
-- [The command center](command/README.md) shows the alerts and cameras of the laptop in a web browser. Use this one if the laptop records the cameras.
-- [Clip copies](copies/README.md) keeps a second copy of the camera clips here.
+- [Clip copies](copies/README.md) is also there as a small app of its own. It keeps a second copy of the camera clips here.
 
 **Status: not yet run on a real TrueNAS.** See [What has been tested](#what-has-been-tested).
 

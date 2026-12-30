@@ -1,4 +1,5 @@
-# Secure Home command center for TrueNAS: alerts and cameras in a web browser.
+# Secure Home for TrueNAS: alerts and cameras in a web browser, copies of the clips,
+# and an encrypted tunnel for phones.
 # Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
 # Nothing has to be changed. Then open https://<address of the TrueNAS>:8792
 services:
@@ -9,6 +10,9 @@ services:
     volumes:
       - state:/state
       - tunnel:/tunnel:ro
+      - copies:/copies:ro
+      - shared:/shared
+    environment: { RUN: center }
     ports:
       # Both are encrypted. The page asks for a password, and the phone app for a
       # code. Never open them to the internet: that is what the tunnel is for.
@@ -25,18 +29,50 @@ services:
     logging:
       driver: json-file
       options: { max-size: 1m, max-file: "2" }
-    # The program, packed. Its source is truenas/command in the Secure-Home repository.
-    command:
+    # The programs, packed. Their source is truenas/ in the Secure-Home repository.
+    command: &program
       - python3
       - -u
       - -c
       - |
-        import base64, runpy, sys
-        with open("/tmp/center.zip", "wb") as file:
-            file.write(base64.b64decode(sys.argv[1]))
-        runpy.run_path("/tmp/center.zip", run_name="__main__")
+        import base64, lzma, runpy, sys
+        with open("/tmp/app.zip", "wb") as file:
+            file.write(lzma.decompress(base64.b64decode(sys.argv[1])))
+        runpy.run_path("/tmp/app.zip", run_name="__main__")
       - |
         @PROGRAM@
+  # Keeps a second copy of the clips, in case somebody takes the laptop. The laptop can
+  # add clips and nothing else. They are deleted together with this app. To keep them
+  # in a dataset instead, change both "copies:/" to a path such as "/mnt/tank/clips:/".
+  receiver:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    environment:
+      RUN: receiver
+      SHOWN_ON_PAGE: /shared/copies.json
+      KEEP_DAYS: "90" # delete copies after this many days
+      MAX_GB: "200" # never use more than this
+      FREE_GB: "20" # always leave this much free on the disk
+    volumes:
+      - copies:/clips
+      - copies-state:/state
+      - shared:/shared
+    ports:
+      - 8791:8791
+    cpu_shares: 256
+    mem_limit: 256m
+    pids_limit: 64
+    cap_drop: [ALL]
+    # Lets it write in a dataset whoever owns it
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=1m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    command: *program
   # For phones and computers away from home: an encrypted tunnel (Tailscale) that only
   # your own devices can use. It does nothing until you turn it on from the page, and
   # passes on the two ports above and nothing else.
@@ -89,3 +125,8 @@ volumes:
   state:
   tunnel:
   tunnel-state:
+  copies:
+  copies-state:
+  # A fixed name, because the app for plates and faces uses it too.
+  shared:
+    name: secure-home-shared

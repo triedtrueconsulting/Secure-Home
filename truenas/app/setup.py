@@ -32,6 +32,7 @@ PLATE_MEMORY_GB = 8
 # With fewer cores, three cameras playing clips already keep the processor busy.
 ENOUGH_CORES = 4
 SMALL_WIDTH = 640
+READERS = ["lpr", "vehicle_recognition", "face_recognition"]
 
 BASE_CONFIG = """\
 # Made by Secure-Home on its first start. Change it here or in Frigate's Settings.
@@ -219,7 +220,7 @@ def add_camera(config: dict[str, Any], name: str, url: str) -> None:
 
 def read_plates_and_faces(config: dict[str, Any]) -> None:
     """Turn both on, with a picture large enough to read them in."""
-    for name in ("lpr", "vehicle_recognition", "face_recognition"):
+    for name in READERS:
         if not config.get(name):
             config[name] = {}
         config[name]["enabled"] = True
@@ -242,27 +243,35 @@ def write(text: str) -> None:
     temporary.replace(CONFIG)
 
 
-def main() -> None:
+def update(environment: dict[str, str], tries: int = 5) -> bool:
+    """Bring the settings up to date. Returns whether anything changed."""
     # Frigate also accepts this name, but a new config.yml would hide it.
     if CONFIG.with_suffix(".yaml").exists():
         raise SetupError("Rename config.yaml in the config folder to config.yml")
-    sources = bridges(dict(os.environ))
-    if not CONFIG.exists():
+    sources = bridges(environment)
+    first = not CONFIG.exists()
+    if first:
         write(first_config())
 
     editor = YAML()  # keeps the comments
     config = editor.load(CONFIG.read_text()) or {}
     before = json.dumps(config, default=str)
     for bridge in sources:
-        for name in offered_cameras(bridge):
+        for name in offered_cameras(bridge, tries):
             if name not in (config.get("cameras") or {}):
                 add_camera(config, name, f"{bridge}/{name}.ts")
-    if os.environ.get("PLATES_AND_FACES", "").strip().lower() in {"on", "yes", "true"}:
+    if environment.get("PLATES_AND_FACES", "").strip().lower() in {"on", "yes", "true"}:
         read_plates_and_faces(config)
-    if json.dumps(config, default=str) != before:
-        text = StringIO()
-        editor.dump(config, text)
-        write(text.getvalue())
+    if json.dumps(config, default=str) == before:
+        return first
+    text = StringIO()
+    editor.dump(config, text)
+    write(text.getvalue())
+    return True
+
+
+def main() -> None:
+    update(dict(os.environ))
     print("Secure-Home is ready to start")
 
 
