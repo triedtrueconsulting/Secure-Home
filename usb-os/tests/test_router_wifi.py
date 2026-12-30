@@ -85,18 +85,25 @@ class TestReading(unittest.TestCase):
                 f"{second}:11:22:33:44:55",
             )
 
-    def test_home_network(self):
+    def test_home_networks(self):
         routes = '[{"dev": "eth0", "metric": 600}, {"dev": "router0", "metric": 100}]'
 
-        def network(address, size):
-            shown = [{"addr_info": [{"local": address, "prefixlen": size}]}]
-            return router_wifi.home_network(routes, json.dumps(shown))
+        def networks(router, size, cable="8.8.8.8"):
+            shown = [
+                {"ifname": name, "addr_info": [{"local": address, "prefixlen": size}]}
+                for name, address in (("eth0", cable), ("router0", router))
+            ]
+            return router_wifi.home_networks(routes, json.dumps(shown))
 
-        self.assertEqual(network("192.168.1.7", 24), "192.168.1.0/24")
-        self.assertEqual(network("10.1.2.3", 8), "10.1.2.0/24")
-        self.assertIsNone(network("10.42.0.2", 24))
-        self.assertIsNone(network("8.8.8.8", 24))
-        self.assertIsNone(router_wifi.home_network("[]", "[]"))
+        self.assertEqual(networks("192.168.1.7", 24), ["192.168.1.0/24"])
+        self.assertEqual(networks("10.1.2.3", 8), ["10.1.2.0/24"])
+        self.assertEqual(networks("10.42.0.2", 24), [])
+        self.assertEqual(router_wifi.home_networks("[]", "[]"), [])
+        # A cable to another network, and one to the same
+        both = networks("192.168.1.7", 24, "192.168.7.2")
+        self.assertEqual(both, ["192.168.1.0/24", "192.168.7.0/24"])
+        same = networks("192.168.1.7", 24, "192.168.1.8")
+        self.assertEqual(same, ["192.168.1.0/24"])
 
     def test_reasons(self):
         wrong = "Error: Connection activation failed: Secrets were required, but not provided."

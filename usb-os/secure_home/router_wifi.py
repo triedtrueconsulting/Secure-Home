@@ -45,6 +45,8 @@ REFUSALS = 2
 # A search can miss a router, because the card listens on each channel only briefly.
 SEARCHES = 4
 CONNECT_SECONDS = 45
+# With the camera Wi-Fi, as many as tapo_bridge.find searches
+MAX_NETWORKS = 3
 
 NOT_FOUND = (
     "The router's Wi-Fi was not found. The name must match exactly, with capital "
@@ -244,24 +246,26 @@ def settle() -> None:
 # The owner's network, by Wi-Fi or cable
 
 
-def home_network(routes: str | None = None, addresses: str | None = None) -> str | None:
-    """The network that leads to the internet, such as 192.168.1.0/24."""
+def home_networks(routes: str | None = None, addresses: str | None = None) -> list[str]:
+    """The networks that lead to the internet, such as 192.168.1.0/24, the best first.
+
+    A cable and the router's Wi-Fi can lead to different ones, with cameras on both.
+    """
     if routes is None:
         routes = _run("ip", "-j", "-4", "route", "show", "default").stdout
-    ways = sorted(json.loads(routes or "[]"), key=lambda way: way.get("metric", 0))
-    if not ways:
-        return None
     if addresses is None:
-        card = ways[0]["dev"]
-        addresses = _run("ip", "-j", "-4", "address", "show", "dev", card).stdout
-    for one in json.loads(addresses or "[]"):
-        for address in one.get("addr_info", []):
+        addresses = _run("ip", "-j", "-4", "address", "show").stdout
+    shown = {one.get("ifname"): one for one in json.loads(addresses or "[]")}
+    ways = sorted(json.loads(routes or "[]"), key=lambda way: way.get("metric", 0))
+    found: list[str] = []
+    for way in ways:
+        for address in shown.get(way["dev"], {}).get("addr_info", []):
             own = ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}")
             if own.is_private and own.ip not in camera_net.NETWORK:
                 # A larger network takes too long to search.
                 size = max(own.network.prefixlen, 24)
-                return str(ipaddress.IPv4Network(f"{own.ip}/{size}", strict=False))
-    return None
+                found.append(str(ipaddress.IPv4Network(f"{own.ip}/{size}", False)))
+    return list(dict.fromkeys(found))[:MAX_NETWORKS]
 
 
 # The service
