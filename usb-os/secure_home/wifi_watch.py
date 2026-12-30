@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import camera_net, camera_watch, files
+from . import camera_net, camera_watch, files, router_wifi
 from .wifi_frames import (
     KERNEL_FILTER,
     Announcement,
@@ -39,9 +39,6 @@ except ImportError:
     alerts = silent = None
 
 logger = logging.getLogger(__name__)
-
-# Drivers of the Alfa AWUS036NHA (Atheros AR9271) and the older AWUS036H
-LISTENING_DRIVERS = ("ath9k_htc", "rtl8187")
 
 # 2.4 GHz channels that do not overlap. Searching phones visit all of them.
 CHANNELS = (1, 6, 11)
@@ -216,12 +213,12 @@ def find_adapter(wanted: str) -> str | None:
                 return name
             continue
         device = (interface / "device").resolve()
-        if "/usb" not in str(device):
+        if "/usb" not in str(device) or name == router_wifi.interface():
             continue
         if run_iw("dev", name, "link").startswith("Connected"):
             continue
         driver = (interface / "device" / "driver").resolve().name
-        candidates.append((driver not in LISTENING_DRIVERS, name))
+        candidates.append((driver not in camera_net.LISTENING_DRIVERS, name))
     return min(candidates)[1] if candidates else None
 
 
@@ -367,13 +364,17 @@ class Guard:
             confirmed=joined is not None or bool(wifi["access_points"]),
         )
         hardware = camera_watch.find_cameras()
+        elsewhere, answered = (
+            camera_watch.on_the_router() if hardware else (set(), set())
+        )
         self.protect.cameras = {address: name for name, address in hardware.items()}
         self.protect.tidy(now)
         self.cameras.check(
             hardware,
-            joined,
+            dict.fromkeys(answered) | (joined or {}),
             now,
             network_down=network.get("kind") == "wifi" and joined is None,
+            elsewhere=elsewhere,
             # By day, somebody unknown nearby is too common to mean much.
             unknown_nearby=watch.last_unknown
             if watch and files.is_night(self._settings, now)

@@ -46,6 +46,21 @@ def neighbors(listing: str) -> dict[str, str]:
     return {address: hardware.lower() for address, hardware in found}
 
 
+def outside(listing: str) -> set[str]:
+    """Hardware addresses in "ip neigh" that don't use the network made here."""
+    return {
+        hardware
+        for address, hardware in neighbors(listing).items()
+        if not camera_net.is_inside(address)
+    }
+
+
+def on_the_router() -> tuple[set[str], set[str]]:
+    """Devices on the owner's network, and those that answered just now."""
+    known = ("ip", "-4", "neigh", "show")
+    return outside(_run(*known)), outside(_run(*known, "nud", "reachable"))
+
+
 def joined(station_dump: str) -> dict[str, int | None]:
     """Devices joined to this computer's network and their signal, from iw."""
     found: dict[str, int | None] = {}
@@ -80,7 +95,6 @@ class CameraWatch:
         self._heard: dict[str, tuple[float, int | None]] = {}
         self._cameras: dict[str, dict[str, Any]] = {}
         self._addresses: set[str] = set()
-        self._network_down = False
 
     def heard(self, address: str, signal: int | None, now: float) -> None:
         """The listening adapter received something from this address."""
@@ -94,9 +108,10 @@ class CameraWatch:
         now: float,
         network_down: bool = False,
         unknown_nearby: float | None = None,
+        elsewhere: set[str] | None = None,
     ) -> None:
+        """elsewhere: cameras that don't use the network this computer makes."""
         self._addresses = set(cameras.values())
-        self._network_down = network_down
         for name in set(self._cameras) - set(cameras):
             del self._cameras[name]
             self._events.end(f"camera {name}", now)
@@ -114,6 +129,8 @@ class CameraWatch:
                     "suspicion": None,
                 },
             )
+            down = network_down and address not in (elsewhere or ())
+            camera["network_down"] = down
             camera["battery"] = levels.get(name, camera.get("battery"))
             last, signal = self._heard.get(address, (None, None))
             if joined and address in joined:
@@ -124,7 +141,7 @@ class CameraWatch:
                 camera["last"] = last
                 camera["suspicion"] = None
                 camera["signal"] = signal if signal is not None else camera["signal"]
-            if network_down:
+            if down:
                 # That says nothing about the camera, which needs time to rejoin.
                 camera["last"] = camera["last"] and now
                 continue
@@ -190,7 +207,7 @@ class CameraWatch:
         found = []
         for name, camera in sorted(self._cameras.items()):
             state = "ok"
-            if self._network_down:
+            if camera["network_down"]:
                 state = "network down"
             elif camera["quiet"]:
                 state = "quiet"

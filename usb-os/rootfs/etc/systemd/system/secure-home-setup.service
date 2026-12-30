@@ -2,7 +2,7 @@
 Description=First-start questions
 ConditionPathExists=!/etc/secure-home/ready
 After=secure-home-grow.service NetworkManager.service systemd-user-sessions.service
-Before=getty@tty1.service secure-home-control.service secure-home-wifi.service secure-home-frigate.service secure-home-bridge.service secure-home-clips.service secure-home-screen.service secure-home-incidents.service
+Before=getty@tty1.service secure-home-control.service secure-home-router.service secure-home-wifi.service secure-home-frigate.service secure-home-bridge.service secure-home-clips.service secure-home-screen.service secure-home-incidents.service
 
 [Service]
 Type=oneshot
