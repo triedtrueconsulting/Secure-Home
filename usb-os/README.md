@@ -103,6 +103,13 @@ A camera can use either network. This computer collects from both, and a camera 
 
 To put a camera on a hidden network, choose [Other Network](https://www.tapo.com/en/faq/67/) in the Tapo app and type the name and password. Most Tapo cameras need 2.4 GHz. Then press **Find cameras** on the System page, which searches both networks. **Set up a new camera** there lists all the steps, including the setting in the Tapo app that lets this computer log in.
 
+**Set up a new camera without the Tapo app** tries the first setup from the laptop. A new Tapo camera makes an open Wi-Fi of its own, such as `Tapo_Cam_12AB`. The USB adapter that otherwise listens joins it, and gives the camera the name and password of your Wi-Fi. The camera Wi-Fi and the router stay connected meanwhile, but nothing is noticed by the adapter.
+
+- The calls were published for a [TC70](https://github.com/kennedn/tapo-onboarding) and a [C217](https://github.com/themacadocious/tapo-cloudless-setup). It has not been tried on a C410, or on any real camera. Whether one without a Tapo account records and wakes up for motion as usual is not known.
+- Only open networks with such a name are shown, and only the one you choose is joined. Compare its last 4 characters with the label of your camera: whoever makes that network gets your Wi-Fi password and the camera password.
+- A camera may refuse a hidden network. The laptop's own camera Wi-Fi is the safer choice.
+- What was seen is kept in `/var/lib/secure-home/first-setup.json`, without passwords.
+
 What happens depends on the Wi-Fi cards, and the page says which applies before you connect:
 
 1. **A second USB Wi-Fi adapter**, besides the one that listens, is used for the router. Nothing else changes.

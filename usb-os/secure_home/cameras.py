@@ -145,7 +145,8 @@ def set_light_video(enabled: bool) -> None:
     restart_services(mode)
 
 
-def add_camera(name: str, host: str, password: str, mode: str) -> None:
+def check_name(name: str) -> None:
+    """Whether another camera can be added under this name."""
     cameras = list_cameras()
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name):
         raise CameraError(
@@ -156,6 +157,21 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
     most = windows.MAX_CAMERAS if files.on_windows() else MAX_CAMERAS
     if len(cameras) >= most:
         raise CameraError(f"Secure-Home runs up to {most} cameras. Remove one first")
+
+
+def saved_password() -> str | None:
+    """The password that all cameras share, or None before the first one."""
+    try:
+        text = files.TAPO_PASSWORD.read_text()
+    except FileNotFoundError:
+        return None
+    saved = re.fullmatch(r'TAPO_PASSWORD="(.*)"\n?', text)
+    return re.sub(r'\\([\\"$`])', r"\1", saved[1]) if saved and saved[1] else None
+
+
+def add_camera(name: str, host: str, password: str, mode: str) -> None:
+    check_name(name)
+    cameras = list_cameras()
     try:
         ipaddress.IPv4Address(host)
     except ValueError:
