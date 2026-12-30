@@ -333,18 +333,20 @@ class SearchNetworksTest(unittest.TestCase):
         with (
             mock.patch.object(files, "on_windows", return_value=False),
             mock.patch.object(windows.camera_net, "load", return_value=camera_wifi),
-            mock.patch.object(windows.router_wifi, "home_network", return_value=router),
+            mock.patch.object(
+                windows.router_wifi, "home_networks", return_value=router
+            ),
         ):
             return windows.search_networks()
 
     def test_both_are_searched(self):
         self.assertEqual(
-            self.search({"kind": "wifi"}, "192.168.1.0/24"),
+            self.search({"kind": "wifi"}, ["192.168.1.0/24"]),
             ["10.42.0.0/24", "192.168.1.0/24"],
         )
 
     def test_the_camera_wifi_is_searched_without_a_router(self):
-        self.assertEqual(self.search({"kind": "wifi"}, None), ["10.42.0.0/24"])
+        self.assertEqual(self.search({"kind": "wifi"}, []), ["10.42.0.0/24"])
 
     def test_without_a_camera_network_only_the_router_is_left(self):
         self.assertIsNone(self.search(None, "192.168.1.0/24"))

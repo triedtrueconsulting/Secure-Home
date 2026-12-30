@@ -186,8 +186,7 @@ def search_networks() -> list[str] | None:
     """Where a new camera can be. None leaves it to find_cameras."""
     if files.on_windows() or camera_net.load() is None:
         return None
-    home = router_wifi.home_network()
-    return [str(camera_net.NETWORK)] + ([home] if home else [])
+    return [str(camera_net.NETWORK), *router_wifi.home_networks()]
 
 
 def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
@@ -195,8 +194,7 @@ def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
     if networks is None and files.on_windows():
         networks = (host() or {}).get("networks", [])
     elif networks is None:
-        home = router_wifi.home_network()
-        networks = [home] if home else []
+        networks = router_wifi.home_networks()
     if not networks:
         raise ValueError(f"This {files.computer()} is not connected to your router")
     try:

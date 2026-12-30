@@ -192,10 +192,8 @@ def _camera_address(card: str) -> str:
     for one in shown:
         for address in one.get("addr_info", []):
             own = ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}")
-            home = router_wifi.home_network()
-            used = [camera_net.NETWORK] + (
-                [ipaddress.IPv4Network(home)] if home else []
-            )
+            used = [camera_net.NETWORK]
+            used += map(ipaddress.IPv4Network, router_wifi.home_networks())
             if any(own.network.overlaps(network) for network in used):
                 raise FirstSetupError(
                     "The camera's own Wi-Fi uses the same addresses as your network"
@@ -425,7 +423,7 @@ class FirstSetup:
                     return new[0]
             else:
                 with contextlib.suppress(ValueError):  # the search did not work
-                    for one in windows.find_cameras([router_wifi.home_network() or ""]):
+                    for one in windows.find_cameras(router_wifi.home_networks()):
                         number = re.sub(r"[^0-9a-f]", "", (one["id"] or "").lower())
                         if number.endswith(end):
                             return one["address"]
