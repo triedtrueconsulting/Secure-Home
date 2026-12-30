@@ -86,6 +86,7 @@ class ListenTest(unittest.TestCase):
             "WIFI_LOG",
             "WIFI_NOW",
             "WIFI_EVENTS",
+            "WIFI_HOURS",
             "PROTECTION_NOW",
             "DEVICES",
             "WAKE",

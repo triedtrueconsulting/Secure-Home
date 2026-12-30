@@ -14,8 +14,8 @@ Listens for Bluetooth devices near the netbook, and near any small sensors you a
 
 ## What it can't do
 
-- **It can't point to a device.** One sensor gives no direction. With several, the alert names the sensor that heard the device best.
-- **Distance is a rough guess.** Near is likely within 15 ft, medium roughly 10 to 50 ft, and far roughly 30 ft or more. A pocket, a wall or a different phone changes them. A walk test, described below, turns these into a range in feet for your site.
+- **It can't point to a device.** One sensor gives no direction, so on the map only the distance from the middle means something. With several, the alert names the sensor that heard the device best.
+- **Distance is a rough guess.** Near is likely within 15 ft, medium roughly 10 to 50 ft, and far roughly 30 ft or more. A pocket, a wall or a different phone changes them. The map shows them in feet with a wide range, based on a typical phone. A walk test, described below, replaces that with measurements from your site.
 - **Range is short.** Expect tens of feet around each sensor, not the whole property. Cameras and gate alerts still do the main job.
 - **It misses devices that aren't broadcasting.** That includes phones with Bluetooth off, and older "classic" Bluetooth devices, which only answer when asked. This sensor never asks.
 - **It can't tell strangers' phones apart.** Phones keep changing their Bluetooth address. The sensor counts them and reports when there are more than usual. If some are usually nearby, one extra phone may be missed, and it can't say which signal is the new one. Enrolling your own and your workers' phones helps, because those are then left out of the count.
@@ -36,7 +36,7 @@ The sensor stops listening while you pair, for up to 3 minutes. This needs the n
 **A tag.** Use a small Bluetooth tag with a fixed address, such as a beacon key fob. Trackers like AirTags change their address and won't work.
 
 1. Hold the tag beside the netbook.
-2. In the Nearby tab, find the device marked **Near** at the top of the list. Check it against the address on the tag if one is printed there.
+2. In the Nearby tab, find the Bluetooth device marked **Near** in the list beside the map and choose it. Check the end of its address against the tag if one is printed there.
 3. Press **Name this device**, enter the name, and confirm the person agrees.
 
 While a tag is in range, up to two extra phones or watches there are treated as that worker's. With an enrolled phone it is one. A stranger's phone could hide behind that allowance. Set `private_per_worker` to 0 to turn it off.
@@ -55,6 +55,7 @@ After three spots, distances show as a range, such as "about 15 to 65 ft". The r
 ## Privacy
 
 - It only listens to what devices broadcast. It never connects, pairs or asks for more.
+- From a broadcast it reads the address, the signal strength, the type of device, such as a watch or a tracker tag, and which company's it is. It skips the name, which often is a person's. The type and the company are only shown while the device is in range, and never logged.
 - The log never holds the address of an unknown device, so it can't show whether the same device came before.
 - Changing addresses are never linked to each other, except for phones whose owners agreed and paired.
 - Workers' phone keys are in `/var/lib/secure-home-bluetooth/keys.json`, which only the sensor and the administrator can read. The disk isn't encrypted, so someone who steals the netbook could get them. A key lets its holder recognize that phone nearby. It doesn't give access to the phone.

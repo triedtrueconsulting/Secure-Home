@@ -1,3 +1,4 @@
+import { drawMap } from "./map.js";
 import { drawProtection } from "./protection.js";
 import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, newestAlert, readable } from "./watch.js";
 import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
@@ -23,7 +24,7 @@ let watched = { at: 0, data: null };
 let vehiclesAt = 0;
 const drawn = {};
 let enrolling = null;
-let bluetoothShown = false;
+let bluetoothForms = null;
 let incidents = null;
 let cases = null;
 let plates = null;
@@ -288,6 +289,13 @@ function unknownVisit(visit) {
   return cell;
 }
 
+function openEnroll(device) {
+  enrolling = device.number;
+  $("#enroll").hidden = false;
+  $("#enroll").scrollIntoView({ block: "center" });
+  $("#enroll").elements.name.focus();
+}
+
 async function showNearby() {
   const nearby = await get("/api/nearby");
   $("#wifi-state").textContent = {
@@ -296,15 +304,6 @@ async function showNearby() {
     off: "Turned off.",
     starting: "Starting.",
   }[nearby.state];
-  $("#wifi-now").hidden = nearby.state !== "listening";
-  const devices = nearby.devices.sort((a, b) => b.signal - a.signal);
-  fillTable("#devices", devices.map((device) => [
-    device.name ?? (device.own_wifi ? "On your Wi-Fi, not enrolled" : "Unknown device"),
-    distanceMark(device.distance),
-    device.own_wifi && !device.name
-      ? button("Enroll", () => { enrolling = device.id; $("#enroll").hidden = false; $("#enroll").elements.name.focus(); })
-      : "",
-  ]), "Nothing in range.");
   $("#enrolled").replaceChildren(...nearby.enrolled.map((name) => {
     const item = document.createElement("li");
     item.append(name, button("Remove", async () => {
@@ -314,12 +313,15 @@ async function showNearby() {
     return item;
   }));
   if (!nearby.enrolled.length) {
-    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose Enroll above.";
+    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose it in the list above and press Enroll.";
   }
   fillTable("#visits", nearby.visits.map((visit) => [
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
     unknownVisit(visit),
     [
+      visit.closer ? "came closer" : "",
+      visit.unusual ? "unusual at that hour" : "",
+      visit.end - visit.start < 60 && visit.distance !== "near" ? "passed by" : "",
       visit.night ? "at night" : "",
       visit.enrolled_nearby.length ? `with ${visit.enrolled_nearby.join(", ")}` : "",
       visit.recorded ? `marked on ${visit.camera}` : "",
@@ -346,12 +348,12 @@ async function showNearby() {
       await refresh();
     });
   }
-  if (status.bluetooth && !bluetoothShown) {
-    bluetoothShown = true;
+  if (status.bluetooth && !bluetoothForms) {
     $("#bluetooth").hidden = false;
     const { mount } = await import("/bluetooth.js");
-    mount($("#bluetooth"));
+    bluetoothForms = mount($("#bluetooth"));
   }
+  drawMap($("#map"), await get("/api/nearby/map"), { enroll: openEnroll, name: (device) => bluetoothForms.name(device) });
 }
 
 async function showSystem() {

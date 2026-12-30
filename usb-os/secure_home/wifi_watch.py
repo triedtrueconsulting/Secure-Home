@@ -18,12 +18,16 @@ import struct
 import subprocess
 import time
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from . import camera_net, camera_watch, files
+from .bluetooth_range import estimate
+from .trail import Hours, Trail
 from .wifi_frames import (
     KERNEL_FILTER,
+    TYPICAL,
     Announcement,
     Disconnect,
     Sighting,
@@ -52,6 +56,10 @@ OTHER_CHANNEL_SECONDS = 2
 NEARBY_SECONDS = 300
 # One stray signal is not enough to raise an alert.
 MIN_SIGNALS = 3
+# Forget another network this long after its last announcement.
+NETWORK_SECONDS = 300
+MAX_NETWORKS = 500
+HOURS_SECONDS = 600
 # A visit ends after this long without an unknown device.
 VISIT_GAP_SECONDS = 300
 # Loading the adapter's program after it is plugged in
@@ -82,7 +90,14 @@ class Watch:
         self.min_signal = min_signal
         self.own_networks = own_networks
         self.enrolled: dict[str, str] = {}
+        # The owner's cameras, address to name
+        self.cameras: dict[str, str] = {}
         self.nearby: dict[str, dict[str, Any]] = {}
+        # How each signal changed, for the map
+        self.trails: dict[str, Trail] = {}
+        # Networks around here: the channel of each, and when it was last heard
+        self._networks: dict[str, tuple[int, float]] = {}
+        self.hours = Hours()
         self.visit: dict[str, Any] | None = None
         self._visit_devices: set[str] = set()
         self.last_unknown: float | None = None
@@ -100,9 +115,16 @@ class Watch:
 
         device = self.nearby.get(sighting.device)
         if device is None:
-            device = {"id": self._next_id, "signals": 0, "own_wifi": False}
+            device = {
+                "id": self._next_id,
+                "first": now,
+                "signals": 0,
+                "own_wifi": False,
+            }
+            self.trails[sighting.device] = Trail()
             self._next_id += 1
             self.nearby[sighting.device] = device
+        self.trails[sighting.device].add(now, sighting.signal)
         device["signals"] += 1
         device["signal"] = sighting.signal
         device["last"] = now
@@ -111,8 +133,7 @@ class Watch:
         if self.visit and sighting.device in self.enrolled:
             # Somebody who arrives just after their phone was heard as unknown
             self.visit["enrolled_nearby"] = self.enrolled_nearby()
-        known = sighting.device in self.enrolled or device["own_wifi"]
-        if known or device["signals"] < MIN_SIGNALS:
+        if self._recognized(sighting.device) or device["signals"] < MIN_SIGNALS:
             return False
         self._visit_devices.add(sighting.device)
         self.last_unknown = now
@@ -132,6 +153,58 @@ class Watch:
         }
         return True
 
+    def _recognized(self, address: str) -> bool:
+        return (
+            address in self.enrolled
+            or address in self.cameras
+            or self.nearby[address]["own_wifi"]
+        )
+
+    def hear_network(self, network: str, channel: int | None, now: float) -> None:
+        """Count a network for its channel. Its address never leaves this program."""
+        if channel and (
+            network in self._networks or len(self._networks) < MAX_NETWORKS
+        ):
+            self._networks[network] = (channel, now)
+
+    def networks(self) -> dict[int, int]:
+        """How many networks of others there are on each channel."""
+        return dict(
+            Counter(
+                channel
+                for network, (channel, _) in self._networks.items()
+                if network not in self.own_networks
+            )
+        )
+
+    def shown(self, address: str, now: float) -> dict[str, Any]:
+        """What the control center gets to know about a device in range."""
+        device, trail = self.nearby[address], self.trails[address]
+        level = trail.level(now)
+        return device | {
+            "address": address,
+            "name": self.enrolled.get(address),
+            "camera": self.cameras.get(address),
+            "signal": level,
+            "distance": distance(level),
+            "estimate": estimate(level, TYPICAL),
+            "trend": trail.trend(now),
+            "trail": trail.shown(now),
+            "seconds": round(now - device["first"]),
+            "last": round(now - device["last"]),
+        }
+
+    def comes_closer(self, now: float) -> bool:
+        """Whether an unknown device has just begun to come near, once for each visit."""
+        if not self.visit or self.visit.get("closer"):
+            return False
+        for address in self._visit_devices & self.trails.keys():
+            trail = self.trails[address]
+            if trail.trend(now) == "closer" and distance(trail.level(now)) != "far":
+                self.visit["closer"] = True
+                return True
+        return False
+
     def enrolled_nearby(self) -> list[str]:
         return sorted({self.enrolled[a] for a in self.nearby if a in self.enrolled})
 
@@ -140,6 +213,16 @@ class Watch:
         for address, device in list(self.nearby.items()):
             if now - device["last"] > NEARBY_SECONDS:
                 del self.nearby[address]
+                del self.trails[address]
+        self._networks = {
+            network: (channel, last)
+            for network, (channel, last) in self._networks.items()
+            if now - last <= NETWORK_SECONDS
+        }
+        unknown = sum(not self._recognized(address) for address in self.nearby)
+        self.hours.add(now, len(self.nearby), unknown)
+        if self.visit and self.hours.unusual(now):
+            self.visit["unusual"] = True
         if self.visit and now - self.visit["end"] > VISIT_GAP_SECONDS:
             ended, self.visit = self.visit, None
             self._visit_devices.clear()
@@ -302,21 +385,35 @@ def raise_alert(visit: dict[str, Any], now: float) -> None:
         )
 
 
+def raise_closer(visit: dict[str, Any], now: float) -> None:
+    """A second alert, because this is no longer somebody who only passes by."""
+    if silent and silent.get():
+        return
+    files.wake(now)
+    if alerts:
+        alerts.send(
+            "Unknown Wi-Fi device is coming closer",
+            f"Now {visit['distance']} from {visit['place']}. Check the cameras.",
+        )
+
+
 def publish(state: str, watch: Watch | None = None) -> None:
     """Tell the control center what is happening. Lives in memory only."""
     now: dict[str, Any] = {"state": state, "updated": time.time()}
     if watch:
         now["visit"] = watch.visit
-        now["devices"] = [
-            device
-            | {
-                "address": address,
-                "name": watch.enrolled.get(address),
-                "distance": distance(device["signal"]),
-            }
-            for address, device in watch.nearby.items()
-        ]
+        now["devices"] = [watch.shown(a, now["updated"]) for a in watch.nearby]
+        now["hours"] = watch.hours.shown()
+        now["normal"] = watch.hours.normal(now["updated"])
+        now["networks"] = watch.networks()
     files.write_json(files.WIFI_NOW, now)
+
+
+def save_hours(hours: Hours) -> None:
+    try:
+        files.write_text(files.WIFI_HOURS, json.dumps(hours.kept()))
+    except OSError as error:
+        logger.warning("Could not save the hours: %s", error)
 
 
 class Guard:
@@ -368,6 +465,8 @@ class Guard:
         )
         hardware = camera_watch.find_cameras()
         self.protect.cameras = {address: name for name, address in hardware.items()}
+        if watch:
+            watch.cameras = self.protect.cameras
         self.protect.tidy(now)
         self.cameras.check(
             hardware,
@@ -413,12 +512,13 @@ class Guard:
 
 def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
     watch = Watch(settings["wifi"]["min_signal"], own_networks())
+    watch.hours = Hours(files.read_json(files.WIFI_HOURS, []))
     log = VisitLog(files.WIFI_LOG, settings["wifi"]["keep_days"])
     listener = start_listening(name)
     logger.info("Listening on %s", name)
     protect = guard.protect
     turn, channel, turn_started = 0, None, 0.0
-    next_channel = next_minute = 0.0
+    next_channel = next_minute = next_hours = 0.0
     while True:
         now = time.time()
         if turn_started > now + 1:  # the clock was set back
@@ -426,11 +526,13 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
                 logger.info("The clock was set back, starting over")
                 if watch.visit:
                     log.save(watch.visit)
+                hours = watch.hours
                 watch = Watch(settings["wifi"]["min_signal"], watch.own_networks)
+                watch.hours = hours
                 guard.start_over(now)
                 protect = guard.protect
                 channel = None
-            next_channel = next_minute = 0.0
+            next_channel = next_minute = next_hours = 0.0
             turn_started = now
         if now >= next_channel:
             if channel and protect.turn_ended(channel, now - turn_started, now):
@@ -447,6 +549,11 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
             watch.enrolled = files.read_json(files.DEVICES, {})
             if ended := watch.tidy(now):
                 log.save(ended)
+            if watch.comes_closer(now):
+                log.save(watch.visit)
+                logger.info("The unknown device is coming closer")
+                if files.is_night(settings, now):
+                    raise_closer(watch.visit, now)
             publish("listening", watch)
             guard.check(now, watch)
             guard.publish(listening=True)
@@ -455,6 +562,9 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
             if watch.visit:
                 log.save(watch.visit)
             next_minute = now + 60
+        if now >= next_hours:
+            save_hours(watch.hours)
+            next_hours = now + HOURS_SECONDS
         try:
             packet, now = receive(listener)
         except TimeoutError:
@@ -462,6 +572,7 @@ def listen(name: str, settings: dict[str, Any], guard: Guard) -> None:
         frame = parse(packet)
         if isinstance(frame, Announcement):
             protect.announcement(frame, now)
+            watch.hear_network(frame.network, frame.channel, now)
             continue
         if isinstance(frame, Disconnect):
             protect.disconnect(frame, now)

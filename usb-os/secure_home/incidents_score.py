@@ -29,6 +29,8 @@ POINTS = {
     "livestock_trailer": 15,
     "other_trailer": 10,
     "device": 10,
+    "closer": 10,
+    "unusual": 5,
     "motion": 10,
     "equipment": 10,
     "attack": 30,
@@ -52,6 +54,8 @@ RULES = [
     ("It pulls a livestock trailer", POINTS["livestock_trailer"]),
     ("It pulls another trailer", POINTS["other_trailer"]),
     ("An unknown phone or device nearby", POINTS["device"]),
+    ("The unknown device came closer", POINTS["closer"]),
+    ("More unknown devices than usual at that hour", POINTS["unusual"]),
     ("Movement on camera, with nobody recognized in it", POINTS["motion"]),
     ("Tracked equipment that went quiet or moved", POINTS["equipment"]),
     ("Forged or flooding Wi-Fi signals", POINTS["attack"]),
@@ -189,6 +193,10 @@ def _score_moment(
     if devices:
         # Counted once: one phone can be heard by both sensors, and as several signals.
         add("device", "Unknown phone or device nearby", devices)
+        if closer := [d for d in devices if d.data.get("closer")]:
+            add("closer", "The unknown device came closer", closer)
+        if unusual := [d for d in devices if d.data.get("unusual")]:
+            add("unusual", "More unknown devices than usual at that hour", unusual)
     # Movement says nothing new once a person or vehicle has been recognized.
     motion = [] if people or vehicles else of_kind["motion"]
     if motion:

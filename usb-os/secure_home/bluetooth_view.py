@@ -40,7 +40,7 @@ def view() -> dict:
         database.execute("BEGIN")  # so that everything shown is from one moment
         events = database.execute(
             "SELECT id, kind, name, started, ended, peak, zone, count, outcome,"
-            " camera, camera_event, incident FROM events ORDER BY started DESC LIMIT 100"
+            " camera, camera_event, incident, closer, unusual FROM events ORDER BY started DESC LIMIT 100"
         ).fetchall()
         devices = database.execute(
             "SELECT rowid AS id, kind, name, zone FROM devices ORDER BY kind DESC, name"
@@ -170,10 +170,19 @@ def _enroll(database, data: dict) -> None:
         raise ValueError("Choose a person's device or equipment")
     if kind == "worker" and data.get("agreed") is not True:
         raise ValueError("Enroll a person's device only if they know and agree")
-    live = store.read_state().get("live", [])
-    device = next((d for d in live if d["id"] == data.get("id")), None)
+    state = store.read_state()
+    found = [*state.get("live", []), *state.get("equipment", [])]
+    device = next((d for d in found if d["id"] == data.get("id")), None)
     if device is None:
         raise ValueError("That device is out of range. Bring it closer and try again")
+    if kind == "equipment":
+        # A better name keeps the learned signal, which shows whether it was moved.
+        renamed = database.execute(
+            "UPDATE devices SET name = ? WHERE address = ? AND kind = 'equipment'",
+            (name, device["address"]),
+        )
+        if renamed.rowcount:
+            return
     database.execute(
         "INSERT OR REPLACE INTO devices VALUES (?, ?, ?, ?, ?)",
         (device["address"], kind, name, device["zone"], device["rssi"]),

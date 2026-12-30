@@ -166,7 +166,9 @@ class Recognizer:
                         phone = self._find(address)
                     checked[address] = phone
                 result[zone].append(
-                    Report(phone, True, report.rssi) if phone else report
+                    Report(phone, True, report.rssi, type=report.type)
+                    if phone
+                    else report
                 )
         self.checked = checked
         return result

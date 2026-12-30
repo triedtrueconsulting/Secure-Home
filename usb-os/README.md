@@ -113,7 +113,12 @@ The USB adapter listens for phones and other Wi-Fi devices around it. It only re
 
 Enrolled people's arrivals are logged with the time, after at least 4 hours away. This is for security, not for timekeeping: leaving is not logged. Tell people so before you enroll them. Removing a person deletes their arrivals.
 
-One adapter cannot tell direction, and distance is rough. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
+- **The map** on the Nearby page puts every Wi-Fi and Bluetooth device in range at its likely distance. Choose a device to see whether it is coming closer, its signal over the last 10 minutes, how long it has been here, and what it is. This is kept in memory only, until a few minutes after the device leaves.
+- **What a device is.** The page says how sure it is. Certain: a person or device you added, and your own cameras, by their address. Probably: what a Bluetooth device says it is, such as a watch, a tracker tag, headphones or a drone, or a phone, tablet or laptop that hides its address. Otherwise it says it can't tell. The maker comes from the address, or from what the device says itself. Many phones give neither, and strangers' phones are never recognized from an earlier visit. You can give your own Bluetooth equipment a better name from the map.
+- **Conclusions** stand above the map: an unknown device that is coming closer, movement on a camera within 5 minutes of a new device, something new by Wi-Fi and Bluetooth at once, and more unknown devices than usual at this hour. What is usual is learned from the same hour on at least 5 earlier days. At night, a device that starts coming closer raises one more alert. Coming closer (10 points) and an unusual hour (5 points) also count in an incident's score. No alert is held back because something seems normal.
+- **Counts.** The most devices at once in each hour, kept for four weeks to learn what is usual, and how many other networks use each Wi-Fi channel. These are numbers only, without names or addresses.
+
+One adapter cannot tell direction, and distance is rough: a device shown at 50 ft can be anywhere from about 20 to 120 ft away. A phone can count as several signals, because phones change the address they send, and a phone with Wi-Fi off is not heard at all.
 
 ## Camera protection
 

@@ -61,21 +61,18 @@
 </main>
 
 <main id="nearby">
+  <div id="map"></div>
   <section id="protection"></section>
   <section>
     <h2>Wi-Fi</h2>
     <p id="wifi-state"></p>
-    <div id="wifi-now">
-      <h3>In range now</h3>
-      <table><tbody id="devices"></tbody></table>
-      <form id="enroll" hidden>
-        <p>Enroll this phone so it is shown by name and does not raise an alert. The time it arrives is logged too, for security only.</p>
-        <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
-        <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
-        <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>
-        <p class="error"></p>
-      </form>
-    </div>
+    <form id="enroll" hidden>
+      <p>Enroll this phone so it is shown by name and does not raise an alert. The time it arrives is logged too, for security only.</p>
+      <label>Person <input name="name" maxlength="40" required autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="agreed" required> They know about this and agree</label>
+      <button>Enroll</button> <button type="button" class="quiet" id="enroll-cancel">Cancel</button>
+      <p class="error"></p>
+    </form>
     <h3>Enrolled</h3>
     <ul id="enrolled"></ul>
     <h3>Unknown devices</h3>
