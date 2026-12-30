@@ -161,6 +161,7 @@ This computer needs to reach the TrueNAS over your own network, normally by cabl
 
 The Incidents page joins what the cameras, plates, Tapo clips, Wi-Fi and Bluetooth noticed around the same time into one incident, with one timeline and a score from 0 to 100.
 
+- **Case file.** Each visit opens with a short summary of what all sensors noticed together: unknown people and vehicles, plates, nearby devices, the order of places, and the people you enrolled with how each was recognized. It shows the clearest pictures, with faces and plates close up. **Start a case with this** fills in a new case. Face pictures need this repository's own build of Frigate with at least one enrolled person.
 - **Score.** Fixed rules add points for what happened, where and when. The page lists the rules, and the points behind each score. 35 or more means check the cameras, and 60 or more is high. It rates the situation, never a person's looks or identity.
 - **Set it up.** On the Incidents page, choose **Settings**. Name where each camera is, and tick the places where valuables are kept. Leave out cameras that face a public road. You can place each spot on a rough map.
 - **Alerts.** In your alert hours, an incident that reaches 35 turns the screen on and sends a phone alert. So does an unknown person, even one who scores less by day, and again if somebody new comes 30 minutes later. If a camera saw only animals, the phone lists that without a sound. At 60 it sends an urgent one at any hour. Silent mode stops both.
@@ -229,12 +230,14 @@ Each look takes about 0.03 seconds of one processor core with the small model, h
 The Cases page is for vehicles and people that keep coming back. It charts the hours, nights and places where incidents start.
 
 - **Unfamiliar vehicles that came back.** In Full mode, with this repository's own build of Frigate, a vehicle is listed when its unfamiliar plate is read on two visits at least 3 hours apart. Plates can be misread, so compare the pictures.
+- **Newest visits.** Every visit that reaches 35 points gets its own case file by itself, and the six newest that are in no case are shown here. They are deleted on the incidents' schedule unless you keep them.
+- **Suggestions.** When a plate from a case is read on another visit, the page asks whether that visit belongs to the case. Nothing is added until you say yes.
 - **Case files.** You start a case for a vehicle, an unknown person or something else, and choose its incidents yourself. It holds the pictures, times, places, description, losses, police case number and notes.
 - **Alerts.** The plate in an open case adds 45 points when a camera reads it again, which sends an urgent phone alert unless silent mode is on.
 - **For the police.** A case can be copied to a USB stick with all its incidents. The copy says that you put them together.
 - **Kept only while needed.** A case asks for a review after 90 days. Deleting it also lets go of the incidents that only the case was keeping.
 
-Faces, phones and Bluetooth devices are never matched between incidents, and nobody gets a profile automatically. A wrong match could point at a neighbor, a worker or a visitor. A case is a reason to call the police, never to confront anyone.
+People who agreed to it are recognized by face, phone or tag. The faces, phones and Bluetooth devices of anyone else are never matched between incidents, and no stranger gets a lasting profile automatically. A wrong match could point at a neighbor, a worker or a visitor. A case is a reason to call the police, never to confront anyone.
 
 ## Power and processor use
 

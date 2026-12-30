@@ -49,6 +49,7 @@ HOLD_SECONDS = 600
 CLOCK_WARNING_SECONDS = 120
 # Without clips, the same kind of animal is noted once in this time.
 ANIMALS_SECONDS = 600
+LONGEST_DESCRIPTION = 500
 
 REPLAYED = "Frigate saw this in a clip played {late} later. Moved back to when it was recorded, to within a few seconds."
 UNMATCHED = "This camera's clips reach Frigate late, and this one could not be matched. The time is when Frigate saw it, not when it happened."
@@ -254,6 +255,9 @@ def _event_signal(
     if isinstance(name, list):
         name = name[0]
     known = name if name and name.lower() not in LOGOS else None
+    if label in PEOPLE | VEHICLES and data.get("description"):
+        # Only there if the owner set up a model that describes pictures
+        details["description"] = str(data["description"])[:LONGEST_DESCRIPTION]
     if label in PEOPLE:
         kind = "person"
     elif label in VEHICLES:
