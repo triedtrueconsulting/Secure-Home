@@ -83,7 +83,18 @@ const orderOf = (timeline) => timeline
 export const copiedTo = (select) =>
   select.value.startsWith("/dev/") ? "Copied. You can take the USB stick out." : `Copied to ${select.value.split("/").slice(3).join(" > ")}.`;
 
-export function mount(root) {
+/** What all sensors noticed together, as headings with a text. */
+export const profileList = (rows) => make("dl", { className: "facts-list" }, ...rows.flatMap(({ what, text }) =>
+  [make("dt", { textContent: what }), make("dd", { textContent: text })]));
+
+/** What a new case about this visit starts with. The owner can change all of it. */
+export const caseFrom = (one) => ({
+  ...one.start_case,
+  name: one.name || (one.start_case.plate ? `Vehicle ${one.start_case.plate}` : `Visit on ${day(one.start)}`),
+  incidents: [one.id],
+});
+
+export function mount(root, { startCase, openCase }) {
   let page = null; // the list, as the server last gave it
   let chosen = null; // the incident that is open
   let shown = ""; // what is on the screen, to avoid drawing over a playing clip
@@ -162,6 +173,7 @@ export function mount(root) {
       make("div", { className: "heading" }, back,
         make("h1", { textContent: one.name || [one.title, one.places.slice(0, 2).join(" and ")].filter(Boolean).join(" at ") })),
       make("p", { className: "hint", textContent: `${day(one.start)}, ${clockTime(one.start)} to ${sameDay ? "" : `${day(one.end)}, `}${clockTime(one.end)}` }),
+      caseFile(one),
       make("div", { className: "columns" },
         make("div", { className: "wide" }, make("h2", { textContent: "Timeline" }), make("ol", { className: "timeline" }, ...lines)),
         make("div", { className: "side" },
@@ -175,6 +187,21 @@ export function mount(root) {
           make("p", { className: "actions" }, button("Mark as seen", doing(seenProblem, async () => { await ask("/seen", { id: one.id }); await go(null); }), { className: "quiet" })),
           seenProblem)),
     ];
+  }
+
+  function caseFile(one) {
+    const pictures = one.pictures.map(({ picture, text }) => {
+      const shown = make("figure", {}, make("img", { src: picture, alt: text }), make("figcaption", { textContent: text }));
+      shown.firstChild.addEventListener("error", () => shown.remove());
+      return shown;
+    });
+    return make("section", { className: "case-file" }, make("h2", { textContent: "Case file for this visit" }),
+      pictures.length ? make("div", { className: "pictures" }, ...pictures) : "",
+      profileList(one.profile),
+      make("p", { className: "hint", textContent: "Put together from everything noticed around the same time. That doesn't prove it belongs together." }),
+      make("p", { className: "actions" },
+        ...one.cases.map((file) => button(`Open the case ${file.name}`, () => openCase(file.id), { className: "quiet" })),
+        one.cases.length ? "" : button("Start a case with this", () => startCase(caseFrom(one)), { className: "quiet" })));
   }
 
   function drawLine(line) {
@@ -203,6 +230,7 @@ export function mount(root) {
         line.plate ? plate(line.plate) : "",
         line.distance && line.kind === "device" ? make("div", { className: unknown ? "unknown" : "" }, distanceMark(line.distance)) : "",
         make("small", { textContent: [line.place, SOURCES[line.source], line.end === null ? "still going on" : ""].filter(Boolean).join(", ") }),
+        ...line.notes.map((note) => make("small", { textContent: note })),
         corrected ? make("small", { textContent: corrected }) : "",
         media.childElementCount ? media : ""));
   }

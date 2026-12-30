@@ -2,6 +2,7 @@
 
 import base64
 import fcntl
+import glob
 import logging
 import os
 import time
@@ -12,7 +13,7 @@ from typing import Any
 import cv2
 from numpy import ndarray
 
-from frigate.const import CLIPS_DIR, THUMB_DIR
+from frigate.const import CLIPS_DIR, FACE_DIR, THUMB_DIR
 from frigate.models import Event
 from frigate.util.image import get_snapshot_bytes, relative_box_to_absolute
 
@@ -271,6 +272,16 @@ def delete_event_thumbnail(event: Event) -> bool:
 def get_event_plate_path(camera: str, event_id: str) -> Path:
     """Where the close-up of an event's license plate is kept."""
     return Path(THUMB_DIR) / camera / f"{event_id}-plate.jpg"
+
+
+def get_event_face_path(event_id: str) -> Path | None:
+    """The largest recent face picture of an event, or None if there is none."""
+    recent = Path(FACE_DIR) / "train"
+    pictures = [
+        (path.stat().st_size, path)
+        for path in recent.glob(f"{glob.escape(event_id)}-*.webp")
+    ]
+    return max(pictures)[1] if pictures else None
 
 
 def delete_event_plate(event: Event) -> None:
