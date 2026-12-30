@@ -1,38 +1,65 @@
-SECURE-HOME ON THE ASUS LAPTOP
+SECURE-HOME: ALL FILES, VERSION OF 30 DECEMBER 2026
 
-NEW INSTALLATION
-This erases the laptop's drive, including Windows. Copy off anything you want
-to keep first. The USB stick is erased too.
+Do the parts in this order. Each part works without the later ones.
 
-1. Open secure-home.iso in Rufus (https://rufus.ie), pick the USB stick and press
-   Start. If Rufus asks, choose DD Image mode.
-2. Put the stick in the laptop with the charger plugged in. Turn it on, press Esc
-   repeatedly and choose the stick.
-3. Pick your time zone, then choose Erase and install.
-4. When it says it is installed, take the stick out. The laptop restarts and opens
-   the dashboard by itself.
+1. THE ASUS LAPTOP (secure-home.iso)
 
-If the installation is interrupted, start from the stick again and repeat steps 2 to 4.
+UPDATE THE LAPTOP. Your clips and settings stay.
+  a. Copy secure-home.iso onto a USB stick, like any other file.
+  b. Plug the stick into the running laptop. On the System page press
+     "Look for an update on a USB stick", then Install.
+  c. The laptop restarts by itself. Leave it on for 15 minutes afterwards. If the new
+     version doesn't work, it goes back to the old one.
+  This needs a mouse or the laptop's touchpad for the two buttons.
 
-SECURE-HOME IS ALREADY ON THE LAPTOP
-Do steps 1 and 2, then choose "Update it, and keep the clips and settings".
-Nothing is erased on the laptop.
+NEW INSTALLATION. This erases the laptop's drive, including Windows, and the stick.
+  a. Open secure-home.iso in Rufus (https://rufus.ie), pick the USB stick and press
+     Start. If Rufus asks, choose DD Image mode.
+  b. Put the stick in the laptop with the charger plugged in. Turn it on, press Esc
+     repeatedly and choose the stick.
+  c. Pick your time zone, then choose Erase and install.
+  d. When it says it is installed, take the stick out.
 
-LATER UPDATES
-Copy the new secure-home.iso onto any USB stick and plug it into the running
-laptop. On the System page, press "Look for an update on a USB stick", then
-Install. If a new version doesn't work, the laptop goes back to the old one.
+AFTERWARDS, on the System page:
+  - Your router's Wi-Fi: enter the name and password of your hidden network, if the
+    laptop is not on a network cable.
+  - Cameras: in the Tapo app, connect each camera to the Wi-Fi SecureHome-Cameras. Its
+    password is on the System page. Then add the camera on that page.
+  - PIN for changes: optional, but wise, because anyone at the screen can change things.
+  - The TV: plug in the HDMI cable. The alert view opens by itself.
 
-AFTER INSTALLING
+2. THE COMMAND CENTER ON THE TRUENAS (secure-home-command-center.yaml)
 
-- Alfa adapter: plug it in.
-- Internet: a network cable, a USB network adapter or a phone with USB tethering.
-- Cameras: in the Tapo app, connect each one to the Wi-Fi SecureHome-Cameras. Its
-  password is on the System page. Then add the camera on that page.
-- Phone app: connect the phone to the same Wi-Fi, install secure-home.apk, then
-  choose Connect a phone on the System page and follow the steps.
-- Try one camera for one night before you rely on it.
-- Keep the charger plugged in. If the laptop loses power, the screen and the phone
-  app say so. If its battery runs empty, turn it on again yourself.
+  a. Apps > Discover Apps > three-dot menu next to Custom App > Install via YAML.
+     Name it secure-home-command-center and paste the whole text of the file.
+  b. Open https://<address of the TrueNAS>:8792. The browser warns about the
+     certificate, because the app makes its own. Continue anyway.
+  c. On the laptop: System > Phone app > Connect a phone. Enter that code and the
+     laptop's address on the page, and choose a password.
+  Reserve the addresses of the laptop and the TrueNAS in your router.
+  If it is already installed: choose Edit on the app in TrueNAS and replace the text.
 
-If it says no built-in drive was found, nothing was changed.
+3. THE PHONE (secure-home.apk)
+
+  a. Put the phone on your own Wi-Fi and open secure-home.apk on it.
+  b. On the command center's page: Settings > Connect a phone. Enter the address and
+     the code in the app.
+  c. Away from home: under Settings > Away from home choose Sign in to Tailscale.
+     Install the Tailscale app on the phone with the same account and turn it on.
+     Open the Secure Home app once while still at home.
+  d. Turn on two-step sign-in for that account. Never forward a port in the router.
+  On the laptop, System > "Send a test alert" tries the whole way.
+
+4. A SECOND COPY OF EVERY CLIP (secure-home-copies.yaml), optional
+
+  Install it like part 2, under the name secure-home-copies. Its log shows a code to
+  enter on the laptop under System > Copies on a TrueNAS.
+
+5. PLATES AND FACES (secure-home-truenas.zip), optional
+
+  This is the big app for the TrueNAS. Follow README.md inside, from "Install" to
+  "Plates and faces for a laptop". Add pictures of family and workers in its Face
+  Library, or they are shown as unknown.
+
+Try one camera for one night before you rely on it.
+Keep the laptop's charger plugged in. If its battery runs empty, turn it on by hand.
