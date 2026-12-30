@@ -24,9 +24,9 @@ KEEP_LINE_SECONDS = 600
 HISTORY_SECONDS = 7 * 24 * 3600
 TRIM_SECONDS = 24 * 3600
 
-# TP-Link's own numbers for the C425, in Celsius: works from -20 to 45, and its
+# TP-Link's own numbers for the C410, in Celsius: works from -20 to 45, and its
 # battery charges from 0 to 45. Its other battery cameras have the same.
-# https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c425-kit/
+# https://www.tp-link.com/uk/products/details/tapo-c410.html
 CAMERA_COLDEST, CAMERA_HOTTEST, CHARGE_COLDEST = -20, 45, 0
 # The room, according to the manuals of Asus notebooks. A running processor is always
 # warmer than the room, so at this reading the room is certainly too cold.

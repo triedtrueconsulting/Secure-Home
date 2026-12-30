@@ -35,7 +35,6 @@ class FindTest(unittest.TestCase):
             (packet(CAMERA), ("192.168.1.30", 20004)),
         ]
         asking = mock.MagicMock()
-        asking.__enter__.return_value = asking
         asking.recvfrom.side_effect = lambda _size: waiting.pop()
         with (
             mock.patch.object(find.socket, "socket", return_value=asking),
@@ -47,6 +46,30 @@ class FindTest(unittest.TestCase):
         self.assertEqual(
             [one["address"] for one in found], ["192.168.1.4", "192.168.1.30"]
         )
+
+    def test_asks_every_address_although_most_are_unused(self):
+        sent = []
+
+        def new_socket(*_):
+            asking = mock.MagicMock()
+            waiting = []
+
+            def send(_question, target):
+                # Linux keeps the questions to addresses where nobody answers
+                if len(waiting) >= 160:
+                    raise BlockingIOError
+                waiting.append(target)
+                sent.append(target)
+
+            asking.sendto.side_effect = send
+            return asking
+
+        with (
+            mock.patch.object(find.socket, "socket", new_socket),
+            mock.patch.object(find.select, "select", lambda *_: ([], [], [])),
+        ):
+            find.find(["10.42.0.0/24", "192.168.1.0/24"])
+        self.assertEqual(len(sent), 2 * 254 * len(find.PORTS) * find.ROUNDS)
 
     def test_refuses_large_networks(self):
         with self.assertRaises(ValueError):

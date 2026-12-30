@@ -475,7 +475,7 @@ function cameraName(name, host, { battery, failures } = {}) {
   const reached = document.createElement("p");
   reached.className = failures ? "error" : "hint";
   reached.textContent = failures
-    ? "Could not be reached or logged in to. Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right."
+    ? "Could not be reached or logged in to. Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right. To try again right away, press Remove and add the camera again. Its clips stay."
     : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
   cell.append(name, address, reached);
   return cell;

@@ -29,6 +29,6 @@ cameras:
 # max_gb: 4              # most space for the bridge's copies, shared by all cameras; oldest played clips go first
 # clips_at_once: 1       # how many cameras may play a clip at the same moment; 1 suits a small computer
 # show_at_once: false    # true: while Frigate is away, new clips can already be watched in the played folder, and make way for newer ones
-# width: 2560            # on a small computer use 1280, 720 and 5, and the same in Frigate
+# width: 2560            # a C410 has 2304 and 1296; on a small computer use 1280, 720 and 5, and the same in Frigate
 # height: 1440
 # fps: 10

@@ -255,7 +255,7 @@ In Full mode, with this repository's own build of Frigate and plate reading turn
 - **Kept for 90 days.** **Settings** changes that, from 1 day to 2 years. Names and notes stay until you delete them, and visits in an incident or case you keep stay as long as it does.
 - **Only your own cameras.** Nothing is looked up, and no owner of a plate is searched for. Leave out cameras that face a public road.
 
-How well plates are read, measured with 1,040 short clips made from photos of real US plates, sent through the same video compression as a Tapo camera at 2 Mbps. Night, blur and angles were simulated, and no real camera was used. Plate widths are for the full 2560 pixel picture, and the distances are estimates for the wide Tapo C425.
+How well plates are read, measured with 1,040 short clips made from photos of real US plates, sent through the same video compression as a Tapo camera at 2 Mbps. Night, blur and angles were simulated, and no real camera was used. Plate widths are for the camera's full picture, and the distances are estimates. They hold for the Tapo C425 (2560 pixels wide) and for the C410, whose picture is smaller (2304 pixels) but shows a narrower view.
 
 | Plate in the picture               | Read right before | Read right now | Wrong now |
 | ---------------------------------- | ----------------- | -------------- | --------- |
@@ -291,7 +291,7 @@ Measured with public photos of people, shrunk to the size of a face in the camer
 | 55 pixels, night    | 10%    | 70%         | 85%                       |
 | 40 pixels, night    | not measured | not measured | 65%                  |
 
-A face is about half as wide as a license plate, so 55 pixels is about 10 ft from the wide Tapo C425 in its full 2560 pixel picture, and 5 ft in the smaller 1280 pixel one. These are 20 to 30 visits for each number, so they can be off by 10 to 20 points. In the same tests the new models named none of 660 visits of strangers, and the old one named 1 of 540. A stranger can still be named by mistake, more so when relatives of theirs are enrolled, so check the picture before you act on a name.
+A face is about half as wide as a license plate, so 55 pixels is about 10 ft from a Tapo C410 or C425 in its full picture, and 5 ft in the smaller 1280 pixel one. These are 20 to 30 visits for each number, so they can be off by 10 to 20 points. In the same tests the new models named none of 660 visits of strangers, and the old one named 1 of 540. A stranger can still be named by mistake, more so when relatives of theirs are enrolled, so check the picture before you act on a name.
 
 Each look takes about 0.03 seconds of one processor core with the small model, half of what it was, and about 0.6 seconds with the large one. Nothing runs while nobody is in view.
 
@@ -342,11 +342,11 @@ A phone alert comes once for what needs somebody: a camera that is too cold, too
 
 | Limit | Where it comes from |
 |---|---|
-| Cameras work from -20 to 45 °C (-4 to 113 °F) and charge from 0 to 45 °C (32 to 113 °F) | [TP-Link, C425](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c425-kit/). Below freezing the solar panel can't charge the battery |
+| Cameras work from -20 to 45 °C (-4 to 113 °F) and charge from 0 to 45 °C (32 to 113 °F) | [TP-Link, C410](https://www.tp-link.com/uk/products/details/tapo-c410.html). The C425 has the same limits. Below freezing the solar panel can't charge the battery |
 | Room of the computer from 5 to 35 °C (41 to 95 °F) | [Asus](https://www.manualslib.com/manual/420823/Asus-S400ca.html?page=8), from the manual of another laptop of theirs |
 | Processor | What the processor itself reports, otherwise 90 °C, the limit of the [Celeron N3060](https://www.intel.com/content/www/us/en/products/sku/91832.html) |
 
-Only temperatures that a device reports are shown. A camera's is measured inside its battery, when it is awake anyway, so this never wakes a camera. Whether a C425 reports one is not known yet: it was seen on a [C420](https://github.com/JurajNyiri/pytapo/issues/105). Inside the Windows app there is no temperature of the PC, because Windows does not pass it on.
+Only temperatures that a device reports are shown. A camera's is measured inside its battery, when it is awake anyway, so this never wakes a camera. Whether a C410 or C425 reports one is not known yet: it was seen on a [C420](https://github.com/JurajNyiri/pytapo/issues/105). Inside the Windows app there is no temperature of the PC, because Windows does not pass it on.
 
 The days until a battery is too low are a guess from how it fell in the past 3 days.
 
