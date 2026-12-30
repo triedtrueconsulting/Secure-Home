@@ -13,6 +13,7 @@ from typing import Any
 
 from . import alerts, copies, files, silent, watch
 from . import health_sensors as sensors
+from .away import WARN_DAYS, away
 
 logger = logging.getLogger(__name__)
 
@@ -382,6 +383,27 @@ def _ai(stats: dict[str, Any] | None) -> Row | None:
     )
 
 
+def away_rows(state: dict[str, Any]) -> list[Row]:
+    """Reaching this laptop from away. Nothing to say while the owner has it off."""
+    if state["state"] in ("off", "missing", "starting") or state.get("new"):
+        return []
+    name, days = "From away", state.get("days_left")
+    if state["state"] != "on":
+        title = "Phones can't reach the laptop from away"
+        text = "Sign in to Tailscale again on the System page of the laptop."
+        return [row(name, False, "Not signed in to Tailscale", **needs(title, text))]
+    if days is not None and days <= WARN_DAYS:
+        title = "Alerts away from the farm will stop soon"
+        text = (
+            f"The laptop's sign-in to Tailscale ends in {max(days, 0)} days. On"
+            " Tailscale's website, turn off key expiry for this laptop."
+        )
+        return [row(name, False, f"Ends in {max(days, 0)} days", **needs(title, text))]
+    if not state["online"]:
+        return [row(name, None, "No internet, so only phones here get alerts")]
+    return [row(name, True, "Phones reach it through Tailscale")]
+
+
 def copies_rows(state: dict[str, Any]) -> list[Row]:
     if not state["host"]:
         return []
@@ -531,7 +553,8 @@ class HealthWatch:
         return {
             "time": now,
             "cameras": cameras,
-            "computer": computer_rows(self._storage(), stats, now),
+            "computer": computer_rows(self._storage(), stats, now)
+            + away_rows(away.view()),
             "copies": copies_rows(copies.view()),
         }
 

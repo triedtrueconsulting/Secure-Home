@@ -333,15 +333,19 @@ class Keeper:
 
 
 def main() -> None:
+    from .reports import Reporter  # it needs this file itself
+
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     with Store() as store:
         joiner = Joiner(store)
         keeper = Keeper(store, joiner.frigate)
+        reporter = Reporter(store)
         while True:
             try:
                 now = time.time()
                 joiner.look(now)
                 keeper.keep(now)
+                reporter.look(now, time.monotonic())
                 plates.keep_photos(store, joiner.frigate, now)
             except (OSError, sqlite3.Error) as error:
                 logger.warning("Will try again: %s", error)

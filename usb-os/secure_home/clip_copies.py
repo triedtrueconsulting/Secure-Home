@@ -161,6 +161,8 @@ class Clip:
     camera: str
     start: int
     end: int
+    # An incident's report, which has the incident's name in the camera's place
+    report: bool = False
 
 
 class Source(Protocol):
@@ -174,6 +176,9 @@ class Source(Protocol):
 
     def newest(self, clips: set[str]) -> str:
         """The one that was recorded last."""
+
+    def is_report(self, clip: str) -> bool:
+        """Whether it is an incident's report. A newer one replaces it at any time."""
 
 
 class Copier:
@@ -246,7 +251,7 @@ class Copier:
 
     def _look(self) -> None:
         present = self._source.ids()
-        gone = self._waiting - present
+        gone = {c for c in self._waiting - present if not self._source.is_report(c)}
         if gone:
             logger.warning("%d clips were deleted before they were copied", len(gone))
             self._missed += len(gone)
@@ -255,6 +260,12 @@ class Copier:
             self._copied = kept
             self._save()
         self._waiting = present - self._copied - self._refused
+        if not self._takes_reports():
+            self._waiting = {c for c in self._waiting if not self._source.is_report(c)}
+
+    def _takes_reports(self) -> bool:
+        """The app on the TrueNAS may be from before there were reports."""
+        return "reports" in (self._there or {})
 
     def _copy_all(self) -> None:
         with Line(self._connection["host"], self._connection["port"]) as line:
@@ -328,7 +339,7 @@ class Copier:
                     "sha256": sha256,
                 }
             )
-            address = f"/v1/clip?{query}"
+            address = f"/v1/{'report' if details.report else 'clip'}?{query}"
             if not line.ask("POST", address, token=token).get("have"):
                 file.seek(0)
                 started = time.monotonic()
@@ -392,6 +403,7 @@ class Copier:
             "missed": self._missed,
             "refused": len(self._refused),
             "there": self._there,
+            "reports": self._takes_reports() if self._there else None,
             "mbps": self._speed,
         }
         written, last = self._written

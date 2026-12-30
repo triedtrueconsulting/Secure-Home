@@ -212,7 +212,10 @@ def _free_name(folder: Path, row: sqlite3.Row) -> Path:
 # The report
 
 
-def write(store: Store, row: sqlite3.Row, target: Path, names: bool) -> None:
+def write(
+    store: Store, row: sqlite3.Row, target: Path, names: bool, clips: bool = True
+) -> None:
+    """Without clips, the Tapo clips are left out, because they are kept elsewhere."""
     now = time.time()
     chosen = stores.settings()
     signals = store.signals(row["id"], now)
@@ -222,6 +225,14 @@ def write(store: Store, row: sqlite3.Row, target: Path, names: bool) -> None:
     evidence = store.database.execute(
         "SELECT * FROM evidence WHERE incident = ? ORDER BY file", (row["id"],)
     ).fetchall()
+    if not clips:
+        elsewhere = "it is among the camera clips on the TrueNAS"
+        evidence = [
+            dict(item) | {"copied": None, "problem": elsewhere}
+            if item["origin"].startswith("tapo/")
+            else item
+            for item in evidence
+        ]
     kept = [item for item in evidence if item["copied"]]
     clock = store.get("frigate_clock")
     pages = {

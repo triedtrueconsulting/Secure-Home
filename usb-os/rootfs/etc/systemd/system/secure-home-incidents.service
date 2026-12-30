@@ -3,6 +3,7 @@ Description=Join the sensors' signals into incidents
 After=local-fs.target
 
 [Service]
+Group=secure-home
 ExecCondition=/usr/local/sbin/secure-home-mode full lite screen
 WorkingDirectory=/usr/lib/secure-home
 ExecStart=/usr/bin/python3 -m secure_home.incidents
@@ -13,7 +14,8 @@ MemoryMax=128M
 UMask=0077
 
 StateDirectory=secure-home-incidents
-StateDirectoryMode=0700
+# The copying service has to reach the reports inside, and nothing else there.
+StateDirectoryMode=0710
 
 # The logs belong to different users. This may read them all and change none.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
