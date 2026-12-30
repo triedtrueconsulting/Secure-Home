@@ -442,11 +442,13 @@ def run() -> None:
             continue
         if problem.startswith(NOT_FOUND):  # the name was right before
             problem = LOST
+        # Soon after losing it, the router may only have changed its channel.
+        wait = RETRY_SECONDS if lost else CHECK_SECONDS
         if lost != problem:
             logger.warning("Not connected to the router: %s", problem)
             lost = problem
         _publish("connecting", problem=problem)
-        time.sleep(RETRY_SECONDS)
+        time.sleep(wait)
 
 
 if __name__ == "__main__":
