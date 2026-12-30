@@ -1,0 +1,439 @@
+"""Set up a new Tapo camera from the laptop, without the Tapo app.
+
+A new camera makes an open Wi-Fi of its own, such as Tapo_Cam_12AB. The USB adapter that
+otherwise listens for devices joins it for a moment, so the camera Wi-Fi and the
+connection to the router stay as they are. The adapter looks for networks with that kind
+of name only, and joins the one that somebody chose. Afterwards it listens again.
+
+What the camera answers comes from tapo_bridge.first_setup. Nobody has tried any of this
+on a real C410, so what was seen is kept for whoever has to find out why it failed.
+"""
+
+import contextlib
+import ipaddress
+import json
+import logging
+import re
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from typing import Any
+
+from . import camera_net, cameras, files, router_wifi, wifi_watch, windows
+
+logger = logging.getLogger(__name__)
+
+CONNECTION = "secure-home-first-setup"
+LISTENER = "secure-home-wifi"
+REPORT = files.STATE / "first-setup.json"
+# There while the adapter is borrowed. A restart in between must not leave it there.
+BORROWED = files.RUN / "first-setup"
+# Cameras are called Tapo_Cam_ and the end of their hardware address. Others in the
+# Tapo family differ a little.
+NAME = re.compile(r"Tapo[A-Za-z0-9 _-]{1,28}", re.IGNORECASE)
+SEARCHES = 3
+CONNECT_SECONDS = 45
+TOOL_SECONDS = 150
+APPEAR_SECONDS = 120
+# A stranger's camera, or a fake one, is farther away than one beside the laptop.
+MIN_SIGNAL = -65
+
+NO_ADAPTER = (
+    "Plug in the USB Wi-Fi adapter first. The built-in Wi-Fi is needed for the cameras"
+)
+
+
+class FirstSetupError(ValueError):
+    """It can't go on, with a reason to show."""
+
+
+def _run(*command: str, seconds: float = 60) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, capture_output=True, text=True, timeout=seconds)
+
+
+# The adapter
+
+
+def adapter() -> str:
+    try:
+        found = wifi_watch.find_adapter(files.load_settings()["wifi"]["adapter"])
+    except OSError:
+        found = None
+    # The camera Wi-Fi and the router must never be interrupted for this.
+    taken = {(camera_net.load() or {}).get("interface"), router_wifi.interface()}
+    if found is None or found in taken:
+        raise FirstSetupError(NO_ADAPTER)
+    return found
+
+
+def fence(card: str) -> str:
+    """Nothing beyond the camera is reachable from its open network, and no service."""
+    return f"""
+table inet secure_home_first_setup
+delete table inet secure_home_first_setup
+table inet secure_home_first_setup {{
+  chain input {{
+    type filter hook input priority filter - 1;
+    iifname "{card}" ct state established,related accept
+    iifname "{card}" udp sport 67 udp dport 68 accept
+    iifname "{card}" drop
+  }}
+  chain forward {{
+    type filter hook forward priority filter - 1;
+    iifname "{card}" drop
+    oifname "{card}" drop
+  }}
+}}
+"""
+
+
+@contextlib.contextmanager
+def borrowed() -> Iterator[str]:
+    """The listening adapter, as one that can join a network."""
+    card = adapter()
+    files.write_text(BORROWED, card)
+    try:
+        _run("systemctl", "stop", LISTENER)
+        subprocess.run(["nft", "-f", "-"], input=fence(card), text=True, check=True)
+        _run("nmcli", "device", "set", card, "managed", "no")
+        _run("ip", "link", "set", card, "down")
+        changed = _run("iw", "dev", card, "set", "type", "managed")
+        _run("ip", "link", "set", card, "up")
+        if changed.returncode:
+            logger.warning("The adapter: %s", changed.stderr.strip())
+            raise FirstSetupError("The USB Wi-Fi adapter can't be used for this")
+        yield card
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.warning("The adapter: %s", error)
+        raise FirstSetupError("The USB Wi-Fi adapter did not work") from None
+    finally:
+        give_back()
+
+
+def give_back() -> None:
+    """Let the adapter listen again. Also after a restart in the middle."""
+    if not BORROWED.exists():
+        return
+    card = BORROWED.read_text().strip()
+    _run("nmcli", "connection", "delete", CONNECTION)
+    _run("nmcli", "device", "set", card, "managed", "no")
+    _run("nft", "delete", "table", "inet", "secure_home_first_setup")
+    _run("systemctl", "start", LISTENER)
+    BORROWED.unlink(missing_ok=True)
+
+
+def read_scan(listing: str) -> list[dict[str, Any]]:
+    """Setup networks of Tapo cameras: open, and with such a name. The nearest first."""
+    found: dict[str, dict[str, Any]] = {}
+    for part in re.split(r"^BSS ", listing, flags=re.MULTILINE)[1:]:
+        name = re.search(r"^\tSSID: (.*)$", part, re.MULTILINE)
+        signal = re.search(r"^\tsignal: (-?[\d.]+)", part, re.MULTILINE)
+        locked = re.search(r"^\tcapability: .*\bPrivacy\b", part, re.MULTILINE)
+        if not (name and signal) or locked or "\tRSN:" in part:
+            continue
+        if not NAME.fullmatch(name[1]):
+            continue
+        one = {"name": name[1], "signal": round(float(signal[1])), "bssid": part[:17]}
+        if name[1] not in found or one["signal"] > found[name[1]]["signal"]:
+            found[name[1]] = one
+    return sorted(found.values(), key=lambda one: -one["signal"])
+
+
+def search(card: str) -> list[dict[str, Any]]:
+    frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
+    found: dict[str, dict[str, Any]] = {}
+    for _ in range(SEARCHES):
+        scan = _run("iw", "dev", card, "scan", "freq", *frequencies)
+        found |= {one["name"]: one for one in read_scan(scan.stdout)}
+        time.sleep(1)
+    return sorted(found.values(), key=lambda one: -one["signal"])
+
+
+@contextlib.contextmanager
+def joined(card: str, name: str, bssid: str) -> Iterator[str]:
+    """On the camera's own network. Gives the camera's address."""
+    _run("nmcli", "device", "set", card, "managed", "yes")
+    _run("nmcli", "connection", "delete", CONNECTION)
+    added = _run(
+        *("nmcli", "connection", "add", "save", "no", "type", "wifi"),
+        *("ifname", card, "con-name", CONNECTION, "autoconnect", "no"),
+        *("ssid", name, "wifi.bssid", bssid, "ipv4.never-default", "yes"),
+        *("ipv4.ignore-auto-dns", "yes", "ipv4.ignore-auto-routes", "yes"),
+        *("ipv6.method", "disabled"),
+    )
+    if added.returncode:
+        logger.warning("The camera's network: %s", added.stderr.strip())
+        raise FirstSetupError("The camera's Wi-Fi could not be joined")
+    for _ in range(3):  # NetworkManager needs a moment to find it
+        up = _run(
+            *("nmcli", "-w", str(CONNECT_SECONDS), "connection", "up", CONNECTION),
+            seconds=CONNECT_SECONDS + 15,
+        )
+        if not up.returncode:
+            break
+        logger.info("The camera's network: %s", up.stderr.strip())
+        time.sleep(3)
+    else:
+        raise FirstSetupError(
+            "The camera's Wi-Fi could not be joined. Hold the camera's power button "
+            "to turn it off and on, and try again"
+        )
+    try:
+        yield _camera_address(card)
+    finally:
+        _run("nmcli", "connection", "delete", CONNECTION)
+
+
+def _camera_address(card: str) -> str:
+    shown = json.loads(
+        _run("ip", "-j", "-4", "address", "show", "dev", card).stdout or "[]"
+    )
+    for one in shown:
+        for address in one.get("addr_info", []):
+            own = ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}")
+            home = router_wifi.home_network()
+            used = [camera_net.NETWORK] + (
+                [ipaddress.IPv4Network(home)] if home else []
+            )
+            if any(own.network.overlaps(network) for network in used):
+                raise FirstSetupError(
+                    "The camera's own Wi-Fi uses the same addresses as your network"
+                )
+            # The camera is the router of its little network, 192.168.191.1 so far.
+            return str(next(own.network.hosts()))
+    raise FirstSetupError("The camera gave no address")
+
+
+def tool(**order: Any) -> dict[str, Any]:
+    """Ask the bridge's program, which knows the cameras' language."""
+    try:
+        result = subprocess.run(
+            [windows.BRIDGE_PYTHON, "-m", "tapo_bridge.first_setup"],
+            input=json.dumps(order),
+            capture_output=True,
+            text=True,
+            timeout=TOOL_SECONDS,
+            check=True,
+            user="secure-home",
+        )
+        answer = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        logger.warning("The setup program: %s", type(error).__name__)
+        raise FirstSetupError("The camera's answers could not be read") from None
+    for line in result.stderr.splitlines():
+        logger.info("%s", line)
+    if "error" in answer:
+        raise FirstSetupError(answer["error"])
+    return answer
+
+
+# What is asked for
+
+
+def targets() -> list[dict[str, Any]]:
+    """The networks that a camera can move to, without their passwords."""
+    found = []
+    network = camera_net.load()
+    if network and network["kind"] == "wifi":
+        found.append({"kind": "cameras", "name": network["name"]})
+    router = router_wifi.load()
+    if router and router.get("worked"):
+        found.append({"kind": "router", "name": router["name"]})
+    return found
+
+
+def target_details(kind: str) -> dict[str, str]:
+    settings = {"cameras": camera_net.load, "router": router_wifi.load}[kind]()
+    details = {"ssid": settings["name"], "password": settings["password"]}
+    if kind == "router":
+        # The camera can't see a hidden name, so it is told which transmitter it is.
+        words = _run("iw", "dev", settings["interface"], "link").stdout.split()
+        if words[:2] == ["Connected", "to"]:
+            details["bssid"] = words[2]
+    return details
+
+
+class FirstSetup:
+    """One camera at a time. The page asks how far it is."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._state: dict[str, Any] = {"step": "idle"}
+        # A camera that got the Wi-Fi's password, but not its own yet
+        self._unfinished: tuple[Any, ...] | None = None
+
+    def view(self) -> dict[str, Any]:
+        state = dict(self._state)
+        return state | {
+            "unfinished": self._unfinished[0] if self._unfinished else None,
+            "targets": targets(),
+            "password_saved": cameras.saved_password() is not None,
+        }
+
+    def look(self, body: dict[str, Any]) -> None:
+        """Without a name, search. With one, ask that camera what it offers."""
+        name = body.get("name")
+        if name is None:
+            self._start("searching", self._search)
+            return
+        self._start("asking", self._ask, self._known(name))
+
+    def _known(self, name: Any) -> dict[str, Any]:
+        for one in self._state.get("found", []):
+            if one["name"] == name:
+                if one["signal"] < MIN_SIGNAL:
+                    raise FirstSetupError(
+                        "That camera is too far away. Put yours beside this laptop and "
+                        "search again"
+                    )
+                return one
+        raise FirstSetupError("Search for the camera again")
+
+    def set_up(self, body: dict[str, Any]) -> None:
+        camera = self._known(body.get("camera"))
+        name, kind = str(body.get("name", "")).strip(), body.get("target")
+        if kind not in [one["kind"] for one in targets()]:
+            raise FirstSetupError("Choose a Wi-Fi for the camera")
+        cameras.check_name(name)
+        # All cameras share one password, so another one would lock the others out.
+        password = cameras.saved_password() or str(body.get("password", ""))
+        if not re.fullmatch(r"[!-~]{8,32}", password):
+            raise FirstSetupError(
+                "The camera password needs 8 to 32 letters, numbers or signs, "
+                "without spaces"
+            )
+        self._start("asking", self._set_up, camera, name, kind, password)
+
+    def finish(self, _body: dict[str, Any]) -> None:
+        """Go on with a camera that was found too late, or did not answer."""
+        if self._unfinished is None:
+            raise FirstSetupError("There is no camera to go on with")
+        cameras.check_name(self._unfinished[1])
+        self._start("waiting", self._finish)
+
+    def _start(self, step: str, work: Any, *arguments: Any) -> None:
+        if not self._lock.acquire(blocking=False):
+            raise FirstSetupError("Wait until the last step has finished")
+        try:
+            if step != "waiting":
+                adapter()
+            kept = {"found": self._state.get("found", [])}
+            self._state = kept | {"step": step}
+            threading.Thread(
+                target=self._work, args=(work, *arguments), daemon=True
+            ).start()
+        except BaseException:
+            self._lock.release()
+            raise
+
+    def _work(self, work: Any, *arguments: Any) -> None:
+        try:
+            work(*arguments)
+        except ValueError as error:
+            self._failed(str(error))
+        except Exception:
+            logger.exception("The first setup of a camera")
+            self._failed("That did not work")
+        finally:
+            self._lock.release()
+
+    def _failed(self, problem: str) -> None:
+        self._note({"problem": problem, "during": self._state["step"]})
+        self._state = self._state | {"step": "idle", "problem": problem}
+
+    def _note(self, more: dict[str, Any]) -> None:
+        """Keep what was seen. No passwords, and no names of other people's Wi-Fi."""
+        noted = files.read_json(REPORT, [])[-19:]
+        files.write_json(REPORT, [*noted, {"time": round(time.time())} | more])
+
+    def _search(self) -> None:
+        with borrowed() as card:
+            found = search(card)
+        self._note({"found": found})
+        self._state = {"step": "idle", "found": found, "searched": True}
+
+    def _ask(self, camera: dict[str, Any]) -> None:
+        names = [one["name"] for one in targets()]
+        with borrowed() as card:
+            with joined(card, camera["name"], camera["bssid"]) as host:
+                report = tool(action="look", host=host, wanted=names)
+        self._note({"camera": camera["name"], "report": report})
+        can = bool(report["new"] and report["networks"] is not None)
+        self._state = self._state | {
+            "step": "idle",
+            "camera": camera["name"],
+            "report": report,
+            "can": can,
+        }
+
+    def _set_up(
+        self, camera: dict[str, Any], name: str, kind: str, password: str
+    ) -> None:
+        before = self._addresses()
+        target = target_details(kind)
+        with borrowed() as card:
+            with joined(card, camera["name"], camera["bssid"]) as host:
+                self._state = self._state | {"step": "sending"}
+                tool(action="join", host=host, target=target)
+        self._unfinished = (camera["name"], name, kind, password, before)
+        self._finish()
+
+    def _finish(self) -> None:
+        """Give the camera its password. Until then it has one that anybody can look up."""
+        camera, name, kind, password, before = self._unfinished
+        self._state = self._state | {"step": "waiting"}
+        address = self._appeared(camera, kind, before)
+        self._state = self._state | {"step": "claiming"}
+        done = tool(action="claim", host=address, new=password)
+        try:
+            cameras.add_camera(name, address, password, files.load_settings()["mode"])
+        except subprocess.SubprocessError:
+            self._unfinished = (
+                None  # it is in the list, so there is nothing to go on with
+            )
+            raise FirstSetupError(
+                "The camera was added, but recording did not start. Restart this laptop"
+            ) from None
+        self._unfinished = None
+        self._note({"camera": camera, "done": done})
+        self._state = {
+            "step": "idle",
+            "done": done | {"name": name, "address": address},
+        }
+
+    def _addresses(self) -> set[str]:
+        known = set(cameras.list_cameras().values())
+        return known | {one["address"] for one in camera_net.connected()}
+
+    def _appeared(self, setup_name: str, kind: str, before: set[str]) -> str:
+        """The address of the camera that has just joined."""
+        end = setup_name[-4:].lower()
+        until = time.monotonic() + APPEAR_SECONDS
+        while time.monotonic() < until:
+            if kind == "cameras":
+                for one in camera_net.connected():
+                    if one["hardware"].replace(":", "").lower().endswith(end):
+                        return one["address"]
+                new = [
+                    one["address"]
+                    for one in camera_net.connected()
+                    if one["address"] not in before
+                ]
+                # The name may not come from this hardware address.
+                if len(new) == 1 and until - time.monotonic() < APPEAR_SECONDS / 2:
+                    return new[0]
+            else:
+                with contextlib.suppress(ValueError):  # the search did not work
+                    for one in windows.find_cameras([router_wifi.home_network() or ""]):
+                        number = re.sub(r"[^0-9a-f]", "", (one["id"] or "").lower())
+                        if number.endswith(end):
+                            return one["address"]
+            time.sleep(3)
+        raise FirstSetupError(
+            "The camera took the Wi-Fi's name and password, but did not turn up there. "
+            "Leave it on beside this laptop, and press Go on"
+        )
+
+
+first_setup = FirstSetup()

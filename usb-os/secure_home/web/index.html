@@ -258,8 +258,32 @@
       <p class="hint">Frigate's recordings of the Tapo cameras are then 1280 x 720 instead of 1920 x 1080, and plates and faces are read less far away. The clips from the cameras keep their own quality. A change restarts recording, which takes about a minute.</p>
       <p class="error"></p>
     </form>
+    <details id="first-setup" data-on="linux">
+      <summary>Set up a new camera without the Tapo app (new, not yet tried on a real C410)</summary>
+      <p>A new camera makes a Wi-Fi of its own. This laptop joins it with the USB Wi-Fi adapter and gives the camera the name and password of your Wi-Fi. The camera Wi-Fi and the router stay connected. The adapter does not listen for devices or jamming meanwhile.</p>
+      <ol>
+        <li>Charge the camera and put it beside this laptop. Hold its power button for 3 seconds. A light that blinks red and green means it is ready. If it was set up before, hold its reset button for 10 seconds.</li>
+        <li>Press Look for new cameras.</li>
+        <li>Choose the one that ends with the last 4 characters of the MAC address on your camera's label. Never choose another one, because it would get your Wi-Fi password.</li>
+      </ol>
+      <button class="quiet" id="first-look">Look for new cameras</button>
+      <p id="first-state" role="status"></p>
+      <p class="error" id="first-problem"></p>
+      <button class="quiet" id="first-finish" hidden>Go on</button>
+      <table><tbody id="first-found"></tbody></table>
+      <dl id="first-report"></dl>
+      <form id="first-form" hidden>
+        <label>Name <input name="name" placeholder="driveway" pattern="[a-z][a-z0-9_]*" required autocomplete="off"></label>
+        <label>Wi-Fi <select name="target"></select></label>
+        <label id="first-password">New camera password <input name="password" type="password" minlength="8" maxlength="32" autocomplete="new-password"></label>
+        <p class="hint" id="first-password-hint">All cameras share one password, so choose a new one and write it down. If you will also add cameras that were set up with the Tapo app, use your Tapo account's password here.</p>
+        <p class="hint">Without the Tapo app the camera gets no updates from TP-Link.</p>
+        <button>Set up this camera</button>
+        <p class="error"></p>
+      </form>
+    </details>
     <details id="new-camera">
-      <summary>Set up a new camera</summary>
+      <summary>Set up a new camera with the Tapo app</summary>
       <ol>
         <li>Charge the camera, then hold its power button for 3 seconds. A light that blinks red and green means it is ready.</li>
         <li>In the Tapo app, press +, choose the model and follow the steps.</li>

@@ -557,6 +557,60 @@ async function findCameras() {
   search.textContent = "Find cameras";
 }
 
+const FIRST_STEPS = {
+  searching: "Looking for new cameras. This takes about 20 seconds.",
+  asking: "Joining the camera's own Wi-Fi. This takes up to a minute.",
+  sending: "Giving the camera your Wi-Fi. This takes up to a minute.",
+  waiting: "Waiting for the camera on your Wi-Fi. This takes up to 2 minutes.",
+  claiming: "Giving the camera its password.",
+};
+let firstTimer = null;
+
+/** Setting up a camera without the Tapo app. Asks again by itself while it is busy. */
+async function showFirstSetup() {
+  clearTimeout(firstTimer);
+  const { step, found = [], searched, camera, report, can, problem, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
+  const busy = step !== "idle";
+  if (busy) firstTimer = setTimeout(() => showFirstSetup().catch(console.error), 2000);
+  $("#first-look").disabled = busy;
+  $("#first-state").textContent = busy ? FIRST_STEPS[step]
+    : done ? `${done.name} is set up at ${done.address}. The list above shows when it is connected.${done.motion ? "" : " It did not turn on motion detection."}`
+      : searched && !found.length ? "No new camera was found. Its light has to blink red and green. If it does, use the steps with the Tapo app." : "";
+  $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
+  $("#first-finish").hidden = busy || !unfinished;
+  fillTable("#first-found", busy ? [] : found.map(({ name, signal }) => [
+    name,
+    `${signal} dBm`,
+    button("Ask this camera", () => firstStep("/api/first-setup/look", { name })),
+  ]), "");
+  facts("#first-report", busy || !report ? {} : {
+    Camera: camera,
+    Model: report.model ?? "Not told",
+    Firmware: report.firmware,
+    "Setup without the app": can ? "Looks possible" : "Not possible with this camera. Use the steps with the Tapo app",
+    "Sees your Wi-Fi": Object.entries(report.sees).map(([name, seen]) => `${name}: ${seen ? "yes" : "no"}`).join(", "),
+  });
+  const form = $("#first-form");
+  form.hidden = busy || !can;
+  if (changed("first-targets", targets)) {
+    form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
+      new Option(kind === "router" ? `${name} (your router, may not work if hidden)` : `${name} (this laptop)`, kind)));
+  }
+  form.dataset.camera = camera ?? "";
+  form.elements.password.required = !saved;
+  for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
+}
+
+async function firstStep(path, body) {
+  $("#first-problem").textContent = "";
+  try {
+    await post(path, body);
+    await showFirstSetup();
+  } catch (problem) {
+    $("#first-problem").textContent = problem.message;
+  }
+}
+
 function showUpdate({ step, installed, last, problem, version, percent, doing }) {
   $("#update-version").textContent = installed ? `This computer has version ${installed}.` : "";
   $("#update-last").hidden = !last.state;
@@ -1042,6 +1096,18 @@ for (const box of document.querySelectorAll("#ai input")) {
   });
 }
 $("#find-cameras").addEventListener("click", findCameras);
+$("#first-look").addEventListener("click", () => firstStep("/api/first-setup/look", {}));
+$("#first-finish").addEventListener("click", () => firstStep("/api/first-setup/finish", {}));
+$("#first-setup").addEventListener("toggle", () => {
+  if ($("#first-setup").open) showFirstSetup().catch(console.error);
+});
+onSubmit($("#first-form"), async ({ name, target, password }) => {
+  await post("/api/first-setup/start", {
+    camera: $("#first-form").dataset.camera, name: name.value, target: target.value, password: password.value,
+  });
+  password.value = "";
+  await showFirstSetup();
+});
 $("#app-settings").addEventListener("click", () => window.secureHome?.openSettings());
 $("#alert").addEventListener("click", () => open("watch"));
 $("#go-silent").addEventListener("click", () => setSilent(true).catch(console.error));

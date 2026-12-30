@@ -46,6 +46,7 @@ from . import (
     windows,
 )
 from .away import away
+from .first_setup import first_setup, give_back
 from .live import LiveError, LiveProxy
 from .lock import Locked, lock
 from .motion_live import WAIT_SECONDS, MotionLive
@@ -576,6 +577,7 @@ READ = {
     "/api/cameras/quality": quality,
     "/api/camera-network": camera_network,
     "/api/router-wifi": on_laptop_only(router_wifi.view),
+    "/api/first-setup": on_laptop_only(first_setup.view),
     "/api/incidents": incidents_view.view,
     "/api/phones": connected_phones,
     "/api/away": away.view,
@@ -609,6 +611,9 @@ CHANGE = {
     "/api/camera-network/internet": set_camera_internet,
     "/api/router-wifi/connect": on_laptop_only(router_wifi.connect),
     "/api/router-wifi/disconnect": on_laptop_only(router_wifi.disconnect),
+    "/api/first-setup/look": on_laptop_only(first_setup.look),
+    "/api/first-setup/start": on_laptop_only(first_setup.set_up),
+    "/api/first-setup/finish": on_laptop_only(first_setup.finish),
     "/api/motion-live": set_motion_live,
     "/api/alert-hours": set_alert_hours,
     "/api/alert-test": test_alert,
@@ -864,6 +869,7 @@ def main() -> None:
     threading.Thread(target=moved.run, daemon=True).start()
     if not files.on_windows():
         threading.Thread(target=mains_watch.run, daemon=True).start()
+        threading.Thread(target=give_back, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 
