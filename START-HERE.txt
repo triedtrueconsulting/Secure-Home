@@ -48,24 +48,30 @@ AFTERWARDS, on the System page (its parts are at the top):
 
 2. THE TRUENAS (secure-home.yaml)
 
-  One app: alerts and cameras in a browser, the tunnel for phones, and a second copy of
-  every clip. Nothing in the file has to be changed.
+  One app: it runs the cameras by itself, so that the laptop can be off, and shows alerts
+  and video in a browser and on phones. The cameras have to be on the same router as the
+  TrueNAS. Nothing in the file has to be changed. This is new and was not yet tried on a
+  real TrueNAS or with real cameras.
   a. Apps > Discover Apps > three-dot menu next to Custom App > Install via YAML.
      Name it secure-home and paste the whole text of the file. This needs TrueNAS 24.10
      or newer.
   b. Open https://<address of the TrueNAS>:8792. The browser warns about the
      certificate, because the app makes its own. Continue anyway.
-  c. On the laptop: System > Alerts and phone > Connect a phone. Enter that code and the
-     laptop's address on the page, and choose a password.
-  d. On the page, open Settings to see the code for the copies. Enter it on the laptop
-     under System > TrueNAS.
+  c. Choose "This TrueNAS". Enter the code from the app's log (Apps > secure-home >
+     Workloads > logs of "center") and choose a password. It then downloads its camera
+     program, which takes a few minutes.
+  d. A camera only works with one computer at a time. If the laptop has cameras now,
+     remove them there first, under System > Cameras.
+  e. On the page press Control center, then add your cameras under System > Cameras. It
+     finds them on your router. You need the password of your Tapo account.
   Reserve the addresses of the laptop and the TrueNAS in your router.
   Deleting the app deletes its copies of the clips. Editing or updating it doesn't.
 
   IF AN OLDER ONE IS INSTALLED
   - secure-home-command-center: don't install a second one. Choose Edit on that app,
-    replace all of its text with the new one and save. Password and laptop stay
-    connected.
+    replace all of its text with the new one and save. Password and phones stay.
+  - secure-home: do the same. Then open Settings on the page and choose "Let this
+    TrueNAS run the cameras", and go on with step d.
   - secure-home-copies: delete that app first. Its clips stay in their dataset.
 
 3. THE PHONE (secure-home.apk)
@@ -81,6 +87,7 @@ AFTERWARDS, on the System page (its parts are at the top):
 
 4. PLATES AND FACES (secure-home-plates-faces.yaml), optional
 
+  For now this only works while the laptop runs the cameras, not the TrueNAS.
   Do this once part 2 runs well. It downloads several GB. The laptop needs this version
   (part 1).
   a. Install it like part 2, under the name secure-home-plates-faces.

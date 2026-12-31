@@ -8,7 +8,7 @@
 | File | For |
 |---|---|
 | `secure-home.iso` (made in step 3) | the ASUS laptop |
-| `secure-home.yaml` | TrueNAS: alerts and cameras in a browser, phones, and a second copy of every clip |
+| `secure-home.yaml` | TrueNAS: runs the cameras, so that the laptop can be off, with alerts and video in a browser and on phones |
 | `secure-home.apk` | the Android phone |
 | `secure-home-plates-faces.yaml` | TrueNAS: plates and faces, optional |
 
@@ -17,5 +17,7 @@
 The installer is a download of its own: [Windows installer 1.4.3 (ZIP)](https://github.com/triedtrueconsulting/secure-home/archive/b88dffc13a53a1f12868aabb0b3af5d7a70f0fd0.zip), about 440 MB. Extract it like the other one and open `make-windows.bat`. It makes `Secure-Home-Setup-1.4.3.exe`. `START-HERE-WINDOWS.txt` has the next steps. It also updates an older version, and recordings and settings stay.
 
 ## TrueNAS or phone only
+
+The `station` folder holds the camera program that the TrueNAS app downloads by itself. You don't need to open it.
 
 For the TrueNAS or the phone alone, open that file above and copy or download just that one.
