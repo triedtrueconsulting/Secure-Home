@@ -31,7 +31,7 @@ CLOCK_JUMP_SECONDS = 3600
 # A camera that has been silent for this long is tried in a way that wakes it, and then
 # less and less often. One that answers in its sleep is never woken for this.
 SILENT_SECONDS = 120
-KNOCK_MINUTES = (0, 5, 10, 20, 30)
+KNOCK_MINUTES = (0, 1, 5, 10, 20, 30)
 OFFLINE_KNOCKS = 2
 # After one that never answers in its sleep turned out to be there
 KNOCK_AGAIN_MINUTES = 60

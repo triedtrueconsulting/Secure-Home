@@ -183,7 +183,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(503, explain=str(error))
             else:
                 logger.warning("Live view failed: %r", error)
-                self.send_error(502, explain="The camera did not answer")
+                text = "The camera did not answer"
+                if isinstance(error, OSError):
+                    text += ". If it is asleep, its Wi-Fi may be too weak to wake it"
+                self.send_error(502, explain=text)
 
     def _send_video(self, player: Player) -> None:
         self.send_response(200)

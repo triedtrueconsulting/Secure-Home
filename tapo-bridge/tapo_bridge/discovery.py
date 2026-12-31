@@ -49,11 +49,17 @@ def ask(host: str, timeout: float = 1) -> Status | None:
     """Return the camera's status, or None if it gives no usable answer."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as connection:
-            connection.settimeout(timeout)
+            connection.settimeout(timeout / 2)
             # Connecting makes the system drop packets from anyone else.
             connection.connect((host, PORT))
-            connection.send(build_question())
-            answer = json.loads(connection.recv(65535)[HEADER.size :])
+            question = build_question()
+            connection.send(question)
+            try:
+                data = connection.recv(65535)
+            except TimeoutError:  # one of the two got lost, or it is only slow
+                connection.send(question)
+                data = connection.recv(65535)
+            answer = json.loads(data[HEADER.size :])
     except (OSError, ValueError):
         return None
     sleeping = find_value(answer, "sleep")
@@ -74,5 +80,5 @@ def ask_twice(host: str) -> Status | None:
     status = ask(host)
     if status and not status.sleeping:
         time.sleep(0.25)
-        return ask(host)
+        return ask(host) or status
     return status

@@ -25,7 +25,7 @@ ASLEEP, AWAKE = Status(True, 80), Status(False, 80)
 
 
 class TestDiscovery(unittest.TestCase):
-    def ask_fake_camera(self, answer: bytes | None):
+    def ask_fake_camera(self, answer: bytes | None, lost: int = 0):
         """Ask a UDP socket that checks the question and gives a fixed answer."""
         camera = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.addCleanup(camera.close)
@@ -33,7 +33,8 @@ class TestDiscovery(unittest.TestCase):
         questions = []
 
         def respond():
-            question, sender = camera.recvfrom(65535)
+            for _ in range(lost + 1):
+                question, sender = camera.recvfrom(65535)
             questions.append(question)
             if answer is not None:
                 camera.sendto(answer, sender)
@@ -56,6 +57,19 @@ class TestDiscovery(unittest.TestCase):
         unsigned = question[:12] + bytes.fromhex("5A6B7C8D") + question[16:]
         self.assertEqual(int.from_bytes(question[12:16]), binascii.crc32(unsigned))
         RSA.import_key(json.loads(question[16:])["params"]["rsa_key"])
+
+    def test_a_lost_question_is_asked_again(self):
+        answer = b"\0" * 16 + b'{"sleep": false}'
+        self.assertEqual(self.ask_fake_camera(answer, 1)[0], Status(False, None))
+
+    def test_awake_stands_when_the_second_answer_is_lost(self):
+        for second, expected in ((None, AWAKE), (ASLEEP, ASLEEP), (AWAKE, AWAKE)):
+            with (
+                self.subTest(second),
+                patch.object(discovery, "ask", side_effect=[AWAKE, second]),
+                patch("time.sleep"),
+            ):
+                self.assertEqual(discovery.ask_twice("10.0.0.2"), expected)
 
     def test_useless_answers(self):
         for answer in (None, b"", b"\0" * 16 + b"{}", b"\0" * 16 + b"\xff\xfe"):
@@ -192,6 +206,46 @@ class TestWatching(unittest.TestCase):
         self.assertFalse(self.watcher.works(40))
 
 
+class TestSilentInItsSleep(unittest.TestCase):
+    """A camera that only answers while it is awake."""
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.status, self.told = None, []
+        self.watcher = Watcher(
+            "barn", lambda: self.status, lambda: self.told.append(self.now)
+        )
+        self.used = None
+
+    def go(self, start, end):
+        for self.now in range(start, end, 2):
+            told = len(self.told)
+            self.watcher.look(self.now, self.used)
+            if len(self.told) > told:
+                self.used = self.now + 15  # what a recording takes
+
+    def test_long_motion_is_recorded_again(self):
+        self.go(0, 20)
+        self.assertEqual(self.told, [])
+        self.status = AWAKE
+        self.go(20, 80)
+        self.assertEqual(self.told[0], 20)
+        self.assertGreaterEqual(len(self.told), 2)
+        self.status = None
+        self.go(80, 100)
+        self.assertFalse(self.watcher.in_motion)
+        self.assertIsNotNone(self.watcher.motion_ended)
+
+    def test_one_that_never_sleeps_does_not_record_for_ever(self):
+        self.go(0, 20)
+        self.status = AWAKE
+        self.go(20, 700)
+        told = len(self.told)
+        self.go(700, 3000)
+        self.assertEqual(len(self.told), told)
+
+
 class TestOnline(unittest.TestCase):
     """Whether the camera is there, found out without waking one that answers."""
 
@@ -237,7 +291,7 @@ class TestOnline(unittest.TestCase):
     def test_offline_and_back(self):
         self.go(1)
         self.status, self.there = None, False
-        self.go(3)
+        self.go(2.5)
         self.assertTrue(self.collector.online)
         self.go(6)
         self.assertFalse(self.collector.online)
