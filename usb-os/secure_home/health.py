@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 HISTORY = files.STATE / "health.jsonl"
 TOLD = files.RUN / "health.json"
 LOOK_SECONDS = 60
+AGAIN_SECONDS = 15
 KEEP_LINE_SECONDS = 600
 HISTORY_SECONDS = 7 * 24 * 3600
 TRIM_SECONDS = 24 * 3600
@@ -527,18 +528,22 @@ class HealthWatch:
 
     def run(self) -> None:
         while True:
+            bridge = None
             try:
-                self.look(time.time())
+                bridge = self.look(time.time())
             # One odd answer from a device must not end the watching.
             except Exception:
                 logger.exception("Could not check the health")
-            time.sleep(LOOK_SECONDS)
+            # Right after a start it only needs a few seconds more.
+            time.sleep(AGAIN_SECONDS if bridge is None else LOOK_SECONDS)
 
-    def look(self, now: float) -> None:
+    def look(self, now: float) -> dict[str, Any] | None:
+        """Check everything once. Returns what the bridge said, or None."""
         bridge = self._bridge()
         self._latest = self._judge(bridge, now)
         self._keep(bridge or {}, now)
         self._tell(self._latest, now)
+        return bridge
 
     def _judge(self, bridge: dict[str, Any] | None, now: float) -> dict[str, Any]:
         full = files.load_settings()["mode"] == "full"
@@ -590,7 +595,12 @@ class HealthWatch:
             logger.info("%s", message["title"])
             if message["urgent"]:
                 alerts.wake()
-            alerts.send(message["title"], message["text"], urgent=message["urgent"])
+            alerts.send(
+                message["title"],
+                message["text"],
+                urgent=message["urgent"],
+                camera=key.partition("/")[0] or None,
+            )
         for key, known in list(self._told.items()):
             gone = now - known["last"]
             # What was never said needs no pause, and a corrected clock starts over.

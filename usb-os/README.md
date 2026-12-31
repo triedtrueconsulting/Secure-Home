@@ -109,8 +109,11 @@ To put a camera on a hidden network, choose [Other Network](https://www.tapo.com
 - The calls were published for a [TC70](https://github.com/kennedn/tapo-onboarding) and a [C217](https://github.com/themacadocious/tapo-cloudless-setup). It has not been tried on a C410, or on any real camera. Whether one without a Tapo account records and wakes up for motion as usual is not known.
 - All 2.4 GHz networks in range are shown, because a camera may use another name. Only an open one near the laptop that you choose is joined, and it gets your Wi-Fi only after it answered like a new camera. Compare its last 4 characters with the label of your camera: whoever makes that network gets your Wi-Fi password and the camera password.
 - If no name fits, turn the camera off, search, turn it on and search again. Networks that were not there before are marked.
-- The router can be chosen once the laptop itself is connected to it under **Your router's Wi-Fi**. A camera may refuse a hidden network. The laptop's own camera Wi-Fi is the safer choice.
+- The router can be chosen once the laptop itself is connected to it, by Wi-Fi or cable. With a cable, you type the name and password of the router's Wi-Fi.
+- A camera may refuse a hidden network. The page then says what to change: show the name of the router's 2.4 GHz Wi-Fi during the setup, or use the Tapo app.
 - What was seen is kept in `/var/lib/secure-home/first-setup.json`, without passwords.
+
+**If all cameras use the router**, turn off the laptop's own camera Wi-Fi with **Turn off** under **The Wi-Fi this laptop makes**. It stays off after a restart and an update, and **Turn on** brings it back with the same name and password. Cameras that still use it stop recording until they are moved, so the page asks first.
 
 What happens depends on the Wi-Fi cards, and the page says which applies before you connect:
 
@@ -209,6 +212,14 @@ It notices attacks but cannot stop them. A wired camera at the most important pl
 Names and addresses of other people's networks are compared in memory and never saved. Log entries are deleted together with the visits, after 14 days unless you change it.
 
 For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
+
+## Let a TrueNAS run the cameras
+
+If a TrueNAS is always on, it can notice movement, record and alert by itself, so that this computer can be off. The cameras have to be on your router, not on this computer's own Wi-Fi. Install the [TrueNAS app](../truenas/command/README.md) first. Then open **System > TrueNAS > Let the TrueNAS run the cameras** and enter its address and a code from its page.
+
+Until the TrueNAS has taken over every camera, this computer goes on recording. After that it no longer connects to them, because a camera only takes one connection. It gets their clips, movement and live video from the TrueNAS, so everything here works as before, and it passes the alerts of its own sensors on. Cameras that you add or remove here are added or removed there.
+
+**Stop** ends that. If the TrueNAS still runs the cameras, they are removed here. If you turned that off on its page before, this computer runs them again.
 
 ## Copies on a TrueNAS
 

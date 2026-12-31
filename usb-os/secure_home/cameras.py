@@ -24,6 +24,8 @@ CPU_INFO = Path("/proc/cpuinfo")
 MAX_CAMERAS = 3
 # Space for played clips. In Lite mode they are the only recordings.
 CLIPS_GB = {"lite": 12}
+# The TrueNAS app says how much it may use.
+NAS_GB = 100
 # Picture quality of a Tapo camera: always the best, the camera's smaller picture only
 # while its battery is low, or always the smaller one. The bridge knows the same words.
 QUALITIES = ("full", "auto", "low")
@@ -110,6 +112,9 @@ def set_quality(name: str, quality: str, mode: str) -> None:
         raise CameraError("Choose one of the qualities in the list")
     if chosen[name] == quality:
         return
+    if files.NAS_RUNS.exists():
+        _on_nas("quality", {"name": name, "quality": quality})
+        return
     _save(list_cameras(), mode, chosen | {name: quality})
     _restart([collector()])
 
@@ -184,6 +189,9 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
     if "\n" in password:
         raise CameraError("The password cannot contain a line break")
 
+    if files.NAS_RUNS.exists():
+        _on_nas("add", {"name": name, "host": host, "password": password})
+        return
     if password:
         escaped = re.sub(r'([\\"$`])', r"\\\1", password)
         files.write_text(files.TAPO_PASSWORD, f'TAPO_PASSWORD="{escaped}"\n')
@@ -198,6 +206,9 @@ def remove_camera(name: str, mode: str) -> None:
     cameras = list_cameras()
     if cameras.pop(name, None) is None:
         raise CameraError("There is no camera with that name")
+    if files.NAS_RUNS.exists():
+        _on_nas("remove", {"name": name})
+        return
     # Another camera may get the same name later.
     ids = files.read_json(files.CAMERA_IDS, {})
     if ids.pop(name, None):
@@ -206,6 +217,20 @@ def remove_camera(name: str, mode: str) -> None:
     if mode == "full":
         _edit_frigate(lambda config: _remove_from_frigate(config, name))
     restart_services(mode)
+
+
+def _on_nas(what: str, body: dict[str, str]) -> None:
+    from .handover import handover  # needs this module itself
+
+    handover.change(what, body)
+
+
+def replace(cameras: dict[str, str], quality: dict[str, str]) -> bool:
+    """Take over the list of the TrueNAS. Whether that changed anything."""
+    if cameras == list_cameras() and quality == qualities():
+        return False
+    _save(cameras, "lite", quality)
+    return True
 
 
 def move(moves: dict[str, tuple[str, str]], mode: str) -> None:
@@ -284,7 +309,7 @@ def _restart(services: list[str]) -> None:
 def _save(
     cameras: dict[str, str], mode: str, quality: dict[str, str] | None = None
 ) -> None:
-    quality = quality or qualities()
+    quality = qualities() if quality is None else quality
     if not cameras:
         files.TAPO_CONFIG.unlink(missing_ok=True)
         return
@@ -304,6 +329,9 @@ def _save(
     }
     if mode in CLIPS_GB:
         config["max_gb"] = CLIPS_GB[mode]
+    if files.on_nas():
+        config["max_gb"] = files.read_json(files.NAS, {}).get("max_gb", NAS_GB)
+        config["retain_days"] = files.read_json(files.NAS, {}).get("keep_days", 30)
     if files.way_to_run(files.load_settings()) == "helped":
         config["show_at_once"] = True
     if files.on_windows():

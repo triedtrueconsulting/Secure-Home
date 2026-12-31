@@ -1,0 +1,15 @@
+#!/usr/local/bin/python3 -I
+"""Passes the few requests that Secure-Home makes of systemd on to supervise.py."""
+
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as link:
+    link.settimeout(30)
+    link.connect("/run/secure-home-orders.sock")
+    link.sendall(json.dumps(sys.argv[1:]).encode() + b"\n")
+    answer = link.makefile().read()
+print(answer)
+if sys.argv[1:2] == ["is-active"] and answer != "active":
+    sys.exit(3)

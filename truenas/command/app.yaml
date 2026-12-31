@@ -1,5 +1,5 @@
-# Secure Home for TrueNAS: alerts and cameras in a web browser, copies of the clips,
-# and an encrypted tunnel for phones.
+# Secure Home for TrueNAS: runs the cameras or shows those of the laptop, with alerts in
+# a web browser, copies of the clips and an encrypted tunnel for phones.
 # Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
 # Nothing has to be changed. Then open https://<address of the TrueNAS>:8792
 services:
@@ -14,10 +14,11 @@ services:
       - shared:/shared
     environment: { RUN: center }
     ports:
-      # Both are encrypted. The page asks for a password, and the phone app for a
+      # All are encrypted. The pages ask for a password, and the phone app for a
       # code. Never open them to the internet: that is what the tunnel is for.
       - 8792:8792
       - 8790:8790
+      - 8793:8793
     # It needs little. Movies and other apps go first.
     cpu_shares: 256
     mem_limit: 256m
@@ -41,6 +42,38 @@ services:
         runpy.run_path("/tmp/app.zip", run_name="__main__")
       - |
         @PROGRAM@
+  # Runs the cameras on this TrueNAS, so that the laptop can be off. Does nothing until
+  # you turn it on from the page. Then it downloads its program, about 100 MB, once.
+  station:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    environment:
+      RUN: station
+      RECORDINGS_GB: "100" # never use more than this for recordings
+      RECORDINGS_DAYS: "30" # delete recordings after this many days
+      # The program, and proof that it is the one that belongs to this text
+      PACKAGE: "@PACKAGE@"
+      PACKAGE_SHA256: "@SHA256@"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro # for the night hours
+      - code:/code
+      - station-state:/state
+      - recordings:/srv/secure-home
+      - shared:/shared
+    # No "ports" on purpose. Everything goes through the page and its password.
+    cpu_shares: 768
+    mem_limit: 768m
+    pids_limit: 400
+    cap_drop: [ALL]
+    # To run each program as the user it needs, and to look after their files
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=64m", "/run:size=16m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    command: *program
   # Keeps a second copy of the clips, in case somebody takes the laptop. The laptop can
   # add clips and nothing else. They are deleted together with this app. To keep them
   # in a dataset instead, change both "copies:/" to a path such as "/mnt/tank/clips:/".
@@ -75,7 +108,7 @@ services:
     command: *program
   # For phones and computers away from home: an encrypted tunnel (Tailscale) that only
   # your own devices can use. It does nothing until you turn it on from the page, and
-  # passes on the two ports above and nothing else.
+  # passes on the ports of the page above and nothing else.
   tunnel:
     image: tailscale/tailscale:stable
     restart: unless-stopped
@@ -95,7 +128,7 @@ services:
       - -c
       - |
         umask 077
-        echo '{"TCP": {"8790": {"TCPForward": "center:8790"}, "8792": {"TCPForward": "center:8792"}}}' >/tmp/serve.json
+        echo '{"TCP": {"8790": {"TCPForward": "center:8790"}, "8792": {"TCPForward": "center:8792"}, "8793": {"TCPForward": "center:8793"}}}' >/tmp/serve.json
         exec /usr/local/bin/containerboot
     # Tells the page how the tunnel is doing. An unused sign-in link gets old, so a
     # tunnel that nobody signed in starts again after an hour with a new one.
@@ -127,6 +160,9 @@ volumes:
   tunnel-state:
   copies:
   copies-state:
+  code:
+  station-state:
+  recordings:
   # A fixed name, because the app for plates and faces uses it too.
   shared:
     name: secure-home-shared

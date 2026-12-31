@@ -1,0 +1,32 @@
+#!/usr/local/bin/python3 -I
+"""The one question that the Tapo bridge has for ffprobe, answered with ffmpeg.
+
+The packaged ffmpeg comes without ffprobe. The last word is the video's file.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+path = sys.argv[-1]
+text = subprocess.run(
+    ["ffmpeg", "-nostdin", "-hide_banner", "-i", path], capture_output=True, text=True
+).stderr
+lasts = re.search(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", text)
+size = re.search(r"Video: .*?\b(\d{2,5})x(\d{2,5})\b", text)
+if not lasts or not size:
+    sys.exit(1)
+hours, minutes, seconds = lasts.groups()
+print(
+    json.dumps(
+        {
+            "streams": [{"width": int(size[1]), "height": int(size[2])}],
+            "format": {
+                "duration": str(int(hours) * 3600 + int(minutes) * 60 + float(seconds)),
+                "size": str(os.path.getsize(path)),
+            },
+        }
+    )
+)

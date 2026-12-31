@@ -176,7 +176,8 @@ def connect(
         link.sock.settimeout(timeout)
     except OSError as error:
         link.close()
-        raise NoAnswer("The laptop doesn't answer") from error
+        who = "camera program" if address == cameras.HOST else "laptop"
+        raise NoAnswer(f"The {who} doesn't answer") from error
     except NoAnswer:
         link.close()
         raise
@@ -276,6 +277,27 @@ class Laptop:
         extras.tell_address(link["address"])
         self._look.set()
 
+    def forget(self) -> None:
+        """No laptop, until another one is connected."""
+        with self.changed:
+            self.link = None
+            self._saved.unlink(missing_ok=True)
+            self._home = {"cameras": [], "recordings": []}
+            self._gone = self._connected = False
+            self._problem = None
+            self._change()
+        extras.tell_address(None)
+
+    @property
+    def _who(self) -> str:
+        here = self.link and self.link["address"] == cameras.HOST
+        return "camera program" if here else "laptop"
+
+    def say(self, title: str, text: str, **more: Any) -> None:
+        """An alert of this page itself, or of a laptop that adds its sensors."""
+        with self.changed:
+            self._add(title, text, **more)
+
     def _change(self) -> None:
         self.revision += 1
         self.changed.notify_all()
@@ -285,10 +307,11 @@ class Laptop:
             return {
                 "time": time.time(),
                 "address": self.link["address"] if self.link else None,
+                "here": self._who != "laptop",
                 "connected": self._connected,
                 "gone": self._gone,
                 "heard": self._heard[1],
-                "problem": self._problem,
+                "problem": self._problem and self._problem.replace("laptop", self._who),
                 "silent": self.silent,
                 "alerts": self._alerts[-50:][::-1],
                 **self._home,
@@ -435,9 +458,9 @@ class Laptop:
         self._heard = (time.monotonic(), time.time())
         if self._gone:
             self._gone = False
-            self._add("The laptop answers again", "", quiet=True)
+            self._add(f"The {self._who} answers again", "", quiet=True)
         if not self._connected:
-            print("Connected to the laptop")
+            print(f"Connected to the {self._who}")
             self._connected, self._problem = True, None
             self._look.set()
             self._change()
@@ -494,10 +517,14 @@ class Laptop:
             if self.link is None or self._gone or quiet_for < GONE_SECONDS:
                 return
             self._gone = True
+            reason = (
+                "It may have lost its power or its Wi-Fi, or somebody switched it off."
+            )
+            if self._who != "laptop":
+                reason = "Restart the app on the TrueNAS."
             self._add(
-                "The laptop stopped answering",
-                "It may have lost its power or its Wi-Fi, or somebody switched it off. "
-                "Until it answers, no camera alerts arrive here.",
+                f"The {self._who} stopped answering",
+                f"{reason} Until it answers, no camera alerts arrive here.",
                 urgent=True,
                 quiet=self.silent,
             )
@@ -774,7 +801,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/live-problem":
             self._send_json(200, {"problem": self.server.laptop.live_problem})
         elif self.path == "/api/extras":
-            self._send_json(200, extras.view())
+            view = extras.view() | {"station": self.server.station.view()}
+            self._send_json(200, view)
         elif self.path == "/api/copies":
             self._send_json(200, extras.days())
         elif self.path.startswith("/api/copies/"):
@@ -837,6 +865,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_welcome()
         elif self.path == "/api/laptop":
             self._change_laptop(body)
+        elif self.path == "/api/station":
+            self._change_station(body)
         elif self.path == "/api/phones/code":
             self.server.phones.make_code()
             self._send_json(200, self.server.phones.view())
@@ -853,6 +883,9 @@ class Handler(BaseHTTPRequestHandler):
         has to be the same laptop, so nobody can take over this page with another one.
         """
         password = self.server.door.check_new(body.get("password"))
+        if body.get("here"):
+            self._set_up_here(password, str(body.get("code", "")))
+            return
         address, code = laptop_address(body.get("address")), str(body.get("code", ""))
         self.server.door.count(self.client_address[0])
         with self.server.pairing:
@@ -866,8 +899,35 @@ class Handler(BaseHTTPRequestHandler):
         print("The password was set, with a code from the laptop")
         self._send_welcome()
 
+    def _set_up_here(self, password: str, code: str) -> None:
+        """Without the laptop. Only the owner of the TrueNAS can read the app's log."""
+        self.server.door.count(self.client_address[0])
+        plain = "".join(filter(str.isalnum, code)).upper()
+        if not hmac.compare_digest(plain.encode(), self.server.log_code.encode()):
+            raise Refused(403, "That code is not right")
+        if not self.server.door.is_set:
+            self.server.station.turn_on(self._own_host())
+        self.server.door.set(password)
+        self.server.door.forgive(self.client_address[0])
+        self.server.new_log_code()
+        self._send_welcome()
+
+    def _own_host(self) -> str:
+        """The address that the browser used, which is on the cameras' network."""
+        return self.headers.get("Host", "").rpartition(":")[0]
+
+    def _change_station(self, body: dict[str, Any]) -> None:
+        with self.server.pairing:
+            if body.get("on") is True:
+                self.server.station.turn_on(self._own_host())
+            elif body.get("on") is False:
+                self.server.station.turn_off()
+        self._send_json(200, self.server.station.view())
+
     def _change_laptop(self, body: dict[str, Any]) -> None:
         """Its new address, or with a code, a new connection."""
+        if self.server.station.on:
+            raise Refused(400, "This TrueNAS runs the cameras. Turn that off first")
         address, code = laptop_address(body.get("address")), str(body.get("code", ""))
         laptop = self.server.laptop
         with self.server.pairing:
@@ -1073,12 +1133,20 @@ class Center(Server):
         }
         self.door = Door(state)
         self.laptop = Laptop(state)
+        self.station = cameras.Station(state, self.laptop)
+        self.new_log_code()
         self.cache = Cache(state / "clips")
         self.pairing = threading.Lock()
         self.phones = phone_service.Phones(
             state, phone_service.fingerprint(certificate)
         )
         super().__init__(address, Handler, encryption)
+
+    def new_log_code(self) -> None:
+        letters = phone_service.LETTERS
+        self.log_code = "".join(secrets.choice(letters) for _ in range(12))
+        shown = "-".join(re.findall("....", self.log_code))
+        print(f"Code to start without the laptop, or for a forgotten password: {shown}")
 
 
 def make_certificate(folder: Path) -> Path:
@@ -1105,11 +1173,14 @@ def main() -> None:
     center = Center(("", PORT), STATE)
     center.laptop.start()
     phones = phone_service.PhoneServer(("", phone_service.PORT), center)
-    threading.Thread(target=phones.serve_forever, daemon=True).start()
+    dashboard = cameras.DashboardServer(("", cameras.PORT), center)
+    for work in (phones.serve_forever, dashboard.serve_forever, center.station.run):
+        threading.Thread(target=work, daemon=True).start()
     print(f"Ready. Open https://<address of this TrueNAS>:{PORT} in a browser")
     center.serve_forever()
 
 
 # At the end, because these parts build on this one
+import cameras
 import extras
 import phone_service

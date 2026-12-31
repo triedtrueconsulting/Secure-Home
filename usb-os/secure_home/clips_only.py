@@ -10,13 +10,17 @@ import signal
 import sys
 import threading
 
+from tapo_bridge import clips
 from tapo_bridge.__main__ import PORT, make_server, set_up_camera
 from tapo_bridge.clips import ClipStore
 from tapo_bridge.config import ConfigError, load_config
 from tapo_bridge.motion import MotionBoard
 from tapo_bridge.traffic import WifiTraffic
 
-from . import files
+from . import files, nas_cameras
+
+# A TrueNAS has other things on the same drives, and gets slow when they are full.
+NAS_FREE_BYTES = 5_000_000_000
 
 
 class KeepingStore(ClipStore):
@@ -33,10 +37,17 @@ def main() -> None:
         config = load_config(files.TAPO_CONFIG)
     except (ConfigError, OSError) as error:
         sys.exit(f"Settings problem: {error}")
-    password = os.environ["TAPO_PASSWORD"]
+    if files.on_nas():
+        clips.MIN_FREE_BYTES = NAS_FREE_BYTES
     stopping = threading.Event()
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signal_number, lambda *_: stopping.set())
+    if files.NAS_RUNS.exists():
+        stores = {name: KeepingStore(files.CLIPS / name) for name in config.cameras}
+        most = config.max_bytes_per_camera
+        nas_cameras.serve(PORT, stores, most, config.retain_days, stopping)
+        return
+    password = os.environ["TAPO_PASSWORD"]
     board = MotionBoard()
     traffic = WifiTraffic()
     stores, parts = {}, {}

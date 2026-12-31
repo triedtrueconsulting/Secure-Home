@@ -154,7 +154,7 @@ function reveal(selector) {
 /** Where a camera is added, with the first way open. */
 async function addCamera() {
   const loaded = reveal("#add");
-  $(status?.windows ? "#new-camera" : "#first-setup").open = true;
+  $(status?.windows || status?.nas ? "#new-camera" : "#first-setup").open = true;
   $("#add").scrollIntoView({ block: "start" });
   await loaded;
   $("#add").scrollIntoView({ block: "start" }); // the list above has grown
@@ -299,7 +299,10 @@ function showWall(before) {
       ? "The other computer's cameras are on the Recordings page."
       : status.mode === "full" && status.frigate !== "running"
         ? "Frigate is not ready yet."
-        : welcome({ addCamera, connectPhone: () => reveal("#phones"), testAlert: () => reveal("#phones") }));
+        : status.nas
+          // Phones connect to the TrueNAS app's first page, which also passes the alerts on.
+          ? welcome({ addCamera, connectPhone: () => window.open(`https://${location.hostname}:8792/`), testAlert: () => post("/api/alert-test", {}), nas: true })
+          : welcome({ addCamera, connectPhone: () => reveal("#phones"), testAlert: () => reveal("#phones") }));
   }
   const { seen } = currentAlert(status, activity);
   showAlert(seen && cameras.some(({ name }) => name === seen.place) ? seen : null);
@@ -510,16 +513,19 @@ async function showSystem() {
   $("#motion-live").hidden = status.motion_live_enabled === undefined;
   $("#motion-live input").checked = Boolean(status.motion_live_enabled);
   const network = await get("/api/camera-network");
-  $("#camera-network").hidden = network.kind === "none";
+  $("#camera-network").hidden = network.kind === "none" && !network.off;
+  showSwitch(network);
   if (network.kind !== "none") showNetwork(network);
-  const router = status.windows ? { state: "off" } : await get("/api/router-wifi");
-  if (!status.windows) showRouter(router, network);
+  const laptop = !status.windows && !status.nas;
+  const router = !laptop ? { state: "off" } : await get("/api/router-wifi");
+  if (laptop) showRouter(router, network);
   showPhones(await get("/api/phones"), network, router);
   showCopies(await get("/api/copies"));
   if (status.mode === "lite") showReader(await get("/api/reader"));
-  if (!status.windows) {
+  if (laptop) {
     showAway(await get("/api/away"));
     showLock(await get("/api/lock"));
+    showNasCameras(await get("/api/nas-cameras"));
     showUpdate(await get("/api/update"));
   }
   const cameras = Object.entries(await get("/api/cameras"));
@@ -662,7 +668,7 @@ let firstTimer = null;
 /** Setting up a camera without the Tapo app. Asks again by itself while it is busy. */
 async function showFirstSetup() {
   clearTimeout(firstTimer);
-  const { step, missing, asked, found = [], new: isNew = [], searched, camera, report, can, problem, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
+  const { step, missing, asked, found = [], new: isNew = [], searched, camera, report, can, problem, router_refused: refused, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
   const busy = step !== "idle";
   if (busy) firstTimer = setTimeout(() => showFirstSetup().catch(console.error), 2000);
   $("#first-look").disabled = busy;
@@ -672,6 +678,7 @@ async function showFirstSetup() {
       : searched && !found.some(({ likely }) => likely) ? "No network has the usual name of a new camera. Its light has to blink red and green. If it does, its network may have another name: turn the camera off, search, turn it on and search again. The new one is marked." : "";
   $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
   $("#first-finish").hidden = busy || !unfinished;
+  $("#first-refused").hidden = busy || !refused;
   fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
     name || "Hidden network",
     likely ? "Probably a new camera" : isNew.includes(bssid) ? "Not there last time" : "",
@@ -692,12 +699,20 @@ async function showFirstSetup() {
   form.hidden = busy || !can;
   if (changed("first-targets", targets)) {
     form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
-      new Option(kind === "router" ? `${name} (your router, may not work if hidden)` : `${name} (this laptop)`, kind)));
+      new Option({ router: `${name} (your router, may not work if hidden)`, other: "Your router (type its Wi-Fi name)" }[kind] ?? `${name} (this laptop)`, kind)));
   }
+  showTarget();
   form.dataset.camera = asked ?? "";
-  $("#first-router-hint").hidden = targets.some(({ kind }) => kind === "router");
+  $("#first-router-hint").hidden = targets.some(({ kind }) => kind !== "cameras");
   form.elements.password.required = !saved;
   for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
+}
+
+function showTarget() {
+  const { target, ssid, wifi_password: password } = $("#first-form").elements;
+  const other = target.value === "other";
+  $("#first-other").hidden = !other;
+  ssid.required = password.required = other;
 }
 
 async function firstStep(path, body) {
@@ -822,6 +837,16 @@ function showCopies({ reports, host, problem, waiting, copied_at: copiedAt, miss
   });
 }
 
+function showNasCameras({ host, done, problem }) {
+  $("#nas-cameras-on").hidden = !host;
+  $("#nas-cameras-connect").hidden = Boolean(host);
+  if (!host) return;
+  const where = `The TrueNAS at ${host}`;
+  $("#nas-cameras-state").textContent = done
+    ? `${where} runs the cameras. This laptop can be off.${problem ? ` But: ${problem}.` : ""}`
+    : `${where} takes over the cameras in a few minutes. Until then, this laptop runs them, so leave it on.${problem ? ` ${problem}.` : ""}`;
+}
+
 const READER = {
   running: "On.",
   starting: "Starting. This takes a minute.",
@@ -842,6 +867,23 @@ function showReader({ server, state, cameras }) {
     "This computer's address": status.address,
     "Has seen something at": cameras.join(", ") || "No camera yet",
   });
+}
+
+/** Off is for a farm where every camera uses the router. */
+function showSwitch({ kind, off, used_by: usedBy = [] }) {
+  const on = kind !== "none";
+  $("#network-on").hidden = !on;
+  // Without this, it is off because the router needs the only Wi-Fi card.
+  $("#network-switch").hidden = !on && !off?.by_owner;
+  $("#network-switch button").textContent = on ? "Turn off" : "Turn on";
+  $("#network-switch").dataset.on = on;
+  $("#network-need").hidden = !on;
+  $("#network-agree").hidden = !usedBy.length;
+  $("#network-switch").elements.agree.required = usedBy.length > 0;
+  $("#network-used").textContent = `Turn it off anyway: ${usedBy.map((name) => name.replaceAll("_", " ")).join(", ")} ${usedBy.length === 1 ? "uses it and stops recording until it is" : "use it and stop recording until they are"} on the router`;
+  if (on) return;
+  $("#new-camera-wifi").textContent = "";
+  if (off) $("#network-state").textContent = off.by_owner ? `Off. ${off.name || "It"} can be turned on again with the same password.` : "Off, because this laptop's Wi-Fi card is used for your router. It comes back when you disconnect there.";
 }
 
 function showNetwork(network) {
@@ -900,11 +942,12 @@ function sleepOrWake() {
 
 async function refresh() {
   status = await get("/api/status");
-  for (const element of document.querySelectorAll("[data-mode]")) {
-    element.hidden = !element.dataset.mode.split(" ").includes(status.mode);
-  }
-  for (const element of document.querySelectorAll("[data-on]")) {
-    element.hidden = (element.dataset.on === "windows") !== Boolean(status.windows);
+  // linux is the laptop. In the Windows app and on a TrueNAS, that system looks after the
+  // Wi-Fi, the power and the sign-in, so those parts are left out.
+  const place = status.nas ? "nas" : status.windows ? "windows" : "linux";
+  for (const element of document.querySelectorAll("[data-mode], [data-on]")) {
+    const { mode = status.mode, on = place } = element.dataset;
+    element.hidden = !mode.split(" ").includes(status.mode) || !on.split(" ").includes(place);
   }
   sleepOrWake();
   showHeader();
@@ -1031,6 +1074,11 @@ $("#network-internet").addEventListener("change", async (event) => {
     error.textContent = problem.message;
   }
 });
+onSubmit($("#network-switch"), async ({ agree }) => {
+  await post("/api/camera-network/switch", { enabled: $("#network-switch").dataset.on !== "true", agree: agree.checked });
+  agree.checked = false;
+  await refresh();
+});
 onSubmit($("#add-camera"), async ({ name, host, password }) => {
   await post("/api/cameras/add", { name: cameraId(name.value), host: host.value, password: password.value });
   $("#add-camera").reset();
@@ -1050,6 +1098,20 @@ $("#reader-stop").addEventListener("click", async () => {
   }
 });
 
+onSubmit($("#nas-cameras-connect"), async ({ host, code }) => {
+  await post("/api/nas-cameras/connect", { host: host.value, code: code.value });
+  $("#nas-cameras-connect").reset();
+});
+$("#nas-cameras-stop").addEventListener("click", async () => {
+  const error = $("#nas-cameras-on .error:last-child");
+  error.textContent = "";
+  try {
+    await post("/api/nas-cameras/disconnect", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
 onSubmit($("#copies-connect"), async ({ host, code }) => {
   await post("/api/copies/connect", { host: host.value, code: code.value });
   $("#copies-connect").reset();
@@ -1202,14 +1264,15 @@ for (const box of document.querySelectorAll("#ai input")) {
   });
 }
 $("#find-cameras").addEventListener("click", findCameras);
+$("#first-form").elements.target.addEventListener("change", showTarget);
 $("#first-look").addEventListener("click", () => firstStep("/api/first-setup/look", {}));
 $("#first-finish").addEventListener("click", () => firstStep("/api/first-setup/finish", {}));
 $("#first-setup").addEventListener("toggle", () => {
   if ($("#first-setup").open) showFirstSetup().catch(console.error);
 });
-onSubmit($("#first-form"), async ({ name, target, password }) => {
+onSubmit($("#first-form"), async ({ name, target, password, ssid, wifi_password: wifiPassword }) => {
   await post("/api/first-setup/start", {
-    camera: $("#first-form").dataset.camera, name: cameraId(name.value), target: target.value, password: password.value,
+    camera: $("#first-form").dataset.camera, name: cameraId(name.value), target: target.value, password: password.value, ssid: ssid.value, wifi_password: wifiPassword.value,
   });
   password.value = "";
   await showFirstSetup();
