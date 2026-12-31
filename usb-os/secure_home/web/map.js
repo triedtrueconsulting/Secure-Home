@@ -279,7 +279,7 @@ function conclusions({ insights, devices }) {
 function problems({ wifi, bluetooth, offline }) {
   const lines = [WIFI_STATES[wifi.state]];
   if (bluetooth.state === "stopped") lines.push("Bluetooth: the sensor isn't running.");
-  else if (bluetooth.problem) lines.push("Bluetooth: not working, see below.");
+  else if (bluetooth.problem) lines.push("Bluetooth: not working, see the Bluetooth part of this page.");
   else if (bluetooth.state === "learning")
     lines.push(`Bluetooth is learning what always stays here, ${Math.floor(bluetooth.learned * 100)}% done. Until then a device it doesn't know is called new, not unknown.`);
   lines.push(...offline.filter(Boolean).map((place) => `${place}: the sensor is offline.`));
@@ -360,7 +360,7 @@ export function drawMap(root, data, actions) {
   const left = make("div", { className: "maps" }, make("div", { className: "figures" }, ...maps), key(),
     make("p", { className: "hint", textContent: "Only the distance from the middle means something. One receiver can't tell direction, so a mark's place around the circle doesn't show where a device is. The line through a mark shows how far off the distance can be." }));
   const right = make("div", { className: "found" }, ...problems(data), list,
-    make("p", { className: "hint", textContent: `Wi-Fi signals weaker than ${minus(data.wifi.weakest)} dBm are left out. You can change that in the Wi-Fi settings below. What you see here about an unknown device is forgotten soon after it leaves. The logs below keep only when it came and how near.` }));
+    make("p", { className: "hint", textContent: `Wi-Fi signals weaker than ${minus(data.wifi.weakest)} dBm are left out. You can change that under Wi-Fi log. What you see here about an unknown device is forgotten soon after it leaves. The logs keep only when it came and how near.` }));
   const map = panel("Devices around you", summary(data), conclusions(data), make("div", { className: "map" }, left, right));
   root.replaceChildren(map, make("div", { className: "map-charts" }, dayChart(data, data.time), channelChart(data.wifi)));
   root.querySelector(".devices").scrollTop = scrolled;

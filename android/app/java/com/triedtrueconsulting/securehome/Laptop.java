@@ -49,7 +49,7 @@ final class Laptop {
     /** The Wi-Fi network. Android would otherwise use cellular when it has no internet. */
     static volatile Network wifi;
 
-    /** Whether the address for away from the farm was the last one that worked. */
+    /** Whether the address for away from home was the last one that worked. */
     static volatile boolean viaAway;
 
     private static SSLSocketFactory pinned;

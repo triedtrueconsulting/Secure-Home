@@ -60,7 +60,7 @@ public final class AlertService extends Service {
     private PowerManager.WakeLock awake;
     private WifiFinder wifi;
 
-    /** Away from the farm: Tailscale or the phone's internet came back, or went. */
+    /** Away from home: Tailscale or the phone's internet came back, or went. */
     private final ConnectivityManager.NetworkCallback internet =
             new ConnectivityManager.NetworkCallback() {
                 @Override

@@ -209,6 +209,6 @@ export function drawViews(root, cameras, none) {
   root.dataset.count = Math.min(cameras.length, 3);
   root.replaceChildren(...(windows.length
     ? windows.map(({ box }) => box)
-    : [make("p", { className: "hint", textContent: none })]));
+    : [typeof none === "string" ? make("p", { className: "hint", textContent: none }) : none]));
   arrange();
 }

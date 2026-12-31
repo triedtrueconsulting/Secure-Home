@@ -73,6 +73,7 @@ PAGES = {
     "/protection.js": ("protection.js", "text/javascript"),
     "/charts.js": ("charts.js", "text/javascript"),
     "/views.js": ("views.js", "text/javascript"),
+    "/welcome.js": ("welcome.js", "text/javascript"),
     "/health.js": ("health.js", "text/javascript"),
     "/sounds.js": ("sounds.js", "text/javascript"),
     "/map.js": ("map.js", "text/javascript"),
