@@ -16,12 +16,51 @@ mkdir -p "$recordings"
 python3 -c 'from secure_home.cameras import ensure_frigate_config as f; f()'
 
 image=$(sed -n 's/^    image: \(ghcr.*\)/\1/p' compose.yml)
-if [ -z "$(docker image ls -q "$image")" ]; then
-  docker pull "$image" | python3 -m secure_home.windows_download "$progress"
+# The same Frigate with what an NVIDIA card needs. It also runs without the card.
+card_image=$image-tensorrt
+have() { [ -n "$(docker image ls -q "$1")" ]; }
+card() { python3 -m secure_home.windows_card "$@"; }
+
+fetch_later=
+if ! have "$image" && ! have "$card_image"; then
+  first=$image
+  if card present && card room; then first=$card_image; fi
+  docker pull "$first" | python3 -m secure_home.windows_download "$progress"
+elif ! have "$card_image" && card present && card room; then
+  # Recording must not wait for this download.
+  fetch_later=yes
 fi
 rm -f "$progress"
 
-compose=(docker compose --progress quiet --env-file /etc/secure-home/frigate.env)
+compose=(docker compose --progress quiet --env-file /etc/secure-home/frigate.env -f compose.yml)
+use=processor
+if have "$card_image"; then
+  image=$card_image
+  printf 'services: {frigate: {image: "%s"}}\n' "$image" >/run/secure-home/compose.image.yml
+  compose+=(-f /run/secure-home/compose.image.yml)
+  if card present && card works "$image"; then
+    use=card
+    compose+=(-f compose.card.yml)
+  fi
+fi
+# Everything worth keeping is outside the container. Docker can start an old one without
+# its network after a failure, and then no camera reaches Frigate.
+docker rm -f frigate >/dev/null 2>&1 || true
+# Other images, such as those of older versions, only take space now.
+docker image ls --format '{{.Repository}}:{{.Tag}}' ghcr.io/blakeblackshear/frigate |
+  while read -r other; do
+    [ "$other" = "$image" ] || docker rmi -f "$other" >/dev/null 2>&1 || true
+  done
+# Settings that can't be read are for Frigate to complain about.
+card use "$use" || true
+if [ -n "$fetch_later" ]; then
+  echo "Downloading Frigate for the graphics card. Until then the processor does its work"
+  (
+    until docker pull -q "$card_image" >/dev/null; do sleep 600; done
+    systemctl --no-block restart secure-home-frigate
+  ) &
+fi
+
 if python3 -c 'import sys; from secure_home import windows; sys.exit(not windows.ai()["vehicles"])'; then
   model=$(python3 -c 'from secure_home.windows import VISION_MODEL; print(VISION_MODEL)')
   # Recording must not wait for this download.
@@ -32,9 +71,6 @@ else
 fi
 # Its settings may name a changed version of Frigate, whose old copy only takes space.
 docker image prune -f >/dev/null
-# Everything worth keeping is outside the container. Docker can start an old one without
-# its network after a failure, and then no camera reaches Frigate.
-docker rm -f frigate >/dev/null 2>&1 || true
 "${compose[@]}" up --no-log-prefix frigate &
 frigate=$!
 trap 'kill -TERM $frigate; wait $frigate' TERM INT

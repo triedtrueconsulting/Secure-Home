@@ -116,12 +116,34 @@ version: 0.18-0
 _recorded = {"gb": 0.0, "again": 0.0}
 
 
+# A Tapo camera writes the date and time at the top left. It changes every second, and
+# counted as motion in up to 4 of 5 pictures. People there are still followed.
+CLOCK_MASK = {
+    "friendly_name": "Camera clock",
+    "coordinates": "0,0,0.4,0,0.4,0.08,0,0.08",
+}
+
 # What older versions wrote, exactly. Anything else was chosen by the owner.
 OLD_TRACK = ["person", "car", "motorcycle"]
 
 
 def bring_up_to_date(config: Any) -> bool:
-    """Give an installation from before this the animals. Returns whether it changed."""
+    """Give an installation from before this what is new. Returns whether it changed."""
+    clocks = [cover_clock(one) for one in (config.get("cameras") or {}).values()]
+    return _add_animals(config) or any(clocks)
+
+
+def cover_clock(camera: Any) -> bool:
+    """Keep the clock that a Tapo camera writes into its picture from being motion."""
+    masks = (camera.get("motion") or {}).get("mask")
+    # Only next to the one that Secure-Home made. Others were drawn by the owner.
+    if not isinstance(masks, dict) or list(masks) != ["recorded_time"]:
+        return False
+    masks["camera_clock"] = dict(CLOCK_MASK)
+    return True
+
+
+def _add_animals(config: Any) -> bool:
     objects = config.get("objects") or {}
     if list(objects.get("track") or []) != OLD_TRACK or "review" in config:
         return False
@@ -212,14 +234,14 @@ def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
         raise ValueError("The search did not work. Try again in a minute") from None
 
 
-def _load_frigate() -> tuple[YAML, Any]:
+def load_frigate() -> tuple[YAML, Any]:
     editor = YAML()  # keeps the comments
     return editor, editor.load(files.FRIGATE_CONFIG.read_text())
 
 
 def ai() -> dict[str, bool]:
     try:
-        _, config = _load_frigate()
+        _, config = load_frigate()
     except FileNotFoundError:
         raise ValueError("Secure-Home is still starting") from None
 
@@ -238,7 +260,7 @@ def set_ai(body: dict[str, Any]) -> None:
     part, enabled = body.get("part"), body.get("enabled")
     if part not in ("plates", "faces", "vehicles") or type(enabled) is not bool:
         raise ValueError("Choose what to turn on or off")
-    editor, config = _load_frigate()
+    editor, config = load_frigate()
     if part == "plates":
         config.setdefault("lpr", {})["enabled"] = enabled
     elif part == "faces":
