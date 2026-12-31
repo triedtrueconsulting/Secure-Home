@@ -35,7 +35,7 @@
 
     <!-- First page -->
     <string name="cameras">Cameras</string>
-    <string name="no_cameras">No cameras yet. Add them on the laptop\'s System page.</string>
+    <string name="no_cameras">No cameras yet. Add them on the computer that runs the cameras.</string>
     <string name="alerts">Alerts</string>
     <string name="no_alerts">No alerts yet.</string>
     <string name="recordings">Recordings, last 24 hours</string>

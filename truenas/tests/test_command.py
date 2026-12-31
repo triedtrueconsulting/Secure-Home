@@ -173,7 +173,7 @@ class CenterTest(unittest.TestCase):
             self.assertEqual(self.ask("GET", path).status, 401, path)
         self.assertEqual(self.post("/api/laptop", {"address": "127.0.0.1"})[0], 401)
         start = json.loads(self.ask("GET", "/api/start").read())
-        self.assertEqual(start, {"set_up": True, "signed_in": False})
+        self.assertEqual(start, {"set_up": True, "signed_in": False, "here": False})
         self.assertEqual(self.post("/api/sign-in", {"password": PASSWORD})[0], 200)
         self.assertEqual(self.ask("GET", f"/laptop{NAME}.mp4").status, 200)
         self.assertEqual(self.post("/api/sign-out", {})[0], 200)

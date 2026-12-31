@@ -1,6 +1,7 @@
 """Puts one saved incident on a USB stick, as a single file for the police.
 
-Inside the Windows app it goes in a folder of the PC instead.
+Inside the Windows app it goes in a folder of the PC instead. On a TrueNAS the browser
+downloads it, because a USB stick would be in another room.
 
 The files inside are the copies made when the incident was saved, unchanged,
 with a checksum for each. The report says where every time came from and which
@@ -16,6 +17,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 import zipfile
 from collections.abc import Iterator
@@ -24,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import incidents_profile, windows
+from . import files, incidents_profile, windows
 from . import incidents_store as stores
 from .incidents import FACE, evidence_of, folder_of
 from .incidents_score import Signal
@@ -95,10 +97,16 @@ def describe(signal: Signal, names: bool, band: bool = True) -> str:
 
 # Next to the recordings, where Windows shows it
 PC_FOLDER = "For the police"
+# On a TrueNAS: the browser asks for the file itself
+DOWNLOAD = "download"
+# Each one takes as much room as its clips until it is sent.
+_packing = threading.Lock()
 
 
 def drives() -> list[dict[str, str]]:
     """USB sticks that can be written to. Never the one this system runs from."""
+    if files.on_nas():
+        return [{"path": DOWNLOAD, "kind": DOWNLOAD, "name": "This device"}]
     if told := windows.host():
         if not windows.valid_storage(told["storage"]):
             return []
@@ -155,24 +163,58 @@ def copy_case(
         while folder.exists():
             folder, number = stick / f"{name} ({number})", number + 1
         folder.mkdir()
-        chosen, now = stores.settings(), time.time()
         try:
-            listed = []
-            for row in linked:
-                target = _free_name(folder, row)
-                write(store, row, target, names)
-                signals = placed_signals(store, row["id"], chosen, now)
-                listed.append((row, target.name, _profile_table(signals, names, now)))
-            (folder / "case.html").write_text(_case_page(case, listed))
+            _write_case(store, case, linked, folder, names)
         except OSError:
             shutil.rmtree(folder, ignore_errors=True)
             raise
 
 
+def _write_case(
+    store: Store,
+    case: sqlite3.Row,
+    linked: list[sqlite3.Row],
+    folder: Path,
+    names: bool,
+) -> None:
+    chosen, now = stores.settings(), time.time()
+    listed = []
+    for row in linked:
+        target = _free_name(folder, row)
+        write(store, row, target, names)
+        signals = placed_signals(store, row["id"], chosen, now)
+        listed.append((row, target.name, _profile_table(signals, names, now)))
+    (folder / "case.html").write_text(_case_page(case, listed))
+
+
+@contextmanager
+def packed(store: Store, kind: str, number: int, names: bool) -> Iterator[Path]:
+    """The copy for the police as one file, which is gone afterwards."""
+    with _packing, tempfile.TemporaryDirectory(dir=stores.FOLDER) as place:
+        folder, target = Path(place) / "files", Path(place) / "copy.zip"
+        try:
+            if kind == "incident":
+                row = store.incident(number)
+                if row is None or not row["saved"]:
+                    raise ValueError("Keep the incident first, so its files are copied")
+                write(store, row, target, names)
+            else:
+                case, linked = store.case(number)
+                folder.mkdir()
+                _write_case(store, case, linked, folder, names)
+                with zipfile.ZipFile(target, "x", zipfile.ZIP_STORED) as archive:
+                    for file in sorted(folder.iterdir()):
+                        archive.write(file, file.name)
+                        file.unlink()
+        except OSError as error:
+            raise ValueError(f"Could not copy: {error.strerror or error}") from None
+        yield target
+
+
 @contextmanager
 def _opened(drive: str) -> Iterator[Path]:
     chosen = next((d for d in drives() if d["path"] == drive), None)
-    if chosen is None:
+    if chosen is None or chosen["kind"] == DOWNLOAD:
         raise ValueError("Plug in a USB stick and try again")
     if chosen["kind"] == "pc":
         try:

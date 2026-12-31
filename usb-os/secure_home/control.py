@@ -31,6 +31,8 @@ from . import (
     copies,
     files,
     health,
+    incidents_export,
+    incidents_store,
     incidents_view,
     mains,
     moved,
@@ -92,6 +94,7 @@ CLIP_PATH = re.compile(
 LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?(motion=)?\d+)?")
 SPEAKER_PATH = re.compile(r"/api/speaker\?after=(\d{1,15})")
 MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
+POLICE_PATH = re.compile(r"/police/(incident|case)-(\d{1,9})(-names)?\.zip")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 # The page on the TV asks for news every few seconds while it is open.
@@ -714,6 +717,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_still(path)
                 return
             self._send_clip(path)
+        elif (match := POLICE_PATH.fullmatch(self.path)) and files.on_nas():
+            self._send_police_copy(match[1], int(match[2]), bool(match[3]))
         elif match := CLIP_PATH.fullmatch(self.path):
             clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
             if match[3] == "mp4":
@@ -849,8 +854,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
             self.send_response(206 if wanted else 200)
-            picture = path.suffix == ".webp"
-            self.send_header("Content-Type", "image/webp" if picture else "video/mp4")
+            kind = {".webp": "image/webp", ".zip": "application/zip"}
+            self.send_header("Content-Type", kind.get(path.suffix, "video/mp4"))
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             if wanted:
@@ -864,6 +869,16 @@ class Handler(BaseHTTPRequestHandler):
                     left -= len(chunk)
             except ConnectionError:
                 pass  # the player skipped ahead or closed
+
+    def _send_police_copy(self, kind: str, number: int, names: bool) -> None:
+        try:
+            with (
+                incidents_store.Store() as store,
+                incidents_export.packed(store, kind, number, names) as path,
+            ):
+                self._send_clip(path)
+        except ValueError as error:
+            self._send_json(400, {"error": str(error)})
 
     def _send_live(self, camera: str, by_itself: bool) -> None:
         if camera not in cameras.list_cameras():

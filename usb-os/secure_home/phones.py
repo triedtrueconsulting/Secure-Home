@@ -413,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(answer.status, json.load(answer))
         except (OSError, ValueError, http.client.HTTPException) as error:
             logger.warning("The control center did not answer: %s", error)
-            self._send_json(503, {"error": "The laptop is still starting"})
+            self._send_json(503, {"error": "Secure Home is still starting"})
         finally:
             link.close()
 

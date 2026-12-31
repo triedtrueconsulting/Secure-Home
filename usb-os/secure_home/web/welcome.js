@@ -5,7 +5,7 @@ import { make } from "./watch.js";
 /** The three steps to a working system, each with the button that leads there. */
 export function welcome({ addCamera, connectPhone, testAlert, nas }) {
   const steps = [
-    ["Add a camera", nas ? "Connect it to your router's Wi-Fi first, with the Tapo app or the laptop. Then add it here." : "Charge it and put it beside this computer. Setting it up takes a few minutes.", "Add a camera", addCamera],
+    ["Add a camera", nas ? "Connect it to your router's Wi-Fi first, with the Tapo app. Then add it here. The next page shows every step." : "Charge it and put it beside this computer. Setting it up takes a few minutes.", "Add a camera", addCamera],
     ["Connect your phone", "Alerts and video in the Secure Home app on an Android phone.", nas ? "Open the alerts page" : "Connect a phone", connectPhone],
     ["Hear a test alert", "Make sure that an alert reaches this screen and your phone.", nas ? "Send a test alert" : "Go to test alert", testAlert],
   ];

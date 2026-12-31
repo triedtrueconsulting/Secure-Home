@@ -197,6 +197,13 @@
     <p class="hint" id="alert-tested" hidden></p>
     <p class="error"></p>
   </section>
+  <section id="test-alert" data-in="alerts" data-on="nas" hidden>
+    <h2>Phones and test alert</h2>
+    <p>Phones are connected on the <a id="alerts-page" target="_blank">alerts page</a>, under Settings. A test alert appears there and on every connected phone.</p>
+    <button class="quiet">Send a test alert</button>
+    <p class="hint" role="status"></p>
+    <p class="error"></p>
+  </section>
   <section id="away" data-in="alerts" data-on="linux">
     <h2>Away from home</h2>
     <p id="away-state"></p>
@@ -373,7 +380,7 @@
       <ul id="streams"></ul>
     </div>
     <p class="hint" data-on="linux">If the router gives a camera a new address, the laptop finds it again within about 5 minutes.</p>
-    <p class="hint" data-on="nas" hidden>If the router gives a camera a new address, the TrueNAS finds it again within about 5 minutes. A new camera can also be set up from the laptop, without the Tapo app.</p>
+    <p class="hint" data-on="nas" hidden>If the router gives a camera a new address, the TrueNAS finds it again within about 5 minutes.</p>
     <p class="hint" data-on="windows" hidden>If the router gives a camera a new address, this PC finds it again within about 5 minutes. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
   <section id="nas-cameras" data-in="truenas" data-mode="lite" data-on="linux" hidden>

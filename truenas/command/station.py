@@ -111,7 +111,10 @@ def main() -> None:
             if said != "off":
                 said = "off"
                 tell("off")
-                print("The laptop runs the cameras", flush=True)
+                print(
+                    "This TrueNAS does not run the cameras until its page says so",
+                    flush=True,
+                )
             time.sleep(LOOK_SECONDS)
             continue
         said = "on"

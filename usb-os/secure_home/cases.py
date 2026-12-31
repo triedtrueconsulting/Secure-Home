@@ -358,16 +358,7 @@ def _delete(store: Store, body: dict[str, Any]) -> None:
 
 
 def _copy(store: Store, body: dict[str, Any]) -> None:
-    row = store.database.execute(
-        "SELECT * FROM cases WHERE id = ?", (body.get("id"),)
-    ).fetchone()
-    if row is None:
-        raise ValueError("That case has been deleted")
-    linked = store.database.execute(
-        "SELECT incidents.* FROM incidents JOIN case_incidents"
-        " ON incidents.id = incident WHERE case_id = ? ORDER BY start",
-        (row["id"],),
-    ).fetchall()
+    row, linked = store.case(body.get("id"))
     incidents_export.copy_case(
         store, row, linked, str(body.get("drive")), body.get("names") is True
     )

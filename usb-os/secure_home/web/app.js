@@ -277,7 +277,7 @@ async function showHealth() {
   if (status.time - healthAt < HEALTH_SECONDS) return;
   drawHealth ??= (await import("/health.js")).drawHealth;
   const health = await get("/api/health");
-  if (changed("health", health)) drawHealth($("#health"), health);
+  if (changed("health", health)) drawHealth($("#health"), health, status.nas);
   healthAt = health.time ? status.time : 0;
 }
 
@@ -501,6 +501,7 @@ async function showNearby() {
 }
 
 async function showSystem() {
+  $("#alerts-page").href = `https://${location.hostname}:8792/`;
   facts("#facts", {
     Mode: MODES[status.mode],
     Frigate: status.mode === "lite" ? null : status.frigate,
@@ -1151,6 +1152,16 @@ for (const item of document.querySelectorAll("[data-power]")) {
     $("#confirm").hidden = false;
   });
 }
+$("#test-alert button").addEventListener("click", async () => {
+  const [told, error] = [$("#test-alert .hint"), $("#test-alert .error")];
+  told.textContent = error.textContent = "";
+  try {
+    await post("/api/alert-test", {});
+    told.textContent = "Sent. It should arrive within a few seconds.";
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+});
 $("#alert-test").addEventListener("click", async () => {
   const error = $("#phones .error");
   const told = $("#alert-tested");
