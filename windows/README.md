@@ -65,6 +65,26 @@ settings, phones, incidents and recordings.
 
 The scripts were tried with stand-ins for Windows. Neither has run on a real PC yet.
 
+## First setup of a camera
+
+A new camera makes an open Wi-Fi of its own. System, Cameras, Add a camera sets it up
+without the Tapo app, like the laptop does (`usb-os/secure_home/first_setup.py`). The engine
+has no Wi-Fi inside Windows, so the app lends it the PC's:
+
+1. The engine queues orders (`usb-os/secure_home/windows_wifi.py`), and the app fetches them
+   (`app/src/wifi.js`): search, join the camera, go back.
+2. `app/setup/wifi.ps1` and `Wifi.cs` carry them out through Windows' `wlanapi.dll`. An
+   adapter that isn't in use is taken first. Windows doesn't remember the camera's network.
+3. While the PC is on the camera's network, the engine reaches the camera at 127.0.0.2. The
+   app passes that on, from the address of the Wi-Fi adapter.
+
+If the PC's only connection is that adapter, it is off the owner's network for up to 2
+minutes, twice for each camera. The app writes down which network to go back to first, so it
+also goes back after a crash, and after 6 minutes whatever the engine does.
+
+Tried with a pretend `wlanapi.dll` and a pretend camera, not on real Windows or with a real
+C410. Firmware updates from TP-Link still need the Tapo app.
+
 ## Cameras that change their address
 
 A router can give a camera a new address, mostly after a power cut. Every 5 minutes the

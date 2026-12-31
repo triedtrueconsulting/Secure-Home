@@ -43,6 +43,7 @@ from . import (
     update,
     watch,
     windows,
+    windows_wifi,
 )
 from . import (
     nearby as nearby_map,
@@ -91,6 +92,7 @@ CLIP_PATH = re.compile(
 )
 LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?(motion=)?\d+)?")
 SPEAKER_PATH = re.compile(r"/api/speaker\?after=(\d{1,15})")
+WIFI_PATH = re.compile(r"/api/wifi\?after=(\d{1,15})")
 MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
@@ -588,6 +590,17 @@ def on_laptop_only(action: Any) -> Any:
     return run
 
 
+def where_wifi_is(action: Any) -> Any:
+    """The laptop has a Wi-Fi of its own, and the Windows app lends the PC's."""
+
+    def run(*body: dict[str, Any]) -> Any:
+        if files.on_nas():
+            raise RequestError("The TrueNAS has no Wi-Fi to set up a camera with")
+        return action(*body)
+
+    return run
+
+
 READ = {
     "/api/ai": on_windows_only(windows.ai),
     "/api/live": live_problem,
@@ -605,7 +618,7 @@ READ = {
     "/api/cameras/quality": quality,
     "/api/camera-network": camera_network,
     "/api/router-wifi": on_laptop_only(router_wifi.view),
-    "/api/first-setup": on_laptop_only(first_setup.view),
+    "/api/first-setup": where_wifi_is(first_setup.view),
     "/api/incidents": incidents_view.view,
     "/api/phones": connected_phones,
     "/api/away": away.view,
@@ -641,9 +654,9 @@ CHANGE = {
     "/api/camera-network/switch": on_laptop_only(switch_camera_network),
     "/api/router-wifi/connect": on_laptop_only(router_wifi.connect),
     "/api/router-wifi/disconnect": on_laptop_only(router_wifi.disconnect),
-    "/api/first-setup/look": on_laptop_only(first_setup.look),
-    "/api/first-setup/start": on_laptop_only(first_setup.set_up),
-    "/api/first-setup/finish": on_laptop_only(first_setup.finish),
+    "/api/first-setup/look": where_wifi_is(first_setup.look),
+    "/api/first-setup/start": where_wifi_is(first_setup.set_up),
+    "/api/first-setup/finish": where_wifi_is(first_setup.finish),
     "/api/motion-live": set_motion_live,
     "/api/alert-hours": set_alert_hours,
     "/api/alert-test": test_alert,
@@ -666,6 +679,7 @@ CHANGE = {
     "/api/sounds/play": sounds.play,
     "/api/sounds/stop": sounds.stop,
     "/api/speaker/done": on_windows_only(lambda body: sounds.speaker.done(body)),
+    "/api/wifi/done": on_windows_only(windows_wifi.orders.done),
     "/api/update/look": updater.look,
     "/api/update/install": updater.install,
 }
@@ -725,6 +739,11 @@ class Handler(BaseHTTPRequestHandler):
         elif (match := SPEAKER_PATH.fullmatch(self.path)) and files.on_windows():
             # Answers when the Windows app should play or stop a sound.
             order = sounds.speaker.next(int(match[1]))
+            with contextlib.suppress(ConnectionError):  # the app was closed
+                self._send_json(200, order)
+        elif (match := WIFI_PATH.fullmatch(self.path)) and files.on_windows():
+            # Answers when the Windows app should do something with the PC's Wi-Fi.
+            order = windows_wifi.orders.next(int(match[1]))
             with contextlib.suppress(ConnectionError):  # the app was closed
                 self._send_json(200, order)
         elif match := MOTION_PATH.fullmatch(self.path):

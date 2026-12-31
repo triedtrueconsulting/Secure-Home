@@ -14,6 +14,7 @@ const DEFAULTS = {
   maxGb: null,
   engineFolder: null,
   importing: false,
+  wifiBorrowed: null, // the PC's own Wi-Fi, while a camera is set up over it
   startWithWindows: true,
   openOnAlert: true,
   sound: true,

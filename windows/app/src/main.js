@@ -14,6 +14,7 @@ const { Link } = require("./link");
 const { KEEP_FREE_GB, Settings, engineFolder, largestSize, storageProblem, suggestSize, suggestStorage } = require("./settings");
 const { Setup, SetupError } = require("./setup");
 const { Sounds } = require("./sounds");
+const { Wifi } = require("./wifi");
 const wsl = require("./wsl");
 
 const HOME = "http://127.0.0.1:8080/";
@@ -40,6 +41,7 @@ let tray = null;
 let settings = null;
 let setup = null;
 let link = null;
+let wifi = null;
 let quitting = false;
 let shown = null; // which page the window shows: "setup", "starting", "settings" or "home"
 let ready = false;
@@ -221,6 +223,7 @@ async function quit(ask) {
   quitting = true;
   alerts.stop();
   sounds.stop();
+  await wifi?.stop().catch((error) => log(`Wi-Fi: ${error.message}`));
   phones.close();
   tray?.destroy();
   if (link) await link.stop().catch((error) => log(`Stopping the engine: ${error.message}`));
@@ -271,7 +274,16 @@ function startEngine() {
   link.start();
   alerts.start();
   sounds.start();
+  wifi = new Wifi({
+    door,
+    run: (words, timeout) => host.runScript(path.join(SCRIPTS, "wifi.ps1"), words, timeout),
+    settings,
+    log,
+  });
+  wifi.start();
   const network = () => {
+    // On a camera's Wi-Fi for a moment. That is not a network to serve or to search.
+    if (wifi.busy) return;
     phones.listenOn([...host.lanAddresses(), host.awayAddress()].filter(Boolean));
     link.update();
   };
