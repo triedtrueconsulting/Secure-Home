@@ -396,7 +396,8 @@ def _add_to_frigate(config: dict, name: str) -> None:
                 "recorded_time": {
                     "friendly_name": "Recorded time",
                     "coordinates": "0.6,0.94,1,0.94,1,1,0.6,1",
-                }
+                },
+                "camera_clock": dict(windows.CLOCK_MASK),
             }
         },
     }

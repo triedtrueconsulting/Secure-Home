@@ -65,6 +65,24 @@ settings, phones, incidents and recordings.
 
 The scripts were tried with stand-ins for Windows. Neither has run on a real PC yet.
 
+## The graphics card
+
+If the PC has an NVIDIA card, the engine finds people and vehicles with it. Windows passes its
+driver into WSL by itself, so only the driver for Windows is needed, version 570 or newer.
+
+- This takes another build of Frigate (`-tensorrt`, 5 GB to download, about 12 GB on the drive
+  of the engine). A PC that already has the normal one goes on recording with it meanwhile. It
+  is skipped if the drive has less than 30 GB free.
+- At each start, `usb-os/secure_home/windows_card_test.py` runs in a container of its own. If
+  the card fails, is slower or finds something else than the processor, the processor is used.
+  The reason is in the saved report.
+- The detector is called `graphics_card` on Frigate's System page, and `ov` on the processor.
+- Detectors that the owner changed in Frigate's settings are left alone. Plates and faces stay
+  on the processor, where they were measured.
+
+Up to the GTX 10 series, cards work because Frigate 0.18 uses CUDA 12. CUDA 13 leaves them out,
+so check this before a newer Frigate. Tried without a card, not with a real one.
+
 ## First setup of a camera
 
 A new camera makes an open Wi-Fi of its own. System, Cameras, Add a camera sets it up
@@ -129,7 +147,7 @@ Not tried yet with a real PC, a real phone or Tailscale itself.
 
 - Update itself from the laptop's USB stick: a newer installer does that here.
 - Notice Wi-Fi jamming and Bluetooth devices: WSL can't use those adapters. The laptop can.
-- Use the graphics card. Detection runs on the processor.
+- Use a graphics card of AMD or Intel. Detection then runs on the processor.
 - Record before somebody has signed in to Windows. Windows can do that by itself: see below.
 
 ## Building
