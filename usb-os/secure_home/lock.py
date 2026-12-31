@@ -46,8 +46,8 @@ class Lock:
 
     def _saved(self) -> dict[str, Any]:
         saved = files.read_json(PIN, {})
-        # Left out of view on Windows, where the PC's own sign-in does this.
-        if not saved or files.on_windows():
+        # Left out of view on Windows and the TrueNAS, which have a sign-in of their own.
+        if not saved or files.is_guest():
             return {}
         # A clock that was set back starts the day again.
         asked = saved.get("forgotten")
@@ -112,8 +112,8 @@ class Lock:
 
     def set(self, body: dict[str, Any]) -> None:
         """Choose or change the PIN, or remove it with an empty one."""
-        if files.on_windows():
-            raise ValueError("On a PC, the sign-in of Windows does this")
+        if files.is_guest():
+            raise ValueError(f"On a {files.computer()}, its own sign-in does this")
         pin = body.get("pin")
         if pin == "":
             PIN.unlink(missing_ok=True)

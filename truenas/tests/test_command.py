@@ -425,6 +425,7 @@ class CenterTest(unittest.TestCase):
         )
         center.write_json(shared / "copies.json", {"code": "ABCD"})
         extras = json.loads(self.ask("GET", "/api/extras").read())
+        self.assertFalse(extras.pop("station")["on"])
         self.assertEqual(extras, {"copies": {"code": "ABCD"}, "plates": None})
         os.utime(shared / "copies.json", (0, 0))  # that part stopped long ago
         extras = json.loads(self.ask("GET", "/api/extras").read())
@@ -453,14 +454,15 @@ class AppTextTest(unittest.TestCase):
 
     def test_is_small_enough_to_paste(self) -> None:
         """TrueNAS refuses messages of more than 64 KB."""
-        self.assertLess(len(json.dumps(self.text)), 50_000)
+        self.assertLess(len(json.dumps(self.text)), 60_000)
 
     def test_opens_only_its_own_ports(self) -> None:
-        ports = [center.PORT, center.phone_service.PORT]
+        ports = [center.PORT, center.phone_service.PORT, center.cameras.PORT]
         self.assertEqual(self.app["ports"], [f"{port}:{port}" for port in ports])
         # The tunnel opens none, and passes on the same ones.
         tunnel = self.services["tunnel"]
         self.assertNotIn("ports", tunnel)
+        self.assertNotIn("ports", self.services["station"])
         passed = re.search(r"echo '(.*)'", tunnel["entrypoint"][-1])[1]
         self.assertEqual(
             json.loads(passed)["TCP"],

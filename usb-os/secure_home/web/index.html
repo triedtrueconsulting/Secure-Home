@@ -117,7 +117,7 @@
     <button data-part="cameras">Cameras</button>
     <button data-part="alerts">Alerts and phone</button>
     <button data-part="wifi" data-on="linux">Wi-Fi</button>
-    <button data-part="truenas">TrueNAS</button>
+    <button data-part="truenas" data-on="linux windows">TrueNAS</button>
     <button data-part="computer">This computer</button>
   </div>
   <section data-in="computer">
@@ -179,7 +179,7 @@
       <p class="error"></p>
     </form>
   </section>
-  <section id="phones" data-in="alerts">
+  <section id="phones" data-in="alerts" data-on="linux windows">
     <h2>Phone app</h2>
     <p>Alerts and video on an Android phone. <span data-on="linux">It works while the phone is on the same network as this computer, and anywhere once you turn on Away from home.</span></p>
     <p id="phone-away" data-on="windows" hidden></p>
@@ -322,7 +322,7 @@
         <li>Charge the camera, then hold its power button for 3 seconds. A light that blinks red and green means it is ready.</li>
         <li>In the Tapo app, press +, choose the model and follow the steps.</li>
         <li data-on="linux">When the app asks for the Wi-Fi, choose where the camera should stay.<span id="new-camera-wifi"></span> For your router's Wi-Fi, choose its name. If it is hidden, choose Other Network and type the name and password.</li>
-        <li data-on="windows" hidden>When the app asks for the Wi-Fi, choose your router's. If it is hidden, choose Other Network and type the name and password.</li>
+        <li data-on="windows nas" hidden>When the app asks for the Wi-Fi, choose your router's. If it is hidden, choose Other Network and type the name and password.</li>
         <li>In the app, turn on motion detection for the camera. Then turn on Me &gt; Third-Party Services &gt; Third-Party Compatibility. Without it, this computer can't log in.</li>
         <li>Open Add a camera that is already on your Wi-Fi below. Press Find cameras, then Use this address. If the camera is not listed, open it in the Tapo app to wake it and search again.</li>
         <li>Enter a name and the password of your Tapo account, and press Add camera. The list above then shows whether it could be reached.</li>
@@ -332,7 +332,7 @@
     <details id="known-camera">
       <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg><span><b>Add a camera that is already on your Wi-Fi</b><small>It works in the Tapo app already. Find it, then enter a name and your Tapo password.</small></span></summary>
       <button id="find-cameras">Find cameras</button>
-      <p class="hint" data-on="windows" hidden>Looks for Tapo cameras on the same network as this PC.</p>
+      <p class="hint" data-on="windows nas" hidden>Looks for Tapo cameras on your router's network.</p>
       <p class="hint" data-on="linux">Looks for Tapo cameras on the camera network and on your router. A camera can use either one.</p>
       <p class="error" id="find-error"></p>
       <table><tbody id="found-cameras"></tbody></table>
@@ -351,9 +351,27 @@
       <ul id="streams"></ul>
     </div>
     <p class="hint" data-on="linux">If the router gives a camera a new address, the laptop finds it again within about 5 minutes.</p>
+    <p class="hint" data-on="nas" hidden>If the router gives a camera a new address, the TrueNAS finds it again within about 5 minutes. A new camera can also be set up from the laptop, without the Tapo app.</p>
     <p class="hint" data-on="windows" hidden>If the router gives a camera a new address, this PC finds it again within about 5 minutes. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
-  <section id="reader" data-in="truenas" data-mode="lite" hidden>
+  <section id="nas-cameras" data-in="truenas" data-mode="lite" data-on="linux" hidden>
+    <h2>Let the TrueNAS run the cameras</h2>
+    <div id="nas-cameras-on" hidden>
+      <p id="nas-cameras-state"></p>
+      <button class="quiet" id="nas-cameras-stop">Stop</button>
+      <p class="hint">If you stop while the TrueNAS still runs the cameras, they are removed here and stay there.</p>
+      <p class="error"></p>
+    </div>
+    <form id="nas-cameras-connect">
+      <p>After this, the laptop can be off. The TrueNAS notices movement, records and alerts by itself. Whenever the laptop is on, it still shows the cameras, and adds what its own Wi-Fi and Bluetooth sensors notice. The cameras and the TrueNAS have to be on your router.</p>
+      <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
+      <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
+      <p class="hint">Open the Secure Home page of the TrueNAS. Under Settings, "Connect a phone" makes the code. The TrueNAS also gets the password of your Tapo account, over an encrypted connection.</p>
+      <button>Hand the cameras over</button>
+      <p class="error"></p>
+    </form>
+  </section>
+  <section id="reader" data-in="truenas" data-mode="lite" data-on="linux windows" hidden>
     <h2>Plates and faces</h2>
     <div id="reader-on" hidden>
       <p id="reader-state"></p>
@@ -371,7 +389,7 @@
       <p class="error"></p>
     </form>
   </section>
-  <section id="copies" data-in="truenas">
+  <section id="copies" data-in="truenas" data-on="linux windows">
     <h2>Copies on a TrueNAS</h2>
     <div id="copies-on" hidden>
       <p id="copies-state"></p>

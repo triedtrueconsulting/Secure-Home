@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import away, files, overview, sounds, update
+from . import away, files, nas_cameras, overview, sounds, update
 
 try:
     # Added by the Bluetooth sensor
@@ -246,6 +246,7 @@ class AlertBoard:
         self._changed = threading.Condition()
         self._saved = FOLDER / "alerts.json"
         self.alerts: list[dict[str, Any]] = files.read_json(self._saved, [])
+        self._forwarder = nas_cameras.Forwarder()
 
     def run(self) -> None:
         while True:
@@ -271,6 +272,7 @@ class AlertBoard:
                 last = self.alerts[-1]["id"] if self.alerts else 0
                 alert["id"] = max(int(alert["time"] * 1000), last + 1)
                 self.alerts.append(alert)
+                self._forwarder.add(alert)
             del self.alerts[:-KEEP_ALERTS]
             self._changed.notify_all()
         files.write_json(self._saved, self.alerts)
@@ -318,6 +320,8 @@ def home(board: AlertBoard) -> dict[str, Any]:
     return {
         "time": time.time(),
         "silent": is_silent(),
+        # So that a TrueNAS knows that this laptop doesn't connect to the cameras
+        "station": files.NAS_RUNS.exists(),
         "alerts": board.alerts[-30:][::-1],
         "cameras": [
             {

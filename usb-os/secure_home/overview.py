@@ -102,12 +102,15 @@ def overview() -> dict[str, Any]:
             }
             for device in bluetooth.get("live", [])
         ]
+    radios = not files.on_nas()  # A TrueNAS has no Wi-Fi or Bluetooth to listen with.
     return {
         # Only unknown visitors: when each one was first noticed
         "history": {
             "camera": sorted(_camera_times(settings["mode"], since)),
-            "wifi": sorted(_wifi_times(wifi, since)),
-            "bluetooth": sorted(_bluetooth_times(since)) if bluetooth else None,
+            "wifi": sorted(_wifi_times(wifi, since)) if radios else None,
+            "bluetooth": sorted(_bluetooth_times(since))
+            if bluetooth and radios
+            else None,
         },
         "night": settings["night"],
         "nearby": nearby,

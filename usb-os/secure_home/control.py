@@ -33,9 +33,8 @@ from . import (
     health,
     incidents_view,
     mains,
-    overview,
     moved,
-    nearby as nearby_map,
+    overview,
     phones,
     plates_view,
     reader,
@@ -45,8 +44,12 @@ from . import (
     watch,
     windows,
 )
+from . import (
+    nearby as nearby_map,
+)
 from .away import away
 from .first_setup import first_setup, give_back
+from .handover import handover
 from .live import LiveError, LiveProxy
 from .lock import Locked, lock
 from .motion_live import WAIT_SECONDS, MotionLive
@@ -320,10 +323,11 @@ def news() -> dict[str, Any]:
         "disk_missing": disk["missing"],
         # Inside the Windows app the sensors for power, Wi-Fi and Bluetooth can't work.
         "windows": files.on_windows(),
+        "nas": files.on_nas(),
         "download_percent": windows.progress() if frigate == "downloading" else None,
         "wake": last_wake(),
         "newest_alert": newest_alert(),
-        "battery": None if files.on_windows() else mains.battery(),
+        "battery": None if files.is_guest() else mains.battery(),
         "idle_seconds": idle_seconds(),
         "time": time.time(),
         "alerts": {kind: visit for kind, visit in alerts.items() if visit},
@@ -520,8 +524,8 @@ def remove_camera(body: dict[str, Any]) -> None:
 
 
 def power(body: dict[str, Any]) -> None:
-    if files.on_windows():
-        raise RequestError("Use the Start menu of Windows for that")
+    if files.is_guest():
+        raise RequestError(f"Do that on the {files.computer()} itself")
     action = body.get("action")
     if action == "setup":
         (files.ETC / "ready").unlink(missing_ok=True)
@@ -551,11 +555,11 @@ def on_windows_only(action: Any) -> Any:
 
 
 def on_laptop_only(action: Any) -> Any:
-    """In the Windows app, Windows itself joins the Wi-Fi."""
+    """Elsewhere, Windows or the TrueNAS looks after the network."""
 
     def run(*body: dict[str, Any]) -> Any:
-        if files.on_windows():
-            raise RequestError("Windows chooses the Wi-Fi itself")
+        if files.is_guest():
+            raise RequestError(f"The {files.computer()} looks after its network itself")
         return action(*body)
 
     return run
@@ -585,6 +589,7 @@ READ = {
     "/api/lock": lock.view,
     "/api/copies": copies.view,
     "/api/reader": reader.view,
+    "/api/nas-cameras": on_laptop_only(handover.view),
     "/api/cases": cases.view,
     "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
@@ -629,6 +634,8 @@ CHANGE = {
     "/api/copies/connect": copies.connect,
     "/api/copies/disconnect": copies.disconnect,
     "/api/reader/connect": reader.connect,
+    "/api/nas-cameras/connect": on_laptop_only(handover.connect),
+    "/api/nas-cameras/disconnect": on_laptop_only(handover.disconnect),
     "/api/reader/disconnect": reader.disconnect,
     "/api/power": power,
     "/api/ai": on_windows_only(windows.set_ai),
@@ -868,9 +875,10 @@ def main() -> None:
     threading.Thread(target=motion.run, daemon=True).start()
     threading.Thread(target=health_watch.run, daemon=True).start()
     threading.Thread(target=moved.run, daemon=True).start()
-    if not files.on_windows():
+    if not files.is_guest():
         threading.Thread(target=mains_watch.run, daemon=True).start()
         threading.Thread(target=give_back, daemon=True).start()
+        threading.Thread(target=handover.run, daemon=True).start()
     ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
 
 

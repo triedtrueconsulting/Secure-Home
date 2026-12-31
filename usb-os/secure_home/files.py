@@ -18,7 +18,12 @@ DATA = Path("/srv/secure-home")
 SETTINGS = ETC / "settings.json"
 # Only there when this system runs inside the Windows app
 WINDOWS = ETC / "windows.json"
+# Only there when this system runs in the TrueNAS app: the networks to look for cameras
+NAS = ETC / "nas.json"
 TAPO_CONFIG = ETC / "tapo.yml"
+# The TrueNAS that this laptop gives its cameras to, and that they have been handed over
+NAS_CAMERAS = ETC / "nas-cameras.json"
+NAS_RUNS = ETC / "nas-runs-cameras"
 TAPO_PASSWORD = ETC / "tapo.env"
 FRIGATE_CONFIG = DATA / "frigate" / "config.yml"
 CLIPS = DATA / "clips"
@@ -119,6 +124,8 @@ def load_settings() -> dict[str, Any]:
 def way_to_run(settings: dict[str, Any]) -> str:
     """The mode, or "helped": Lite, while Frigate on another computer reads the plates
     and faces in the clips."""
+    if NAS_RUNS.exists():
+        return "lite"  # Nothing else may connect to the cameras then.
     helped = settings["mode"] == "lite" and settings["server"]
     return "helped" if helped else settings["mode"]
 
@@ -137,9 +144,18 @@ def on_windows() -> bool:
     return WINDOWS.exists()
 
 
+def on_nas() -> bool:
+    return NAS.exists()
+
+
+def is_guest() -> bool:
+    """Whether another system looks after the Wi-Fi, the power and the sign-in."""
+    return on_windows() or on_nas()
+
+
 def computer() -> str:
     """What to call this computer in a message."""
-    return "PC" if on_windows() else "laptop"
+    return "PC" if on_windows() else "TrueNAS" if on_nas() else "laptop"
 
 
 def _is_between(hours: dict[str, str], moment: float) -> bool:

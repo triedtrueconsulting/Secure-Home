@@ -51,8 +51,12 @@ def connect(body: dict[str, Any]) -> None:
     if not all(isinstance(text, str) and text for text in (user, password)):
         raise ValueError("Enter the user name and password")
     settings = files.load_settings()
-    if settings["mode"] != "lite" or files.on_windows():
+    if settings["mode"] != "lite" or files.is_guest():
         raise ValueError("This is only for Lite mode")
+    if files.NAS_RUNS.exists():
+        raise ValueError(
+            "The TrueNAS runs the cameras, so this laptop has no part in it"
+        )
     if ":" not in server:
         server = f"{server}:{PORT}"
     login = {"user": user, "password": password}

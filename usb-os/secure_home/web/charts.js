@@ -171,11 +171,11 @@ export function checks(status, overview, cameras) {
   if (status.mode !== "lite") {
     rows.push({ name: "Frigate", good: status.frigate === "running" ? true : null, text: capital(status.frigate) });
   }
-  if (!status.windows) {
+  if (!status.windows && !status.nas) {
     const [wifiGood, wifiText] = WIFI[overview.wifi] ?? [false, capital(overview.wifi.replace(/_/g, " "))];
     rows.push({ name: "Wi-Fi watch", good: wifiGood, text: wifiText });
   }
-  if (overview.bluetooth && !status.windows) {
+  if (overview.bluetooth && !status.windows && !status.nas) {
     const { state, problem, learned } = overview.bluetooth;
     const [good, text] = problem ? [false, "Has a problem, see Nearby"]
       : state === "learning" ? [null, `Learning, ${Math.floor(learned * 100)}% done`]

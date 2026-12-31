@@ -38,6 +38,14 @@ TUNNEL = Path("/tunnel/status.json")
 TUNNEL_SECONDS = 180
 TUNNEL_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 
+# What a laptop may ask of the cameras here, as it would ask its own
+BRIDGE = re.compile(
+    r"/bridge/(?:status|motion\?after=\d{1,15}&wait=\d{1,2}"
+    r"|live/[a-z][a-z0-9_]*\.ts(?:\?recording)?)"
+)
+SPEAKER = re.compile(r"/v1/station/bridge/speak/[a-z][a-z0-9_]*")
+MAX_SOUND = 2_000_000
+
 
 def tunnel() -> dict[str, Any]:
     """The address for away from home, or the link that turns the tunnel on."""
@@ -111,6 +119,14 @@ class Phones:
             tokens = [phone["token"] for phone in self._phones]
         return any(hmac.compare_digest(each, given) for each in tokens)
 
+    def is_laptop(self, token: str) -> bool:
+        given = center.digest(token)
+        with self._lock:
+            return any(
+                phone.get("laptop") and hmac.compare_digest(phone["token"], given)
+                for phone in self._phones
+            )
+
     def pair(self, body: dict[str, Any]) -> dict[str, str]:
         """Each side proves that it knows the code. Neither sends it."""
         name = " ".join(str(body.get("name", "")).split())[:40] or "Phone"
@@ -137,6 +153,8 @@ class Phones:
                 "name": name,
                 "added": time.time(),
                 "token": center.digest(token),
+                # May hand over its cameras, and gets their video
+                "laptop": body.get("kind") == "laptop",
             }
             center.write_json(self._saved, [*self._phones, phone])
             self._phones.append(phone)
@@ -200,10 +218,97 @@ class PhoneHandler(center.Handler):
             self._send_json(200, home(self.server.laptop))
         elif match := re.fullmatch(r"/v1/alerts\?after=(\d{1,15})", self.path):
             self._send_alerts(int(match[1]))
+        elif self.path.startswith("/v1/station"):
+            self._send_station(self.path.removeprefix("/v1/station"))
         else:
             self._send_media(self.path.removeprefix("/v1"))
 
+    # For a laptop that handed its cameras over
+
+    def _check_laptop(self) -> None:
+        if not self.server.door.is_laptop(self._token()):
+            raise center.Refused(403, "Only the laptop may do that")
+
+    def _send_station(self, path: str) -> None:
+        self._check_laptop()
+        station = self.server.station
+        if path == "":
+            self._send_json(200, station.view())
+        elif path == "/cameras":
+            quality = station.get("/api/cameras/quality")["cameras"]
+            hosts = station.get("/api/cameras")
+            data = {
+                name: {"host": host, "quality": quality.get(name, {}).get("quality")}
+                for name, host in hosts.items()
+            }
+            self._send_json(200, {"cameras": data})
+        elif path == "/clips":
+            self._send_json(200, {"clips": station.get("/api/clips")})
+        elif BRIDGE.fullmatch(path):
+            self._pass_bridge("GET", path.removeprefix("/bridge"))
+        else:
+            raise center.Refused(404, "Not found")
+
+    def _pass_bridge(self, method: str, path: str, body: bytes | None = None) -> None:
+        kind = {"Content-Type": "audio/ogg"} if body else {}
+        station = self.server.station
+        with station.ask(method, path, body, kind, "bridge", 95) as answer:
+            length = answer.getheader("Content-Length")
+            if not length:
+                self.close_connection = True
+            self._begin(
+                answer.status,
+                answer.getheader("Content-Type", "application/octet-stream"),
+                {"Content-Length": length} if length else {"Connection": "close"},
+            )
+            while chunk := answer.read1(center.CHUNK):
+                self.wfile.write(chunk)
+
+    def do_DELETE(self) -> None:
+        def stop() -> None:
+            if not self._known() or not SPEAKER.fullmatch(self.path):
+                raise center.Refused(404, "Not found")
+            self._check_laptop()
+            self._pass_bridge("DELETE", self.path.removeprefix("/v1/station/bridge"))
+
+        self._run(stop)
+
+    def _post_station(self, path: str, body: dict[str, Any]) -> None:
+        self._check_laptop()
+        station = self.server.station
+        if path == "/start":
+            for address in list(body.get("near") or [])[:3]:
+                station.turn_on(str(address))
+        elif path in ("/cameras/add", "/cameras/remove", "/cameras/quality"):
+            station.change(f"/api{path}", body)
+        elif path == "/alert":
+            # What the laptop's own sensors noticed
+            self.server.laptop.say(
+                str(body.get("title")),
+                str(body.get("text")),
+                urgent=body.get("urgent") is True,
+                quiet=body.get("quiet") is True,
+            )
+        else:
+            raise center.Refused(404, "Not found")
+        self._send_json(200, {})
+
+    def _speak(self) -> None:
+        length = self.headers.get("Content-Length", "")
+        if not re.fullmatch(r"\d{1,7}", length) or int(length) > MAX_SOUND:
+            self.close_connection = True
+            raise center.Refused(400, "That is not readable")
+        # Before reading, because it can be large
+        if not self._known() or not self.server.door.is_laptop(self._token()):
+            self.close_connection = True
+            raise center.Refused(401, "Only the laptop may do that")
+        sound = self.rfile.read(int(length))
+        self._pass_bridge("POST", self.path.removeprefix("/v1/station/bridge"), sound)
+
     def _post(self) -> None:
+        if SPEAKER.fullmatch(self.path):
+            self._speak()
+            return
         body = self._read_body()
         if self.path == "/v1/pair":
             answer = self.server.door.pair(body)
@@ -217,6 +322,8 @@ class PhoneHandler(center.Handler):
             # ended, and a camera may have to wake up first.
             with self.server.laptop.fetch(self.path, 95, body) as answer:
                 self._send_json(answer.status, center.read_answer(answer))
+        elif self.path.startswith("/v1/station"):
+            self._post_station(self.path.removeprefix("/v1/station"), body)
         else:
             raise center.Refused(404, "Not found")
 
@@ -251,6 +358,7 @@ class PhoneServer(center.Server):
     def __init__(self, address: tuple[str, int], page: "center.Center") -> None:
         self.door = page.phones
         self.laptop = page.laptop
+        self.station = page.station
         self.cache = page.cache
         super().__init__(address, PhoneHandler, page.encryption)
 

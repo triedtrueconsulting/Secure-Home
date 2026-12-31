@@ -20,7 +20,17 @@
     <button type="button" class="link" id="forgot">Forgot the password?</button>
   </form>
   <form id="setup" hidden>
-    <h1 id="setup-title">Connect the laptop</h1>
+    <h1 id="setup-title">Get started</h1>
+    <label>Which computer runs the cameras? <select name="who">
+      <option value="here">This TrueNAS. The laptop can be off</option>
+      <option value="laptop">The Secure Home laptop, which stays on</option>
+    </select></label>
+    <div id="setup-here">
+      <p>The cameras have to be on the same router as this TrueNAS. If the laptop runs them now, let it hand them over afterwards. Settings says how.</p>
+      <p>To show that this TrueNAS is yours, enter the code from the app's log. In TrueNAS, open <b>Apps</b>, choose <b>secure-home</b>, and under <b>Workloads</b> open the logs of <b>center</b>.</p>
+      <label>Code from the log <input name="log_code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" required></label>
+    </div>
+    <div id="setup-laptop" hidden>
     <p id="setup-why">This page shows the alerts and cameras of the Secure Home laptop.</p>
     <ol>
       <li>On the laptop, open <b>System</b>, find <b>Phone app</b> and choose <b>Connect a phone</b>. It shows a code for 10 minutes.</li>
@@ -28,8 +38,9 @@
     </ol>
     <label>Laptop's address <input name="address" inputmode="decimal" placeholder="192.168.1.50" autocomplete="off" required></label>
     <label>Code from the laptop <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" required></label>
+    </div>
     <label>New password for this page <input name="password" type="password" minlength="10" autocomplete="new-password" required><small>At least 10 characters</small></label>
-    <button>Connect</button>
+    <button>Continue</button>
     <p class="error" role="alert"></p>
     <button type="button" class="link" id="back" hidden>Back to signing in</button>
   </form>
@@ -40,9 +51,10 @@
     <div class="brand"><img src="/logo.svg" alt=""> Secure Home</div>
     <p id="link" role="status"></p>
     <button id="sound" class="quiet"></button>
+    <a id="open-control" class="button" target="_blank" hidden>Control center</a>
     <button id="open-settings" class="quiet">Settings</button>
   </header>
-  <section id="silent" class="band" hidden><strong>Silent mode is on. You won't be alerted</strong> Everything is still recorded. Turn it off on the laptop.</section>
+  <section id="silent" class="band" hidden><strong>Silent mode is on. You won't be alerted</strong> Everything is still recorded. Turn it off in <span id="silent-where">the control center</span>.</section>
   <section id="trouble" class="band alerting" role="alert" hidden><strong></strong> <span></span></section>
   <section id="now" class="now" aria-live="assertive"></section>
   <div id="columns">
@@ -70,6 +82,20 @@
 
 <dialog id="settings" aria-label="Settings">
   <div class="title"><h1>Settings</h1><button class="quiet" data-close>Close</button></div>
+  <section id="station">
+    <h2>Which computer runs the cameras</h2>
+    <p></p>
+    <div class="off">
+      <p>This TrueNAS can do it, so that the laptop can be off. The cameras have to be on the same router. The laptop can then still show them.</p>
+      <button type="button">Let this TrueNAS run the cameras</button>
+    </div>
+    <div class="on">
+      <p>To add or remove cameras, and for alert hours, incidents and cases, open the <a target="_blank">control center</a>. It uses the same password.</p>
+      <p><b>If the laptop ran the cameras before:</b> it has to hand them over, because a camera takes only one connection. On the laptop, open <b>System &gt; TrueNAS</b> and enter the address <b class="here"></b> and a code from <b>Connect a phone</b> below. After that the laptop can be off, and shows the cameras whenever it is on. This needs the laptop's newest version. With an older one, remove its cameras on its System page.</p>
+      <button type="button" class="quiet">Let the laptop run them again</button>
+    </div>
+    <p class="error" role="alert"></p>
+  </section>
   <form id="laptop">
     <h2>Laptop</h2>
     <p>If the laptop has a new address, enter only that. To connect another laptop, or this one again, add a code from <b>System &gt; Phone app</b> on it.</p>
