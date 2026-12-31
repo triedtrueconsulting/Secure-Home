@@ -558,7 +558,7 @@ async function findCameras() {
 }
 
 const FIRST_STEPS = {
-  searching: "Looking for new cameras. This takes about 20 seconds.",
+  searching: "Looking for Wi-Fi networks. This takes about 20 seconds.",
   asking: "Joining the camera's own Wi-Fi. This takes up to a minute.",
   sending: "Giving the camera your Wi-Fi. This takes up to a minute.",
   waiting: "Waiting for the camera on your Wi-Fi. This takes up to 2 minutes.",
@@ -569,19 +569,24 @@ let firstTimer = null;
 /** Setting up a camera without the Tapo app. Asks again by itself while it is busy. */
 async function showFirstSetup() {
   clearTimeout(firstTimer);
-  const { step, found = [], searched, camera, report, can, problem, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
+  const { step, missing, asked, found = [], new: isNew = [], searched, camera, report, can, problem, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
   const busy = step !== "idle";
   if (busy) firstTimer = setTimeout(() => showFirstSetup().catch(console.error), 2000);
   $("#first-look").disabled = busy;
+  $("#first-missing").textContent = missing ? `${missing}. Then open this again.` : "";
   $("#first-state").textContent = busy ? FIRST_STEPS[step]
     : done ? `${done.name} is set up at ${done.address}. The list above shows when it is connected.${done.motion ? "" : " It did not turn on motion detection."}`
-      : searched && !found.length ? "No new camera was found. Its light has to blink red and green. If it does, use the steps with the Tapo app." : "";
+      : searched && !found.some(({ likely }) => likely) ? "No network has the usual name of a new camera. Its light has to blink red and green. If it does, its network may have another name: turn the camera off, search, turn it on and search again. The new one is marked." : "";
   $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
   $("#first-finish").hidden = busy || !unfinished;
-  fillTable("#first-found", busy ? [] : found.map(({ name, signal }) => [
-    name,
+  fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
+    name || "Hidden network",
+    likely ? "Probably a new camera" : isNew.includes(bssid) ? "Not there last time" : "",
     `${signal} dBm`,
-    button("Ask this camera", () => firstStep("/api/first-setup/look", { name })),
+    !open ? "Needs a password"
+      : !name ? ""
+        : !near ? "Too far away"
+          : button(likely ? "Ask this camera" : "This is my camera", () => firstStep("/api/first-setup/look", { bssid, mine: true })),
   ]), "");
   facts("#first-report", busy || !report ? {} : {
     Camera: camera,
@@ -596,7 +601,8 @@ async function showFirstSetup() {
     form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
       new Option(kind === "router" ? `${name} (your router, may not work if hidden)` : `${name} (this laptop)`, kind)));
   }
-  form.dataset.camera = camera ?? "";
+  form.dataset.camera = asked ?? "";
+  $("#first-router-hint").hidden = targets.some(({ kind }) => kind === "router");
   form.elements.password.required = !saved;
   for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
 }

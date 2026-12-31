@@ -30,7 +30,15 @@ BSS 02:00:00:00:77:77(on wlan1)
 \tSSID: Tapo_Cam_7777
 """
 CAMS = {"kind": "wifi", "interface": "wlan0", "name": "Cams", "password": "wifi secret"}
-NEAR = {"name": "Tapo_Cam_12AB", "signal": -41, "bssid": "02:00:00:00:12:ab"}
+NEAR = {
+    "name": "Tapo_Cam_12AB",
+    "signal": -41,
+    "bssid": "02:00:00:00:12:ab",
+    "open": True,
+    "near": True,
+    "likely": True,
+}
+CAFE, LOCKED, FAR = (f"02:00:00:00:{end}" for end in ("00:02", "00:03", "77:77"))
 
 
 class FirstSetupTest(unittest.TestCase):
@@ -50,18 +58,78 @@ class FirstSetupTest(unittest.TestCase):
     def patch(self, *arguments):
         return self.enterContext(mock.patch.object(*arguments))
 
-    def test_only_open_networks_of_cameras_are_found(self):
+    def test_all_networks_are_found_and_cameras_come_first(self):
         found = read_scan(SCAN)
         self.assertEqual(
-            [one["name"] for one in found], ["Tapo_Cam_12AB", "Tapo_Cam_7777"]
+            [(one["name"], one["likely"], one["open"]) for one in found],
+            [
+                ("Tapo_Cam_12AB", True, True),
+                ("Tapo_Cam_7777", True, True),
+                ("Free Cafe", False, True),
+                ("Tapo_Cam_9999", False, False),
+            ],
         )
         self.assertEqual(found[0], NEAR)
 
+    def test_unusual_names_are_read(self):
+        for shown, name in (
+            (r"Caf\xc3\xa9", "Café"),
+            (r"\x00\x00", ""),
+            ("", ""),
+            (r"a\x5cb", "a\\b"),
+        ):
+            listing = SCAN.replace("Free Cafe", shown)
+            found = {one["bssid"]: one["name"] for one in read_scan(listing)}
+            self.assertEqual(found[CAFE], name)
+
+    def test_a_failed_search_is_not_an_empty_one(self):
+        self.patch(first_setup.time, "sleep", lambda _seconds: None)
+        failed = subprocess.CompletedProcess([], 240, "", "busy (-16)")
+        self.patch(first_setup, "_run", lambda *_, **__: failed)
+        with self.assertRaisesRegex(FirstSetupError, "could not search"):
+            first_setup.search("wlan1")
+
+    def test_another_open_network_is_asked_only_if_somebody_says_so(self):
+        self.setup._state = {"step": "idle", "found": read_scan(SCAN)}
+        start = self.patch(self.setup, "_start", mock.Mock())
+        for order in ({"bssid": CAFE}, {"bssid": LOCKED, "mine": True}):
+            with self.assertRaises(FirstSetupError):
+                self.setup.look(order)
+        start.assert_not_called()
+        self.setup.look({"bssid": CAFE, "mine": True})
+        start.assert_called_once()
+
+    def test_only_a_network_that_answered_like_a_camera_gets_the_wifi(self):
+        order = {"camera": CAFE, "name": "gate", "target": "cameras"}
+        order["password"] = "my-0wn-pass"
+        start = self.patch(self.setup, "_start", mock.Mock())
+        for asked, can in ((None, False), (CAFE, False), (NEAR["bssid"], True)):
+            self.setup._state = {"found": read_scan(SCAN), "asked": asked, "can": can}
+            with self.assertRaisesRegex(FirstSetupError, "Ask this camera first"):
+                self.setup.set_up(order)
+        start.assert_not_called()
+        self.setup._state |= {"asked": CAFE, "can": True}
+        self.setup.set_up(order)
+        start.assert_called_once()
+
+    def test_new_networks_are_marked_and_others_stay_out_of_the_report(self):
+        self.patch(first_setup, "borrowed", lambda: mock.MagicMock())
+        all_found = read_scan(SCAN)
+        searches = iter([all_found[1:], all_found])
+        self.patch(first_setup, "search", lambda _card: next(searches))
+        self.setup._search()
+        self.assertEqual(self.setup.view()["new"], [])
+        self.setup._search()
+        self.assertEqual(self.setup.view()["new"], [NEAR["bssid"]])
+        self.assertNotIn("Cafe", first_setup.REPORT.read_text())
+
     def test_a_far_or_unknown_one_is_not_joined(self):
         self.setup._state = {"step": "idle", "found": read_scan(SCAN)}
-        for name in ("Tapo_Cam_7777", "Free Cafe", None):
+        for bssid in (FAR, "02:00:00:00:00:99", None):
             with self.assertRaises(FirstSetupError):
-                self.setup.set_up({"camera": name, "name": "gate", "target": "cameras"})
+                self.setup.set_up(
+                    {"camera": bssid, "name": "gate", "target": "cameras"}
+                )
 
     def test_the_adapters_in_use_are_never_taken(self):
         for name in ("wlan0", None):
@@ -70,6 +138,12 @@ class FirstSetupTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(FirstSetupError, "USB Wi-Fi adapter"):
                 first_setup.adapter()
+
+    def test_the_page_is_told_when_the_adapter_is_missing(self):
+        self.patch(first_setup.wifi_watch, "find_adapter", lambda _wanted: "wlan1")
+        self.assertIsNone(self.setup.view()["missing"])
+        self.patch(first_setup.wifi_watch, "find_adapter", lambda _wanted: None)
+        self.assertIn("USB Wi-Fi adapter", self.setup.view()["missing"])
 
     def test_the_adapter_listens_again_after_a_failure(self):
         ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
