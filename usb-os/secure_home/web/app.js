@@ -571,16 +571,17 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
   if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
   if (!changed("tapo", cameras, quality)) return;
   $("#tapo").replaceChildren(...(cameras.length ? cameras.map(([name, host]) => {
-    const { battery, failures } = quality[name] ?? {};
-    const state = failures ? "Not reached" : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
+    const { battery, failures, online } = quality[name] ?? {};
+    const bad = failures || online === false;
+    const state = online === false ? "Offline" : failures ? "Not reached" : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
     return make("div", { className: "camera-row" },
       make("div", { className: "who" },
         make("b", { textContent: capital(readable(name)) }),
-        make("span", { className: `state ${failures ? "bad" : battery == null ? "" : "good"}`, textContent: state }),
+        make("span", { className: `state ${bad ? "bad" : battery == null ? "" : "good"}`, textContent: state }),
         make("small", { textContent: host })),
       qualityChoice(name, quality[name] ?? { quality: "full" }),
       removeButton(readable(name), () => post("/api/cameras/remove", { name })),
-      failures ? make("p", { className: "hint", textContent: "Walk past it to wake it, and check its password. If it was set up with the Tapo app, Third-Party Compatibility has to be on there. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
+      bad ? make("p", { className: "hint", textContent: online === false ? "Secure-Home keeps trying, and goes on by itself when the camera is back. Check that it is charged and near the router or Wi-Fi extender." : "Walk past it to wake it, and check its password. If it was set up with the Tapo app, Third-Party Compatibility has to be on there. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
   }) : [make("p", { className: "hint", textContent: "None yet. Add the first one below." })]));
 }
 

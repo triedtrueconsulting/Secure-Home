@@ -156,12 +156,13 @@ const BLUETOOTH = { watching: [true, "Listening"], stopped: [false, "Not running
 
 /** Whether a camera is working. good is null when that is not known. */
 function checkCamera(camera, status, overview) {
-  const { battery = null, failures = 0 } = overview.cameras[camera.name] ?? {};
+  const { battery = null, failures = 0, online = null } = overview.cameras[camera.name] ?? {};
   const warnings = [...(overview.cameras[camera.name]?.warnings ?? []), ...(overview.health?.[camera.name] ?? [])];
   const low = battery !== null && battery <= LOW_BATTERY;
   const seen = camera.current ? "Sending" : camera.time ? `Picture ${ago(camera.time, status.time)}` : "No picture yet";
-  const text = warnings[0] ?? (failures >= FAILED_CHECKS ? "Not answering" : low ? "Charge it soon" : seen);
-  const good = warnings.length || low || failures >= FAILED_CHECKS ? false : camera.current || camera.time ? true : null;
+  const gone = online === false || failures >= FAILED_CHECKS;
+  const text = warnings[0] ?? (online === false ? "Offline" : gone ? "Not answering" : low ? "Charge it soon" : seen);
+  const good = warnings.length || low || gone ? false : camera.current || camera.time ? true : null;
   return { name: capital(readable(camera.name)), good, text, level: battery, unit: "battery" };
 }
 

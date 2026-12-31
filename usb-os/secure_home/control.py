@@ -470,6 +470,7 @@ def quality() -> dict[str, Any]:
                 "recording": health.get(name, {}).get("recording"),
                 "battery": health.get(name, {}).get("battery"),
                 "failures": health.get(name, {}).get("failures", 0),
+                "online": health.get(name, {}).get("online"),
             }
             for name, chosen in cameras.qualities().items()
         },

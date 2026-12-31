@@ -19,6 +19,14 @@ These cameras have no RTSP feed. They sleep, and wake up on motion. When one wak
 
 A sleeping camera answers one kind of network message without waking up. The bridge uses it to see whether the camera is asleep. A camera that wakes by itself has noticed motion.
 
+Only a connection to the camera's control port (443) wakes it. The video port (8800) does not answer while it sleeps. So the bridge signs in again before every live video, and tries for about half a minute if the camera is slow or behind a weak Wi-Fi extender.
+
+If your camera does not answer in its sleep, the bridge asks every second and takes the first answer as a sign that it woke up.
+
+## Is the camera online?
+
+`/status` says so as `online`, with `silent_minutes` since it was last heard from. One that answers in its sleep is never woken for this. Only after two minutes of silence does the bridge try a connection that wakes it, then after 5, 10, 20 and 30 minutes. Two in a row that fail mean offline. A camera that comes back is noticed within seconds, and the bridge goes on by itself. `video_problem` and `video_failures` tell why live video did not start.
+
 - **When this computer makes the cameras' Wi-Fi network,** the bridge listens for the camera's own traffic every second, which costs the camera nothing. It sends the question only when the camera has sent something, and otherwise every 30 seconds. This needs no setting, but it does not work from inside Docker.
 - **On any other network,** it sends the question every 3 seconds. Set `watch_seconds` higher if the battery drops too fast.
 - **If the camera doesn't answer the question,** a burst of traffic after a quiet minute counts as motion. That only works on this computer's own Wi-Fi. Without that and without a card, the bridge has no way to notice motion.

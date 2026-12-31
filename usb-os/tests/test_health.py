@@ -125,6 +125,37 @@ class CameraTest(unittest.TestCase):
         self.assertIs(found["good"], False)
         self.assertIn("front door", found["alert"]["title"])
 
+    def test_offline(self):
+        """Said by the bridge, before any sign-in has failed three times."""
+        gone = camera() | {"online": False, "silent_minutes": 12}
+        found = rows(gone)["Connection"]
+        self.assertIs(found["good"], False)
+        self.assertIn("12 minutes ago", found["text"])
+        self.assertIn("offline", found["alert"]["title"])
+
+    def test_online(self):
+        there = {"online": True, "silent_minutes": 0}
+        found = rows(camera() | there)["Connection"]
+        self.assertIs(found["good"], True)
+        self.assertEqual(found["text"], "Online, answered just now")
+        found = rows(camera(failures=3) | there)["Connection"]
+        self.assertIs(found["good"], False)
+        self.assertIn("password", found["text"])
+
+    def test_there_but_no_video(self):
+        for online, failures, said in (
+            (True, 2, False),
+            (True, 3, True),
+            (False, 3, False),  # then being offline is the news
+        ):
+            with self.subTest(online=online, failures=failures):
+                one = camera() | {
+                    "online": online,
+                    "video_failures": failures,
+                    "video_problem": "timed out",
+                }
+                self.assertEqual("alert" in rows(one).get("Video", {}), said)
+
     def test_video_in_words(self):
         moved = {
             "good": 8,

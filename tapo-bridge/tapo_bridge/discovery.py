@@ -27,6 +27,7 @@ CRC_SEED = 0x5A6B7C8D
 class Status:
     sleeping: bool
     battery: int | None
+    last_alarm: int | None = None
 
 
 @cache
@@ -59,7 +60,13 @@ def ask(host: str, timeout: float = 1) -> Status | None:
     if not isinstance(sleeping, bool):
         return None
     battery = find_value(answer, "battery_percent")
-    return Status(sleeping, battery if isinstance(battery, int) else None)
+    alarm = find_value(answer, "last_alarm_time")
+    return Status(
+        sleeping,
+        battery if isinstance(battery, int) else None,
+        # Only if it is a time, and not something that changes all the time
+        alarm if type(alarm) is int and alarm > 10**9 else None,
+    )
 
 
 def ask_twice(host: str) -> Status | None:

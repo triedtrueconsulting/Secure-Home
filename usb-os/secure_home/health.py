@@ -42,6 +42,7 @@ LOW_BATTERY = 25
 # The bridge stops using a camera below this (min_battery in tapo_bridge/config.py).
 EMPTY_BATTERY = 5
 FAILED_CHECKS = 3
+FAILED_VIDEOS = 3
 # A battery's temperature is only read when the camera is awake anyway.
 OLD_MINUTES = 24 * 60
 WEAK_SIGNAL, FAIR_SIGNAL = -78, -67
@@ -102,7 +103,7 @@ def camera_rows(name: str, camera: dict[str, Any], days_left: float | None) -> l
         _battery(name, camera, days_left),
         _temperature(name, camera),
         _signal(camera.get("camera") or {}),
-        _video(camera.get("transfers")),
+        _no_video(name, camera) or _video(camera.get("transfers")),
     ]
     warnings = [row("Settings", False, text) for text in camera.get("warnings") or []]
     return [one for one in rows if one] + warnings
@@ -116,11 +117,25 @@ def _fresh(camera: dict[str, Any], key: str) -> Any:
 
 
 def _connection(name: str, camera: dict[str, Any]) -> Row:
-    if camera.get("failed_checks_in_a_row", 0) >= FAILED_CHECKS:
-        text = "Not answering. Its battery may be empty, or it lost the Wi-Fi"
-        title = f"The {readable(name)} camera is not answering"
-        more = "It records nothing now. Its battery may be empty, or it lost the Wi-Fi."
+    """Whether it is there. The bridge finds that out without waking it, if it can."""
+    online, silent = camera.get("online"), camera.get("silent_minutes") or 0
+    failures = camera.get("failed_checks_in_a_row", 0)
+    if online is False or (online is None and failures >= FAILED_CHECKS):
+        since = f"Offline. Last heard from {_ago(silent)}" if silent else "Offline"
+        text = f"{since}. Its battery may be empty, or it lost the Wi-Fi"
+        title = f"The {readable(name)} camera is offline"
+        more = (
+            "It records nothing now. Its battery may be empty, or it lost the Wi-Fi. "
+            "Secure-Home keeps trying, and goes on by itself when it is back."
+        )
         return row("Connection", False, text, **needs(title, more))
+    if failures >= FAILED_CHECKS:
+        text = "Online, but signing in fails. Check its password"
+        title = f"The {readable(name)} camera refuses the connection"
+        more = "It is online, but signing in fails, so it records nothing now."
+        return row("Connection", False, text, **needs(title, more))
+    if online:
+        return row("Connection", True, f"Online, answered {_ago(silent)}")
     minutes = camera.get("camera_checked_minutes_ago")
     if minutes is None:
         return row("Connection", None, "Not reached yet since the last start")
@@ -198,6 +213,22 @@ def _signal(state: dict[str, Any]) -> Row | None:
         return row("Wi-Fi signal", None, f"Weak ({shown}). Video may break off")
     word = "Fair" if signal <= FAIR_SIGNAL else "Strong"
     return row("Wi-Fi signal", True, f"{word} ({shown})")
+
+
+def _no_video(name: str, camera: dict[str, Any]) -> Row | None:
+    """It is there, but what it should show and record does not arrive."""
+    if camera.get("online") is False or (
+        camera.get("video_failures", 0) < FAILED_VIDEOS
+    ):
+        return None
+    title = f"No video from the {readable(name)} camera"
+    more = (
+        "It answers, but its video did not start the last few times. Restart the "
+        "camera, and check that its Wi-Fi is strong enough."
+    )
+    reason = camera.get("video_problem") or "unknown reason"
+    text = f"Did not start {camera['video_failures']} times in a row: {reason}"
+    return row("Video", False, text, **needs(title, more))
 
 
 def _video(moved: dict[str, Any] | None) -> Row | None:

@@ -152,6 +152,8 @@ class TestCollector(unittest.TestCase):
             look=look,
             battery=None,
             hears_traffic=lambda: False,
+            missed_answer=lambda: False,
+            last_answer=lambda: None,
             works=lambda now: False,
             checked=lambda *_: None,
         )

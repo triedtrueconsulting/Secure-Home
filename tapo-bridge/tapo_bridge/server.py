@@ -132,6 +132,14 @@ class Handler(BaseHTTPRequestHandler):
                 "battery": collector.battery,
                 "clips_waiting": len(self.server.stores[name].pending_clips()),
                 "failed_checks_in_a_row": collector.failures,
+                "online": collector.online,
+                "silent_minutes": round(collector.silent_seconds() / 60),
+                "video_problem": live_views[name].problem
+                if name in live_views
+                else None,
+                "video_failures": live_views[name].failures
+                if name in live_views
+                else 0,
                 "warnings": caretakers[name].warnings
                 + (live_views[name].warnings() if name in live_views else []),
                 "camera": caretakers[name].state,
