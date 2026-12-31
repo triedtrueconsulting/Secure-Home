@@ -2,7 +2,10 @@
 // Keeps the engine running and tells it what only Windows knows.
 
 const { EventEmitter } = require("node:events");
+const net = require("node:net");
 const readline = require("node:readline");
+
+const { Pipe } = require("./pipe");
 
 const FIRST_WAIT_MS = 2000;
 const LONGEST_WAIT_MS = 30_000;
@@ -12,12 +15,26 @@ const LOOK_MS = 15_000;
 const MISSED = 6;
 const READY_MS = 180_000;
 const STEADY_MS = 120_000;
+// Where the engine downloads from. It asks whether it can get there, and so does the app.
+const OUTSIDE = { host: "ghcr.io", port: 443 };
+const OUTSIDE_MS = 8000;
+
+/** Whether Windows itself has internet. */
+function online() {
+  return new Promise((resolve) => {
+    const socket = net.connect(OUTSIDE);
+    const end = (answer) => { socket.destroy(); resolve(answer); };
+    socket.setTimeout(OUTSIDE_MS, () => end(false));
+    socket.once("connect", () => end(true));
+    socket.once("error", () => end(false));
+  });
+}
 
 /** Emits "ready" and "lost". wsl and door are the modules of the same name. */
 class Link extends EventEmitter {
-  constructor(wsl, door, describe, log) {
+  constructor(wsl, door, describe, log, parts = {}) {
     super();
-    Object.assign(this, { wsl, door, describe, log });
+    Object.assign(this, { wsl, door, describe, log, online, makePipe: (child) => new Pipe(child, log), ...parts });
     this.child = null;
     this.stopped = true;
     this.wait = FIRST_WAIT_MS;
@@ -55,6 +72,7 @@ class Link extends EventEmitter {
     clearTimeout(this.retry);
     clearTimeout(this.late);
     this.door.place = null;
+    this.#closePipe();
     this.child?.kill();
     this.child = null;
     await this.wsl.stop();
@@ -97,11 +115,46 @@ class Link extends EventEmitter {
       this.log(`engine: ${told.text}`);
       this.emit("problem", told.text);
     }
+    if (told.event === "offline") {
+      // Only this PC's internet being away is no reason. That comes back by itself.
+      this.online().then((is) => { if (is && child === this.child) this.#usePipe("the engine has no internet"); });
+    }
     if (told.event !== "ready") return;
     clearTimeout(this.late);
     this.missed = 0;
     this.door.place = { address: told.address, port: told.port, key: told.key };
+    this.#reach(child);
+  }
+
+  async #reach(child) {
+    // Once more, because Windows may still be busy with starting.
+    const reached = await this.door.alive() || await this.door.alive();
+    if (child !== this.child || this.stopped) return;
+    if (!reached) this.#usePipe("nothing gets through to it");
     this.emit("ready");
+  }
+
+  /** Go around the network between Windows and the engine. */
+  #usePipe(why) {
+    if (this.door.pipe || this.stopped || !this.child) return;
+    this.log(`The network to the engine is blocked, so the app goes around it: ${why}`);
+    const program = this.wsl.pipe();
+    readline.createInterface({ input: program.stderr }).on("line", (line) => this.log(`pipe: ${line}`));
+    const pipe = this.makePipe(program);
+    this.door.pipe = pipe;
+    pipe.on("close", (reason) => {
+      if (this.door.pipe !== pipe) return;
+      this.log(`The way around the network was lost: ${reason}`);
+      this.door.pipe = null;
+      this.again = setTimeout(() => this.#usePipe("again"), FIRST_WAIT_MS);
+    });
+  }
+
+  #closePipe() {
+    clearTimeout(this.again);
+    const { pipe } = this.door;
+    this.door.pipe = null;
+    pipe?.close();
   }
 
   #ended(child, why, lasted) {
@@ -110,6 +163,7 @@ class Link extends EventEmitter {
     this.log(`The engine's connection was lost: ${why}`);
     this.child = null;
     this.door.place = null;
+    this.#closePipe();
     this.emit("lost");
     this.wait = lasted > STEADY_MS ? FIRST_WAIT_MS : Math.min(this.wait * 2, LONGEST_WAIT_MS);
     this.retry = setTimeout(() => this.#connect(), this.wait);

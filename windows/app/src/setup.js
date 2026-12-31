@@ -30,6 +30,7 @@ set -e
 seconds=0
 until systemctl list-units >/dev/null 2>&1 || [ $seconds -ge 90 ]; do sleep 1; seconds=$((seconds + 1)); done
 systemctl stop secure-home.target 'secure-home-*' 2>/dev/null || true
+before=$(cat /etc/docker/daemon.json 2>/dev/null || true)
 rm -rf /usr/lib/secure-home /opt/secure-home
 # The version comes last: a power cut halfway must not leave something that looks complete.
 tar -xzf - -C / --exclude=./usr/lib/secure-home/version
@@ -38,6 +39,7 @@ systemd-tmpfiles --create /etc/tmpfiles.d/secure-home.conf
 systemctl daemon-reload
 systemctl restart systemd-modules-load.service || true
 systemctl reset-failed || true
+if [ "$before" != "$(cat /etc/docker/daemon.json)" ]; then systemctl restart docker.service; fi
 # Restarting the service would also clear Docker's own rules.
 nft -f /etc/nftables.conf
 systemctl enable secure-home.target

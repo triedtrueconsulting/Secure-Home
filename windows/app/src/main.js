@@ -434,10 +434,12 @@ answer("report", async () => {
   };
   await add("This PC", async () => JSON.stringify(await host.look(SCRIPTS), null, 2));
   await add("The app", async () => fs.readFileSync(path.join(app.getPath("logs"), "secure-home.log"), "utf8").slice(-100_000));
+  await add("The network of this PC", async () => (await host.runScript(path.join(SCRIPTS, "network.ps1"))).stdout);
+  await add("Settings", async () => JSON.stringify(settings.values, null, 2));
   await add("WSL", async () => (await wsl.run(["--version"], { timeout: 20_000 })).output);
   await add("WSL systems", async () => (await wsl.run(["--list", "--verbose"], { timeout: 20_000 })).output);
   if (settings.values.setUp) {
-    await add("The engine", async () => (await wsl.run(wsl.inside("/bin/sh", "-c", "systemctl --no-pager list-units 'secure-home*' docker.service; docker ps -a; df -h / /srv; journalctl --no-pager -n 400 -u 'secure-home*'"), { timeout: 60_000 })).output);
+    await add("The engine", async () => (await wsl.run(wsl.inside("/bin/sh", "-c", "systemctl --no-pager list-units 'secure-home*' docker.service; docker ps -a; df -h / /srv; ip -4 addr; ip route; ip rule; cat /etc/resolv.conf; journalctl --no-pager -n 400 -u 'secure-home*'"), { timeout: 60_000 })).output);
   }
   fs.writeFileSync(filePath, parts.join("\r\n"));
   return { text: `Saved to ${filePath}` };

@@ -17,14 +17,17 @@ const PHONE_IDLE_MS = 5 * 60_000;
 class Door {
   constructor() {
     this.place = null; // { address, port, key }, once the engine is ready
+    this.pipe = null; // see pipe.js, if the network to the engine is blocked
   }
 
   open(name) {
     const { address, port, key } = this.place ?? {};
     if (!key) return null;
+    if (this.pipe) return this.pipe.open(name);
     const socket = net.connect({ host: address, port });
-    socket.setTimeout(CONNECT_MS, () => socket.destroy(new Error("The engine did not answer")));
-    socket.once("connect", () => socket.setTimeout(0));
+    const late = () => socket.destroy(new Error("The engine did not answer"));
+    socket.setTimeout(CONNECT_MS, late);
+    socket.once("connect", () => socket.setTimeout(0, late));
     socket.setNoDelay(true);
     socket.write(`${key} ${name}\n`);
     return socket;
@@ -32,6 +35,7 @@ class Door {
 
   /** Whether the engine can be reached at all, whatever its programs are doing. */
   alive() {
+    if (this.pipe) return this.pipe.alive();
     return new Promise((resolve) => {
       const { address, port } = this.place ?? {};
       if (!port) return resolve(false);
@@ -71,7 +75,7 @@ class Door {
       if (!socket) return reject(new Error("The engine is not ready"));
       const headers = { Host: "127.0.0.1:8080" };
       if (body !== undefined) Object.assign(headers, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
-      const request = http.request({ method, path, headers, createConnection: () => socket, timeout }, (answer) => {
+      const request = http.request({ method, path, headers, createConnection: () => socket }, (answer) => {
         let text = "";
         answer.setEncoding("utf8").on("data", (chunk) => { text += chunk; });
         answer.on("error", reject);
@@ -84,7 +88,8 @@ class Door {
           }
         });
       });
-      request.on("timeout", () => request.destroy(new Error(`${path}: no answer`)));
+      // As an option it would do nothing, because the connection is already there.
+      request.setTimeout(timeout, () => request.destroy(new Error(`${path}: no answer`)));
       request.on("error", reject);
       request.end(body);
     });

@@ -85,6 +85,21 @@ also goes back after a crash, and after 6 minutes whatever the engine does.
 Tried with a pretend `wlanapi.dll` and a pretend camera, not on real Windows or with a real
 C410. Firmware updates from TP-Link still need the Tapo app.
 
+## When Windows blocks the network to the engine
+
+A VPN or a firewall on the PC can block the small network between Windows and WSL. Then the
+engine can't look up names, download Frigate or reach a camera, and the app can't reach the
+engine. The app notices this if the engine doesn't answer, or if the engine has no internet
+and Windows does. It then starts `usb-os/secure_home/windows_pipe.py` in the engine with
+`wsl.exe`, and everything goes through that program's input and output
+(`app/src/pipe.js`): what the app asks the engine, and the engine's connections to the
+internet and the cameras, which Windows then makes itself. Names are looked up with
+Windows' own servers. The engine can't reach programs that only listen for the PC itself.
+
+Docker has networks of its own (`198.18.0.0/16`) that no home network uses. **Save a report**
+in the app lists the protection programs, network adapters and routes of the PC. Tried with
+stand-ins for Windows, not with a real VPN.
+
 ## Cameras that change their address
 
 A router can give a camera a new address, mostly after a power cut. Every 5 minutes the
