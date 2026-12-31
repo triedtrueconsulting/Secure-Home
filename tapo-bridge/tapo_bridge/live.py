@@ -34,6 +34,8 @@ LOW_BATTERY_GAP_SECONDS = 60
 # A weak connection can fail or break off while something is happening. Then start
 # again, for whatever is left of the time.
 RETRY_SECONDS = 1
+MAX_TRIES = 4
+RETRY_FOR_SECONDS = 30
 MAX_RESUMES = 3
 MIN_RESUME_SECONDS = 5
 # With less than this, a recording that could not be saved was too big.
@@ -69,6 +71,9 @@ class LiveView:
         self._refused_at: float | None = None
         # Picture size and data of the newest recording, to see what a setting does
         self.last_recording: dict[str, Any] | None = None
+        # Why the newest try brought no video, and how many in a row didn't
+        self.problem: str | None = None
+        self.failures = 0
         self._resumes = 0
         self._sessions: deque[tuple[float, float]] = deque()
         self._recordings: deque[float] = deque()
@@ -251,14 +256,14 @@ class LiveView:
                 raise BrokenPipeError  # makes the camera go back to sleep
 
         stream.small = self._wants_small()
+        give_up = time.monotonic() + RETRY_FOR_SECONDS
         error = self._receive(write, stream.small)
-        with self._lock:
-            # A viewer can try again, but a missing smaller picture is not their fault.
-            wanted = self._recording or stream.small
-            again = wanted and stream.started_at is None
-        # Trying a wrong password again and again locks the camera.
-        if again and error and not re.search("auth|suspen", str(error).lower()):
-            time.sleep(RETRY_SECONDS)
+        for number in range(1, MAX_TRIES):
+            if not error or time.monotonic() > give_up:
+                break
+            if not self._try_again(stream, error):
+                break
+            time.sleep(RETRY_SECONDS * number)
             # In full quality now, because a large picture is better than none.
             refused = stream.small and isinstance(error, DownloadError)
             stream.small = False
@@ -266,6 +271,11 @@ class LiveView:
             if refused and stream.started_at:
                 logger.warning("The camera did not send its smaller picture")
                 self._refused_at = time.monotonic()
+        if stream.started_at:
+            self.problem, self.failures = None, 0
+        elif error and not isinstance(error, CameraBusyError):
+            self.problem = str(error) or type(error).__name__
+            self.failures += 1
         with self._lock:
             recording = self._recording
             self._stream, self._recording = None, False
@@ -277,6 +287,16 @@ class LiveView:
                 self._keep(stream)
         finally:
             stream.path.unlink(missing_ok=True)
+
+    def _try_again(self, stream: LiveStream, error: Exception) -> bool:
+        # Trying a wrong password again and again locks the camera.
+        if stream.started_at or re.search("auth|suspen", str(error).lower()):
+            return False
+        with self._lock:
+            # For a viewer only if the camera could not be reached, such as while it
+            # wakes up. A missing smaller picture is not their fault either.
+            unreached = self._viewers and isinstance(error, (OSError, EOFError))
+            return bool(self._recording or stream.small or unreached)
 
     def _receive(
         self, write: Callable[[bytes], object], small: bool

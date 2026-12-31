@@ -100,6 +100,39 @@ class TestLive(unittest.TestCase):
         self.view.watch(lambda chunk: None)
         self.assertEqual(self.logins, 1)
 
+    def test_the_camera_is_woken_before_every_view(self):
+        """Its video port does not wake it, only a sign-in does."""
+        seen = []
+        asked = []
+
+        def sign_in():
+            asked.append(bool(seen))
+            return {"device_info": {"basic_info": {"battery_percent": 71}}}
+
+        self.shared.battery_percent()
+        self.tapo.getBasicInfo = sign_in
+        self.shared.close()
+        for _ in range(2):
+            self.view.watch(seen.append)
+        self.assertEqual(asked, [False, True])
+        self.assertEqual(self.logins, 1)
+
+    def test_waits_for_the_video_port_of_a_camera_that_wakes_up(self):
+        self.shared.battery_percent()
+        session = self.tapo.getMediaSession(None)
+        failures = [ConnectionRefusedError(), ConnectionRefusedError()]
+
+        def not_yet(stream_type):
+            if failures:
+                raise failures.pop()
+            return session
+
+        seen = []
+        self.tapo.getMediaSession = not_yet
+        with patch("tapo_bridge.camera.VIDEO_PORT_PAUSE_SECONDS", 0):
+            self.view.watch(seen.append)
+        self.assertEqual(len(b"".join(seen)), len(VIDEO) * 5)
+
     def test_time_limit_ends_the_view(self):
         async def endless(payload):
             while True:
@@ -144,7 +177,11 @@ class TestLive(unittest.TestCase):
         server = BridgeServer(
             ("127.0.0.1", 0),
             {},
-            {"barn": SimpleNamespace(battery=71, failures=0)},
+            {
+                "barn": SimpleNamespace(
+                    battery=71, failures=0, online=True, silent_seconds=lambda: 30
+                )
+            },
             {"barn": self.store},
             {"barn": self.shared._caretaker},
             {"barn": self.view},

@@ -1,9 +1,12 @@
 """Run pytapo's real downloader against a stand-in for the camera connection."""
 
 import asyncio
+import contextlib
 import json
+import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -14,6 +17,7 @@ from unittest.mock import patch
 from pytapo.media_stream.session import HttpMediaSession
 from pytapo.transport.pytapo.pytapo import pyTapo
 
+from tapo_bridge import camera
 from tapo_bridge.camera import (
     CameraBusyError,
     OldLoginError,
@@ -88,6 +92,53 @@ def make_video(codec: str) -> bytes:
         capture_output=True,
         check=True,
     ).stdout
+
+
+class TestKnock(unittest.TestCase):
+    def listen(self, answer):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def serve():
+            with contextlib.suppress(OSError):
+                while True:
+                    answer(server.accept()[0])
+
+        threading.Thread(target=serve, daemon=True).start()
+        port = patch.object(camera, "CONTROL_PORT", server.getsockname()[1])
+        wait = patch.object(camera, "KNOCK_SECONDS", 0.2)
+        for one in (port, wait):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def test_any_answer_will_do(self):
+        def refuse(connection):
+            connection.recv(1000)
+            connection.sendall(b"\x15\x03\x01\x00\x02\x02\x28")  # handshake failure
+            connection.close()
+
+        self.listen(refuse)
+        camera.knock("127.0.0.1", tries=1)
+
+    def test_a_connection_without_an_answer_is_not_a_camera(self):
+        held = []
+        self.listen(held.append)
+        with self.assertRaises(OSError):
+            camera.knock("127.0.0.1", tries=2)
+        self.assertEqual(len(held), 2)
+        for one in held:
+            one.close()
+
+    def test_taken_and_dropped_is_not_a_camera(self):
+        """What it looks like when the Windows app can't reach the address."""
+
+        def drop(connection):
+            connection.recv(1000)
+            connection.close()
+
+        self.listen(drop)
+        with patch("time.sleep"), self.assertRaises(OSError):
+            camera.knock("127.0.0.1", tries=2)
 
 
 class TestTapoCamera(unittest.TestCase):

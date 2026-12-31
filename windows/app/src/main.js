@@ -423,6 +423,9 @@ answer("sign-in", async (wanted) => {
   return { text: host.signInProblem(code) };
 });
 
+// Encoded, because quotes inside quotes don't get through wsl.exe unharmed
+const CAMERA_STATUS = Buffer.from("import urllib.request as u\nprint(u.urlopen('http://127.0.0.1:8710/status', timeout=10).read().decode())\n").toString("base64");
+
 /** A file with the logs, for finding out what went wrong. It has no passwords or pictures. */
 answer("report", async () => {
   const { filePath } = await dialog.showSaveDialog(window, { defaultPath: path.join(app.getPath("desktop"), "secure-home-report.txt") });
@@ -439,7 +442,7 @@ answer("report", async () => {
   await add("WSL", async () => (await wsl.run(["--version"], { timeout: 20_000 })).output);
   await add("WSL systems", async () => (await wsl.run(["--list", "--verbose"], { timeout: 20_000 })).output);
   if (settings.values.setUp) {
-    await add("The engine", async () => (await wsl.run(wsl.inside("/bin/sh", "-c", "systemctl --no-pager list-units 'secure-home*' docker.service; docker ps -a; df -h / /srv; ip -4 addr; ip route; ip rule; cat /etc/resolv.conf; journalctl --no-pager -n 400 -u 'secure-home*'"), { timeout: 60_000 })).output);
+    await add("The engine", async () => (await wsl.run(wsl.inside("/bin/sh", "-c", `echo ${CAMERA_STATUS} | base64 -d | python3 2>&1 | tail -n 1; systemctl --no-pager list-units 'secure-home*' docker.service; docker ps -a; df -h / /srv; ip -4 addr; ip route; ip rule; cat /etc/resolv.conf; journalctl --no-pager -n 400 -u 'secure-home*'`), { timeout: 60_000 })).output);
   }
   fs.writeFileSync(filePath, parts.join("\r\n"));
   return { text: `Saved to ${filePath}` };

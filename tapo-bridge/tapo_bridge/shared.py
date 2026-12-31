@@ -20,6 +20,30 @@ SPEAK_WAIT_SECONDS = 20
 CHECK_MINUTES = 60
 
 
+class TimedLock:
+    """A lock that knows since when it is held."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.since: float | None = None
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        taken = self._lock.acquire(blocking, timeout)
+        if taken:
+            self.since = time.monotonic()
+        return taken
+
+    def release(self) -> None:
+        self.since = None
+        self._lock.release()
+
+    def __enter__(self) -> None:
+        self.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
 class SharedCamera:
     """Stands in for TapoCamera and logs in only when something is needed."""
 
@@ -27,7 +51,7 @@ class SharedCamera:
         self._connect = connect
         self._caretaker = caretaker
         self._camera: TapoCamera | None = None
-        self._lock = threading.Lock()
+        self._lock = TimedLock()
         self.battery: int | None = None
         self.transfers = Transfers()
         self._viewing = False
@@ -49,6 +73,11 @@ class SharedCamera:
             return time.monotonic()
         times = [at for at in (self._viewed_at, self._spoke_at) if at is not None]
         return max(times, default=None)
+
+    def stuck_seconds(self) -> float:
+        """How long one and the same use of the camera has been going on."""
+        since = self._lock.since
+        return 0 if since is None else time.monotonic() - since
 
     def has_card(self) -> bool:
         """Whether to look for clips. Until the camera has said no, assume so."""
@@ -147,6 +176,8 @@ class SharedCamera:
 
         self._speaking = True
         try:
+            if holding:
+                camera.wake()
             camera.speak(sound, stop, let_go)
         except Exception:
             if holding:  # the login may be what failed
