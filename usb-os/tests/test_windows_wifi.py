@@ -77,11 +77,12 @@ class OrdersTest(unittest.TestCase):
 class PassageTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(windows_wifi, "SPARE_SECONDS", 0.5))
-        ports = []
-        for _ in range(2):
-            with socket.create_server(("127.0.0.1", 0)) as free:
-                ports.append(free.getsockname())
-        self.camera, self.waiting = ports
+        # Both at once, or the second could get the port of the first.
+        with (
+            socket.create_server(("127.0.0.1", 0)) as one,
+            socket.create_server(("127.0.0.1", 0)) as other,
+        ):
+            self.camera, self.waiting = one.getsockname(), other.getsockname()
         self.passage = Passage(self.camera, self.waiting)
         self.addCleanup(self.passage.close)
 

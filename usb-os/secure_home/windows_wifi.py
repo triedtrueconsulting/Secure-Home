@@ -107,8 +107,12 @@ class Passage:
         except OSError:
             self._inside.close()
             raise
-        for work in (self._keep, self._serve):
-            threading.Thread(target=work, daemon=True).start()
+        self._threads = [
+            threading.Thread(target=work, daemon=True)
+            for work in (self._keep, self._serve)
+        ]
+        for thread in self._threads:
+            thread.start()
 
     def _keep(self) -> None:
         with contextlib.suppress(OSError):  # closed
@@ -140,6 +144,9 @@ class Passage:
             with contextlib.suppress(OSError):
                 server.shutdown(socket.SHUT_RDWR)
             server.close()
+        # Until they notice, the addresses are not free for the next camera.
+        for thread in self._threads:
+            thread.join()
         while not self._ready.empty():
             self._ready.get().close()
 
