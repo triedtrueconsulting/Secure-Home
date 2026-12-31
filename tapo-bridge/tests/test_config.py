@@ -18,6 +18,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(config.cameras, {"barn": "192.168.1.50"})
         self.assertEqual(config.poll_minutes, 10)
         self.assertEqual(config.clips_at_once, 1)
+        self.assertEqual(config.min_battery, 5)
         self.assertEqual(config.max_bytes_per_camera, 4 * 10**9)
 
     def test_camera_settings(self):

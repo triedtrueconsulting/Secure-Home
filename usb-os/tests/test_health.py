@@ -325,10 +325,10 @@ class HealthWatchTest(unittest.TestCase):
         return self.watch.history.days_left("barn", self.now)
 
     def test_forecast_from_a_falling_battery(self):
-        self.assertAlmostEqual(self.fall(2, 10), 4, delta=0.3)
+        self.assertAlmostEqual(self.fall(2, 10), 5.5, delta=0.3)
         self.watch.look(self.now + 60)
         battery = self.watch.view()["cameras"]["barn"][1]
-        self.assertIn("About 4 days", battery["text"])
+        self.assertIn("About 6 days", battery["text"])
 
     def test_no_forecast_from_a_few_hours_or_a_steady_battery(self):
         self.bridge["barn"] = camera(battery=80)
