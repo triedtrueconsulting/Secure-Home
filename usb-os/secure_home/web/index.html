@@ -260,8 +260,15 @@
     </form>
   </section>
   <section id="camera-network" data-in="wifi" hidden>
-    <h2>Camera network</h2>
+    <h2>The Wi-Fi this laptop makes</h2>
     <p id="network-state"></p>
+    <form id="network-switch">
+      <p class="hint" id="network-need">You don't need it when all cameras use your router. Phones and other devices on it lose their connection when it is off. On its own Wi-Fi the laptop hears movement without asking the cameras. On the router it asks each one every few seconds.</p>
+      <label class="check" id="network-agree"><input type="checkbox" name="agree"> <span id="network-used"></span></label>
+      <button class="quiet"></button>
+      <p class="error"></p>
+    </form>
+    <div id="network-on">
     <dl id="network-facts"></dl>
     <h3>Connected now or recently</h3>
     <table><tbody id="joined"></tbody></table>
@@ -270,6 +277,7 @@
       <p class="hint">The Tapo app needs this to set up a camera, to send its own phone alerts and to update the camera.</p>
       <p class="error"></p>
     </form>
+    </div>
   </section>
   <section data-in="cameras" id="your-cameras">
     <h2>Your cameras</h2>
@@ -291,24 +299,38 @@
     <p class="hint">Choose how to start. The first two are for a camera that has never been set up.</p>
     <details id="first-setup" data-on="linux">
       <summary><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg><span><b>Set up a new camera without the Tapo app</b><small>This laptop finds the camera's own Wi-Fi and gives it yours. New, not yet tried on a real C410.</small></span></summary>
-      <p>A new camera makes a Wi-Fi of its own. This laptop joins it with the USB Wi-Fi adapter and gives the camera the name and password of your Wi-Fi. The camera Wi-Fi and the router stay connected. The adapter does not listen for devices or jamming meanwhile.</p>
+      <p>A new camera makes a Wi-Fi of its own. This laptop joins it with the USB Wi-Fi adapter and gives the camera the name and password of your Wi-Fi. Its other connections stay on. The adapter does not listen for devices or jamming meanwhile.</p>
       <ol>
         <li>Charge the camera and put it beside this laptop. Hold its power button for 3 seconds. A light that blinks red and green means it is ready. If it was set up before, hold its reset button for 10 seconds.</li>
         <li>Press Show Wi-Fi networks. All 2.4 GHz networks in range are listed, which is the kind that cameras use.</li>
         <li>Choose your camera's. It is usually called Tapo_Cam_ and the last 4 characters of the MAC address on the camera's label. Never choose somebody else's network, because it could get your Wi-Fi password.</li>
-        <li>Enter a name and choose where the camera should stay: this laptop's camera Wi-Fi or your router.</li>
+        <li>Enter a name and choose where the camera should stay: your router, or this laptop's camera Wi-Fi if that is on.</li>
       </ol>
       <p class="error" id="first-missing"></p>
       <button id="first-look">Show Wi-Fi networks</button>
       <p id="first-state" role="status"></p>
       <p class="error" id="first-problem"></p>
       <button class="quiet" id="first-finish" hidden>Go on</button>
+      <div id="first-refused" hidden>
+        <p><b>If the camera doesn't join your router</b></p>
+        <ol>
+          <li>In your router's settings, stop hiding the name of its 2.4 GHz Wi-Fi. Cameras may not find a hidden one. The password still protects it. It also has to use WPA2.</li>
+          <li>Hold the camera's reset button for 5 seconds, so that it makes its own Wi-Fi again. Then start again with Show Wi-Fi networks.</li>
+          <li>Once it works, you can hide the name again. If the camera then drops out, leave the name shown.</li>
+        </ol>
+        <p>Or use the steps with the Tapo app below. There you can choose Other Network and type a hidden name.</p>
+      </div>
       <table><tbody id="first-found"></tbody></table>
       <dl id="first-report"></dl>
       <form id="first-form" hidden>
         <label>Name <input name="name" placeholder="Front door" maxlength="40" required autocomplete="off"></label>
         <label>Wi-Fi <select name="target"></select></label>
-        <p class="hint" id="first-router-hint">To choose your router here, first connect this laptop to it under Your router's Wi-Fi.</p>
+        <p class="hint" id="first-router-hint">To choose your router here, first connect this laptop to it, with a cable or under Your router's Wi-Fi.</p>
+        <div id="first-other" hidden>
+          <label>Router's Wi-Fi name <input name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label>Router's Wi-Fi password <input name="wifi_password" type="password" minlength="8" maxlength="63" autocomplete="off"></label>
+          <p class="hint">It has to be the same router that this laptop's cable goes to.</p>
+        </div>
         <label id="first-password">New camera password <input name="password" type="password" minlength="8" maxlength="32" autocomplete="new-password"></label>
         <p class="hint" id="first-password-hint">All cameras share one password, so choose a new one and write it down. If you will also add cameras that were set up with the Tapo app, use your Tapo account's password here.</p>
         <p class="hint">Without the Tapo app the camera gets no updates from TP-Link.</p>

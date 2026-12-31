@@ -486,7 +486,9 @@ def set_light_video(body: dict[str, Any]) -> None:
 def camera_network() -> dict[str, Any]:
     settings = camera_net.load()
     if settings is None:
-        return {"kind": "none", "connected": []}
+        off = camera_net.aside()
+        shown = off and {"name": off["name"], "by_owner": off.get("by_owner", False)}
+        return {"kind": "none", "connected": [], "off": shown}
     shown = {key: settings[key] for key in ("kind", "name", "password", "internet")}
     if lock.closed():
         shown["password"] = None
@@ -494,7 +496,28 @@ def camera_network() -> dict[str, Any]:
         "state": service_state("secure-home-camera-net"),
         "connected": camera_net.connected(),
         "address": camera_net.ROUTER,
+        "used_by": on_camera_network(),
     }
+
+
+def on_camera_network() -> list[str]:
+    hosts = cameras.list_cameras()
+    return [name for name, host in hosts.items() if camera_net.is_inside(host)]
+
+
+def switch_camera_network(body: dict[str, Any]) -> None:
+    """Turn the camera Wi-Fi off when every camera uses the router, or on again."""
+    enabled = body.get("enabled")
+    if type(enabled) is not bool:
+        raise RequestError("Choose on or off")
+    if enabled == (camera_net.load() is not None):
+        return
+    if enabled:
+        router_wifi.turn_cameras_on()
+        return
+    if on_camera_network() and body.get("agree") is not True:
+        raise RequestError("Agree first that the cameras on it stop recording")
+    camera_net.put_aside(by_owner=True)
 
 
 def set_camera_internet(body: dict[str, Any]) -> None:
@@ -610,6 +633,7 @@ CHANGE = {
     "/api/cameras/quality": set_quality,
     "/api/cameras/light-video": set_light_video,
     "/api/camera-network/internet": set_camera_internet,
+    "/api/camera-network/switch": on_laptop_only(switch_camera_network),
     "/api/router-wifi/connect": on_laptop_only(router_wifi.connect),
     "/api/router-wifi/disconnect": on_laptop_only(router_wifi.disconnect),
     "/api/first-setup/look": on_laptop_only(first_setup.look),

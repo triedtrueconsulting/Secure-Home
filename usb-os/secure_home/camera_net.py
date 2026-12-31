@@ -21,7 +21,7 @@ from . import files
 logger = logging.getLogger(__name__)
 
 SETTINGS = files.ETC / "camera-net.json"
-# Settings of a camera network that made room for the router's Wi-Fi
+# Settings of a camera network that made room for the router's Wi-Fi, or was turned off
 ASIDE = files.ETC / "camera-net-aside.json"
 SERVICE = "secure-home-camera-net"
 LEASES = files.STATE / "camera-leases"
@@ -90,6 +90,7 @@ def save(kind: str, name: str = "", password: str = "") -> None:
     """Choose the camera network. kind: wifi, cable or none."""
     if kind == "none":
         SETTINGS.unlink(missing_ok=True)
+        forget_aside()
         CONNECTION_FILE.unlink(missing_ok=True)
         subprocess.run(["nmcli", "connection", "reload"], check=True)
         return
@@ -111,6 +112,7 @@ def save(kind: str, name: str = "", password: str = "") -> None:
         "internet": True,
     }
     _write(settings)
+    forget_aside()
 
 
 def _write(settings: dict[str, Any]) -> None:
@@ -139,19 +141,32 @@ def set_channel(channel: int) -> bool:
     return True
 
 
-def put_aside() -> None:
-    """Turn the network off, but remember it."""
+def put_aside(by_owner: bool = False) -> None:
+    """Turn the network off, but remember it. by_owner: until somebody turns it on."""
+    settings = load()
     subprocess.run(["systemctl", "stop", SERVICE], check=True)
     subprocess.run(["nmcli", "connection", "down", CONNECTION], check=False)
-    os.replace(SETTINGS, ASIDE)
+    files.write_json(ASIDE, settings | {"by_owner": by_owner})
+    SETTINGS.unlink()
     CONNECTION_FILE.unlink(missing_ok=True)
     subprocess.run(["nmcli", "connection", "reload"], check=True)
+    # The card may join the router next, and those devices are not cameras.
+    subprocess.run(
+        ["nft", "delete", "table", "inet", "secure_home_cameras"], check=False
+    )
+    subprocess.run(
+        ["nft", "flush", "set", "inet", "secure_home", "cameras"], check=False
+    )
 
 
-def bring_back() -> None:
-    """Turn on the network that was put aside, if there is one."""
-    settings = files.read_json(ASIDE, None)
-    if settings is None:
+def aside() -> dict[str, Any] | None:
+    return files.read_json(ASIDE, None)
+
+
+def bring_back(by_owner: bool = False) -> None:
+    """Turn on the network that was put aside, unless its owner wants it off."""
+    settings = aside()
+    if settings is None or (settings.pop("by_owner", False) and not by_owner):
         return
     _write(settings)
     forget_aside()
