@@ -8,7 +8,8 @@ OOMScoreAdjust=-300
 ExecCondition=/usr/local/sbin/secure-home-mode lite
 User=secure-home
 WorkingDirectory=/usr/lib/secure-home
-EnvironmentFile=/etc/secure-home/tapo.env
+# Missing if the TrueNAS runs the cameras and always did
+EnvironmentFile=-/etc/secure-home/tapo.env
 ExecStart=/opt/secure-home/venv/bin/python -m secure_home.clips_only
 Restart=always
 RestartSec=10

@@ -16,6 +16,9 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent / "station"))
+import make_package  # noqa: E402
+
 MAIN = "import importlib, os\n\nimportlib.import_module(os.environ['RUN']).main()\n"
 
 
@@ -49,7 +52,9 @@ def app_text() -> str:
         if path.name != "make_app.py"
     }
     contents["receiver.py"] = (HERE.parent / "copies/receiver.py").read_bytes()
-    return fill(HERE / "app.yaml", pack({"__main__.py": MAIN.encode()} | contents))
+    text = fill(HERE / "app.yaml", pack({"__main__.py": MAIN.encode()} | contents))
+    sha256, address = make_package.name_and_address(make_package.package())
+    return text.replace("@PACKAGE@", address).replace("@SHA256@", sha256)
 
 
 if __name__ == "__main__":

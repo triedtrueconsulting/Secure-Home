@@ -86,7 +86,7 @@ class Away:
         self._seen: dict[str, Any] = {}
 
     def view(self) -> dict[str, Any]:
-        if files.on_windows() or not Path(PROGRAM).exists():
+        if files.is_guest() or not Path(PROGRAM).exists():
             return {"state": "missing"}
         if not CHOSEN.exists():
             return {"state": "off"}

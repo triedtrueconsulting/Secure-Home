@@ -184,15 +184,16 @@ def progress() -> int | None:
 
 def search_networks() -> list[str] | None:
     """Where a new camera can be. None leaves it to find_cameras."""
-    if files.on_windows() or camera_net.load() is None:
+    if files.is_guest() or camera_net.load() is None:
         return None
     return [str(camera_net.NETWORK), *router_wifi.home_networks()]
 
 
 def find_cameras(networks: list[str] | None = None) -> list[dict[str, Any]]:
     """Tapo cameras on the owner's network, or on these. Asking does not wake them."""
-    if networks is None and files.on_windows():
-        networks = (host() or {}).get("networks", [])
+    if networks is None and files.is_guest():
+        told = host() if files.on_windows() else files.read_json(files.NAS, {})
+        networks = (told or {}).get("networks", [])
     elif networks is None:
         networks = router_wifi.home_networks()
     if not networks:

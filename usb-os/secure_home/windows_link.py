@@ -168,8 +168,11 @@ async def _pass(source: asyncio.StreamReader, target: asyncio.StreamWriter) -> N
 
 
 class Door:
-    def __init__(self, key: str) -> None:
+    def __init__(
+        self, key: str, places: dict[bytes, tuple[str, int]] | None = None
+    ) -> None:
         self._key = key.encode()
+        self._places = places or PLACES
 
     async def enter(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -178,9 +181,9 @@ class Door:
         try:
             line = await asyncio.wait_for(reader.readline(), KEY_SECONDS)
             key, _, place = line.strip().partition(b" ")
-            if not hmac.compare_digest(key, self._key) or place not in PLACES:
+            if not hmac.compare_digest(key, self._key) or place not in self._places:
                 return
-            there, back = await asyncio.open_connection(*PLACES[place])
+            there, back = await asyncio.open_connection(*self._places[place])
             try:
                 await asyncio.gather(_pass(reader, back), _pass(there, writer))
             finally:

@@ -82,7 +82,9 @@ class BridgeClips:
 
     def ids(self) -> set[str]:
         found: set[str] = set()
-        for camera in files.CLIPS.glob("*/"):
+        # Clips that came from the TrueNAS don't need a copy there.
+        own = [] if files.NAS_RUNS.exists() else files.CLIPS.glob("*/")
+        for camera in own:
             # A clip moves from the first to the second. In this order, it is seen
             # even if that happens in between.
             for folder in (camera / "pending", camera / "played"):

@@ -213,6 +213,14 @@ Names and addresses of other people's networks are compared in memory and never 
 
 For other programs, the log is `/var/lib/secure-home/wifi-events.json`.
 
+## Let a TrueNAS run the cameras
+
+If a TrueNAS is always on, it can notice movement, record and alert by itself, so that this computer can be off. The cameras have to be on your router, not on this computer's own Wi-Fi. Install the [TrueNAS app](../truenas/command/README.md) first. Then open **System > TrueNAS > Let the TrueNAS run the cameras** and enter its address and a code from its page.
+
+Until the TrueNAS has taken over every camera, this computer goes on recording. After that it no longer connects to them, because a camera only takes one connection. It gets their clips, movement and live video from the TrueNAS, so everything here works as before, and it passes the alerts of its own sensors on. Cameras that you add or remove here are added or removed there.
+
+**Stop** ends that. If the TrueNAS still runs the cameras, they are removed here. If you turned that off on its page before, this computer runs them again.
+
 ## Copies on a TrueNAS
 
 If this computer is stolen or breaks, its clips are gone with it. A small app on a TrueNAS can keep a second copy. [Install it there first](../truenas/copies/README.md), then enter the address of the TrueNAS and the code from the app's log on the System page.

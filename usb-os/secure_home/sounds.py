@@ -89,12 +89,28 @@ class ThisSpeaker:
         )
 
 
-speaker = WindowsSpeaker() if files.on_windows() else ThisSpeaker()
+class NoSpeaker:
+    """For the TrueNAS, where only the cameras can play a sound."""
+
+    def play(self, _path: Path) -> None:
+        raise SoundError("The TrueNAS has no speaker. Choose a camera")
+
+    def stop(self) -> None:
+        pass
+
+
+speaker = (
+    WindowsSpeaker()
+    if files.on_windows()
+    else NoSpeaker()
+    if files.on_nas()
+    else ThisSpeaker()
+)
 
 
 def view() -> dict[str, Any]:
     """The buttons, and where a sound can play."""
-    places = [{"id": HERE, "name": "This computer"}]
+    places = [] if files.on_nas() else [{"id": HERE, "name": "This computer"}]
     places += [
         {"id": name, "name": name.replace("_", " ").capitalize()}
         for name in cameras.list_cameras()

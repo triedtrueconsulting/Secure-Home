@@ -5,6 +5,8 @@ const FRESH_SECONDS = 120; // older alerts are shown, but make no sound
 const FROZEN_SECONDS = 6;
 const SEEN = "seen-alert";
 
+/** What this page gets the alerts and pictures from. */
+const source = () => (state?.here ? "camera program" : "laptop");
 let state = null;
 let events = null;
 let live = null;
@@ -76,11 +78,25 @@ function showDoor(setUp, reset = false) {
   $("#sign-in").hidden = !setUp || reset;
   $("#setup").hidden = setUp && !reset;
   $("#back").hidden = !reset;
-  $("#setup-title").textContent = reset ? "Choose a new password" : "Connect the laptop";
-  $("#setup-why").textContent = reset
-    ? "Whoever can read a code from the laptop's screen can choose a new password. It has to be the same laptop as before."
-    : "This page shows the alerts and cameras of the Secure Home laptop.";
-  $(setUp && !reset ? "#sign-in input" : "#setup input").focus();
+  $("#setup-title").textContent = reset ? "Choose a new password" : "Get started";
+  const who = $("#setup select");
+  // For a new password, the question is only where the code comes from.
+  who.parentElement.firstChild.textContent = reset ? "Where do you get the code? " : "Which computer runs the cameras? ";
+  who.options[0].textContent = reset ? "From the app's log on this TrueNAS" : "This TrueNAS. The laptop can be off";
+  who.options[1].textContent = reset ? "From the same laptop as before" : "The Secure Home laptop, which stays on";
+  $("#setup-here p").hidden = reset;
+  $("#setup-why").hidden = reset;
+  chooseWho();
+  $(setUp && !reset ? "#sign-in input" : "#setup select").focus();
+}
+
+/** Only the fields that belong to the choice are shown and needed. */
+function chooseWho() {
+  const here = $("#setup select").value === "here";
+  $("#setup-here").hidden = !here;
+  $("#setup-laptop").hidden = here;
+  for (const input of document.querySelectorAll("#setup-here input")) input.disabled = !here;
+  for (const input of document.querySelectorAll("#setup-laptop input")) input.disabled = here;
 }
 
 async function start() {
@@ -100,6 +116,7 @@ function enter() {
   $("#center").hidden = false;
   drawSound();
   listen();
+  showExtras();
 }
 
 function listen() {
@@ -187,10 +204,10 @@ function draw(newest) {
 
   document.body.classList.toggle("silent", state.silent);
   $("#silent").hidden = !state.silent;
-  $("#link").textContent = state.connected ? "Connected to the laptop"
-    : `${state.problem ?? "Connecting to the laptop"}${state.problem ? `, last heard at ${when(state.heard)}` : ""}`;
+  $("#link").textContent = state.connected ? (state.here ? "This TrueNAS runs the cameras" : "Connected to the laptop")
+    : `${state.problem ?? `Connecting to the ${source()}`}${state.problem ? `, last heard at ${when(state.heard)}` : ""}`;
   if (state.gone) {
-    showTrouble("The laptop stopped answering", `Last heard at ${when(state.heard)}. The pictures below are old, and no camera alerts arrive until it is back.`);
+    showTrouble(`The ${source()} stopped answering`, `Last heard at ${when(state.heard)}. The pictures below are old, and no camera alerts arrive until it is back.`);
   } else {
     showTrouble("", "");
   }
@@ -207,7 +224,7 @@ function drawNow() {
   box.className = `now${open.length ? " alerting" : state.connected ? "" : " unsure"}`;
   if (!open.length) {
     box.replaceChildren(make("div", {},
-      make("h1", { textContent: state.connected ? "No open alerts" : "Waiting for the laptop" }),
+      make("h1", { textContent: state.connected ? "No open alerts" : `Waiting for the ${source()}` }),
       make("p", { textContent: state.alerts[0] ? `Last message: ${state.alerts[0].title}, ${ago(state.alerts[0].time)}` : "No alerts yet" })));
     return;
   }
@@ -248,7 +265,9 @@ function drawWall() {
     for (const name of names) windows.set(name, cameraWindow(name));
     wall.replaceChildren(...[...windows.values()].map(({ box }) => box));
     if (!names.length) {
-      wall.append(make("p", { className: "hint", textContent: "No cameras yet. Add them on the laptop, and they appear here by themselves." }));
+      wall.append(make("p", { className: "hint", textContent: state.here
+        ? "No cameras yet. Add them in the control center, or let the laptop hand over its cameras. Settings says how."
+        : "No cameras yet. Add them on the laptop, and they appear here by themselves." }));
     }
   }
   const alerting = new Set(state.alerts.filter(isOpen).map((alert) => alert.camera));
@@ -391,7 +410,7 @@ function playClip(item) {
   problem.textContent = "";
   const video = make("video", { src: item.clip, controls: true, autoplay: true, playsInline: true });
   video.addEventListener("error", () => {
-    problem.textContent = "The clip could not be played. The laptop may be off, or the clip was deleted.";
+    problem.textContent = `The clip could not be played. The ${source()} may be off, or the clip was deleted.`;
   });
   problem.before(video);
   dialog.showModal();
@@ -456,7 +475,8 @@ function drawExtra(section, text, values) {
 async function showExtras() {
   const answer = await fetch("/api/extras").catch(() => null);
   if (!answer?.ok) return;
-  const { copies, plates } = await answer.json();
+  const { copies, plates, station } = await answer.json();
+  drawStation(station);
   if (!copies) {
     drawExtra("#copies", "This part of the app is not running.");
   } else if (copies.connected) {
@@ -468,7 +488,9 @@ async function showExtras() {
   faces.hidden = !plates?.ready;
   faces.querySelector("a").href = `https://${location.hostname}:8971/faces`;
   faces.querySelectorAll("b")[1].textContent = plates?.owner_password ?? "";
-  if (!plates) {
+  if (station.on) {
+    drawExtra("#plates", "It gets its clips from the laptop, so for now it only works while the laptop runs the cameras.");
+  } else if (!plates) {
     drawExtra("#plates", "Not installed. It is a second app, secure-home-plates-faces, because it is large.");
   } else if (plates.ready) {
     drawExtra("#plates", plates.cameras.length
@@ -479,6 +501,44 @@ async function showExtras() {
     drawExtra("#plates", plates.problem || "It is starting. The first time takes several minutes.");
   }
 }
+
+const STATIONS = {
+  off: "The laptop runs them.",
+  missing: "This TrueNAS is getting ready to run them.",
+  downloading: "This TrueNAS is downloading the camera program. That takes a few minutes, once.",
+  on: "The camera program is starting.",
+  ready: "This TrueNAS runs them. The laptop can be off.",
+};
+
+function drawStation({ on, state: now, problem, rival, port }) {
+  const box = $("#station");
+  box.querySelector("p").textContent = problem ? `${problem}.` : STATIONS[now] ?? "The camera program is starting.";
+  box.querySelector(".off").hidden = on;
+  box.querySelector(".on").hidden = !on;
+  box.querySelector(".here").textContent = location.hostname;
+  box.querySelector(".on a").href = `https://${location.hostname}:${port}/`;
+  if (rival) box.querySelector("p").textContent += " But the laptop also connects to its cameras, so both lose the connection again and again. Let it hand them over, as below.";
+  $("#open-control").hidden = now !== "ready";
+  $("#open-control").href = `https://${location.hostname}:${port}/`;
+  $("#laptop").hidden = on;
+  $("#copies").hidden = on;
+}
+
+async function changeStation(on) {
+  const problem = $("#station .error");
+  problem.textContent = "";
+  try {
+    drawStation(await send("/api/station", { on }));
+  } catch (error) {
+    problem.textContent = `${error.message}.`;
+  }
+}
+
+$("#station .off button").addEventListener("click", () => changeStation(true));
+$("#station .on button").addEventListener("click", () => {
+  if (confirm("The cameras stop recording here until the laptop runs them again. Their recordings stay. Go on?")) changeStation(false);
+});
+$("#setup select").addEventListener("change", chooseWho);
 
 async function openSaved() {
   const dialog = $("#saved");
@@ -566,7 +626,8 @@ onSubmit($("#sign-in"), async (fields) => {
 });
 onSubmit($("#setup"), async (fields) => {
   allowSound();
-  await send("/api/setup", fields);
+  const { who, log_code: code, ...rest } = fields;
+  await send("/api/setup", who === "here" ? { ...rest, here: true, code } : rest);
   sounded = null;
   enter();
 });
@@ -579,5 +640,5 @@ onSubmit($("#password"), async (fields) => {
   $("#settings").close();
   listen();
 });
-setInterval(() => { if (state && !$("#center").hidden) { drawAges(); drawNow(); } }, 30000);
+setInterval(() => { if (state && !$("#center").hidden) { drawAges(); drawNow(); showExtras(); } }, 30000);
 start();
