@@ -77,11 +77,10 @@ class OrdersTest(unittest.TestCase):
 class PassageTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(windows_wifi, "SPARE_SECONDS", 0.5))
-        # Both at once, or the second could get the port of the first. On an address of
-        # their own, or a connection of another test could take one meanwhile.
+        # Both at once, or the second could get the port of the first.
         with (
-            socket.create_server(("127.0.0.77", 0)) as one,
-            socket.create_server(("127.0.0.77", 0)) as other,
+            socket.create_server(("127.0.0.1", 0)) as one,
+            socket.create_server(("127.0.0.1", 0)) as other,
         ):
             self.camera, self.waiting = one.getsockname(), other.getsockname()
         self.passage = Passage(self.camera, self.waiting)

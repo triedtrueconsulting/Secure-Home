@@ -68,6 +68,8 @@ class CopiesTest(unittest.TestCase):
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
+        # Without this, its thread goes on and holds on to the next test's sockets.
+        self.addCleanup(self.server.shutdown)
 
     def stop_nas(self):
         self.server.shutdown()
