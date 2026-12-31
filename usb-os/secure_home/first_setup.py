@@ -2,8 +2,10 @@
 
 A new camera makes an open Wi-Fi of its own, such as Tapo_Cam_12AB. The USB adapter that
 otherwise listens for devices joins it for a moment, so the camera Wi-Fi and the
-connection to the router stay as they are. The adapter looks for networks with that kind
-of name only, and joins the one that somebody chose. Afterwards it listens again.
+connection to the router stay as they are. The page lists every network in range, because
+a C410 may use another name. Only an open one that somebody chose is joined, and it gets
+the owner's Wi-Fi only after it answered like a new camera. Afterwards the adapter
+listens again.
 
 What the camera answers comes from tapo_bridge.first_setup. Nobody has tried any of this
 on a real C410, so what was seen is kept for whoever has to find out why it failed.
@@ -17,7 +19,7 @@ import re
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from . import camera_net, cameras, files, router_wifi, wifi_watch, windows
@@ -123,31 +125,62 @@ def give_back() -> None:
     BORROWED.unlink(missing_ok=True)
 
 
+def _name(shown: str) -> str:
+    """A network's name. iw writes anything but plain letters and signs as \\xc3."""
+    plain = re.sub(
+        rb"\\x([0-9a-f]{2})",
+        lambda code: bytes.fromhex(code[1].decode()),
+        shown.encode(),
+    )
+    return plain.decode(errors="replace").strip("\0")
+
+
+def _nearest(networks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each network once, cameras first. Hidden ones have no name to tell them apart."""
+    kept: dict[Any, dict[str, Any]] = {}
+    for one in sorted(networks, key=lambda one: -one["signal"]):
+        kept.setdefault((one["name"] or one["bssid"], one["open"]), one)
+    return sorted(kept.values(), key=lambda one: (not one["likely"], -one["signal"]))
+
+
 def read_scan(listing: str) -> list[dict[str, Any]]:
-    """Setup networks of Tapo cameras: open, and with such a name. The nearest first."""
-    found: dict[str, dict[str, Any]] = {}
+    """All networks in range. "likely" is an open one with the name of a new camera."""
+    found = []
     for part in re.split(r"^BSS ", listing, flags=re.MULTILINE)[1:]:
         name = re.search(r"^\tSSID: (.*)$", part, re.MULTILINE)
         signal = re.search(r"^\tsignal: (-?[\d.]+)", part, re.MULTILINE)
         locked = re.search(r"^\tcapability: .*\bPrivacy\b", part, re.MULTILINE)
-        if not (name and signal) or locked or "\tRSN:" in part:
+        if not signal:
             continue
-        if not NAME.fullmatch(name[1]):
-            continue
-        one = {"name": name[1], "signal": round(float(signal[1])), "bssid": part[:17]}
-        if name[1] not in found or one["signal"] > found[name[1]]["signal"]:
-            found[name[1]] = one
-    return sorted(found.values(), key=lambda one: -one["signal"])
+        one = {
+            "name": _name(name[1]) if name else "",
+            "signal": round(float(signal[1])),
+            "bssid": part[:17],
+            "open": not (locked or "\tRSN:" in part or "\tWPA:" in part),
+        }
+        one["near"] = one["signal"] >= MIN_SIGNAL
+        one["likely"] = one["open"] and bool(NAME.fullmatch(one["name"]))
+        found.append(one)
+    return _nearest(found)
 
 
 def search(card: str) -> list[dict[str, Any]]:
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
     found: dict[str, dict[str, Any]] = {}
+    worked = False
     for _ in range(SEARCHES):
         scan = _run("iw", "dev", card, "scan", "freq", *frequencies)
-        found |= {one["name"]: one for one in read_scan(scan.stdout)}
+        if scan.returncode:
+            logger.warning("The search: %s", scan.stderr.strip())
+        else:
+            worked = True
+        found |= {one["bssid"]: one for one in read_scan(scan.stdout)}
         time.sleep(1)
-    return sorted(found.values(), key=lambda one: -one["signal"])
+    if not worked:  # not the same as finding nothing
+        raise FirstSetupError(
+            "The USB Wi-Fi adapter could not search. Unplug it, plug it in and try again"
+        )
+    return _nearest(found.values())
 
 
 @contextlib.contextmanager
@@ -260,27 +293,43 @@ class FirstSetup:
         self._state: dict[str, Any] = {"step": "idle"}
         # A camera that got the Wi-Fi's password, but not its own yet
         self._unfinished: tuple[Any, ...] | None = None
+        self._seen: set[str] = set()  # in the search before
 
     def view(self) -> dict[str, Any]:
         state = dict(self._state)
+        missing = None
+        if state["step"] == "idle":
+            try:
+                adapter()
+            except FirstSetupError as error:
+                missing = str(error)
         return state | {
-            "unfinished": self._unfinished[0] if self._unfinished else None,
+            "missing": missing,
+            "unfinished": self._unfinished[0]["name"] if self._unfinished else None,
             "targets": targets(),
             "password_saved": cameras.saved_password() is not None,
         }
 
     def look(self, body: dict[str, Any]) -> None:
-        """Without a name, search. With one, ask that camera what it offers."""
-        name = body.get("name")
-        if name is None:
+        """Without a network, search. With one, ask that camera what it offers."""
+        bssid = body.get("bssid")
+        if bssid is None:
             self._start("searching", self._search)
             return
-        self._start("asking", self._ask, self._known(name))
+        network = self._known(bssid)
+        # Other people's open networks are none of our business.
+        if not network["likely"] and body.get("mine") is not True:
+            raise FirstSetupError("Choose the network of your own camera")
+        self._start("asking", self._ask, network)
 
-    def _known(self, name: Any) -> dict[str, Any]:
+    def _known(self, bssid: Any) -> dict[str, Any]:
         for one in self._state.get("found", []):
-            if one["name"] == name:
-                if one["signal"] < MIN_SIGNAL:
+            if one["bssid"] == bssid:
+                if not (one["open"] and one["name"]):
+                    raise FirstSetupError(
+                        "That network needs a password. A new camera's has none"
+                    )
+                if not one["near"]:
                     raise FirstSetupError(
                         "That camera is too far away. Put yours beside this laptop and "
                         "search again"
@@ -290,6 +339,9 @@ class FirstSetup:
 
     def set_up(self, body: dict[str, Any]) -> None:
         camera = self._known(body.get("camera"))
+        # Whoever makes that network gets the Wi-Fi's password.
+        if not self._state.get("can") or self._state.get("asked") != camera["bssid"]:
+            raise FirstSetupError("Ask this camera first")
         name, kind = str(body.get("name", "")).strip(), body.get("target")
         if kind not in [one["kind"] for one in targets()]:
             raise FirstSetupError("Choose a Wi-Fi for the camera")
@@ -316,7 +368,9 @@ class FirstSetup:
         try:
             if step != "waiting":
                 adapter()
-            kept = {"found": self._state.get("found", [])}
+            kept = {
+                key: self._state[key] for key in ("found", "new") if key in self._state
+            }
             self._state = kept | {"step": step}
             threading.Thread(
                 target=self._work, args=(work, *arguments), daemon=True
@@ -348,19 +402,31 @@ class FirstSetup:
     def _search(self) -> None:
         with borrowed() as card:
             found = search(card)
-        self._note({"found": found})
-        self._state = {"step": "idle", "found": found, "searched": True}
+        cameras_found = [one for one in found if one["likely"]]
+        self._note({"found": cameras_found, "others": len(found) - len(cameras_found)})
+        # Turning the camera on between two searches shows which network is its own.
+        names = {one["bssid"]: one["name"] or one["bssid"] for one in found}
+        new = [bssid for bssid, name in names.items() if name not in self._seen]
+        self._state = {
+            "step": "idle",
+            "found": found,
+            "new": new if self._seen else [],
+            "searched": True,
+        }
+        self._seen = set(names.values())
 
     def _ask(self, camera: dict[str, Any]) -> None:
         names = [one["name"] for one in targets()]
         with borrowed() as card:
             with joined(card, camera["name"], camera["bssid"]) as host:
                 report = tool(action="look", host=host, wanted=names)
-        self._note({"camera": camera["name"], "report": report})
         can = bool(report["new"] and report["networks"] is not None)
+        known = camera["name"] if can or camera["likely"] else "another name"
+        self._note({"camera": known, "report": report})
         self._state = self._state | {
             "step": "idle",
             "camera": camera["name"],
+            "asked": camera["bssid"],
             "report": report,
             "can": can,
         }
@@ -374,7 +440,7 @@ class FirstSetup:
             with joined(card, camera["name"], camera["bssid"]) as host:
                 self._state = self._state | {"step": "sending"}
                 tool(action="join", host=host, target=target)
-        self._unfinished = (camera["name"], name, kind, password, before)
+        self._unfinished = (camera, name, kind, password, before)
         self._finish()
 
     def _finish(self) -> None:
@@ -394,7 +460,7 @@ class FirstSetup:
                 "The camera was added, but recording did not start. Restart this laptop"
             ) from None
         self._unfinished = None
-        self._note({"camera": camera, "done": done})
+        self._note({"camera": camera["name"], "done": done})
         self._state = {
             "step": "idle",
             "done": done | {"name": name, "address": address},
@@ -404,14 +470,18 @@ class FirstSetup:
         known = set(cameras.list_cameras().values())
         return known | {one["address"] for one in camera_net.connected()}
 
-    def _appeared(self, setup_name: str, kind: str, before: set[str]) -> str:
+    def _appeared(self, camera: dict[str, Any], kind: str, before: set[str]) -> str:
         """The address of the camera that has just joined."""
-        end = setup_name[-4:].lower()
+        # Its name ends like its hardware address, unless a model does that differently.
+        ends = (
+            camera["name"][-4:].lower(),
+            camera["bssid"].replace(":", "")[-4:].lower(),
+        )
         until = time.monotonic() + APPEAR_SECONDS
         while time.monotonic() < until:
             if kind == "cameras":
                 for one in camera_net.connected():
-                    if one["hardware"].replace(":", "").lower().endswith(end):
+                    if one["hardware"].replace(":", "").lower().endswith(ends):
                         return one["address"]
                 new = [
                     one["address"]
@@ -425,7 +495,7 @@ class FirstSetup:
                 with contextlib.suppress(ValueError):  # the search did not work
                     for one in windows.find_cameras(router_wifi.home_networks()):
                         number = re.sub(r"[^0-9a-f]", "", (one["id"] or "").lower())
-                        if number.endswith(end):
+                        if number.endswith(ends):
                             return one["address"]
             time.sleep(3)
         raise FirstSetupError(

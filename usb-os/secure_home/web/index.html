@@ -263,10 +263,12 @@
       <p>A new camera makes a Wi-Fi of its own. This laptop joins it with the USB Wi-Fi adapter and gives the camera the name and password of your Wi-Fi. The camera Wi-Fi and the router stay connected. The adapter does not listen for devices or jamming meanwhile.</p>
       <ol>
         <li>Charge the camera and put it beside this laptop. Hold its power button for 3 seconds. A light that blinks red and green means it is ready. If it was set up before, hold its reset button for 10 seconds.</li>
-        <li>Press Look for new cameras.</li>
-        <li>Choose the one that ends with the last 4 characters of the MAC address on your camera's label. Never choose another one, because it would get your Wi-Fi password.</li>
+        <li>Press Show Wi-Fi networks. All 2.4 GHz networks in range are listed, which is the kind that cameras use.</li>
+        <li>Choose your camera's. It is usually called Tapo_Cam_ and the last 4 characters of the MAC address on the camera's label. Never choose somebody else's network, because it could get your Wi-Fi password.</li>
+        <li>Enter a name and choose where the camera should stay: this laptop's camera Wi-Fi or your router.</li>
       </ol>
-      <button class="quiet" id="first-look">Look for new cameras</button>
+      <p class="error" id="first-missing"></p>
+      <button class="quiet" id="first-look">Show Wi-Fi networks</button>
       <p id="first-state" role="status"></p>
       <p class="error" id="first-problem"></p>
       <button class="quiet" id="first-finish" hidden>Go on</button>
@@ -275,6 +277,7 @@
       <form id="first-form" hidden>
         <label>Name <input name="name" placeholder="driveway" pattern="[a-z][a-z0-9_]*" required autocomplete="off"></label>
         <label>Wi-Fi <select name="target"></select></label>
+        <p class="hint" id="first-router-hint">To choose your router here, first connect this laptop to it under Your router's Wi-Fi.</p>
         <label id="first-password">New camera password <input name="password" type="password" minlength="8" maxlength="32" autocomplete="new-password"></label>
         <p class="hint" id="first-password-hint">All cameras share one password, so choose a new one and write it down. If you will also add cameras that were set up with the Tapo app, use your Tapo account's password here.</p>
         <p class="hint">Without the Tapo app the camera gets no updates from TP-Link.</p>
