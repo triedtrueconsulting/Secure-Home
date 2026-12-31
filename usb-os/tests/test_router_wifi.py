@@ -171,6 +171,37 @@ class TestConnecting(unittest.TestCase):
         self.assertEqual(router_wifi.view()["state"], "connecting")
         self.assertNotIn("password", router_wifi.view())
 
+    def test_a_camera_network_turned_off_stays_off(self):
+        camera_net.put_aside(by_owner=True)
+        self.assertIn("nft flush set inet secure_home cameras", self.commands)
+        self.way = ("alone", "wlan0")
+        self.connect()
+        router_wifi.disconnect()
+        self.assertIsNone(camera_net.load())
+        router_wifi.turn_cameras_on()
+        self.assertEqual(camera_net.load(), self.cameras)
+        self.assertIsNone(camera_net.aside())
+
+    def test_one_card_gets_both_only_if_it_can(self):
+        camera_net.put_aside(by_owner=True)
+        self.way = ("alone", "wlan0")
+        self.connect()
+        self.patch(router_wifi, "_phy_info", lambda _card: REALTEK)
+        with self.assertRaisesRegex(ValueError, "can't do both"):
+            router_wifi.turn_cameras_on()
+        self.assertIsNone(camera_net.load())
+        self.assertEqual(router_wifi.interface(), "wlan0")
+        self.patch(router_wifi, "_phy_info", lambda _card: ATH9K)
+        router_wifi.turn_cameras_on()
+        self.assertEqual(camera_net.load(), self.cameras)
+        self.assertEqual(router_wifi.load()["how"], "shared")
+        self.assertEqual(router_wifi.interface(), "router0")
+
+    def test_a_new_camera_network_forgets_the_one_turned_off(self):
+        camera_net.put_aside(by_owner=True)
+        camera_net.save("none")
+        self.assertIsNone(camera_net.aside())
+
     def test_the_camera_network_only_goes_when_agreed(self):
         self.way = ("alone", "wlan0")
         self.assertEqual(router_wifi.view()["replaces"], "Cams")

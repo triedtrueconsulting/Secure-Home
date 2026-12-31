@@ -513,7 +513,8 @@ async function showSystem() {
   $("#motion-live").hidden = status.motion_live_enabled === undefined;
   $("#motion-live input").checked = Boolean(status.motion_live_enabled);
   const network = await get("/api/camera-network");
-  $("#camera-network").hidden = network.kind === "none";
+  $("#camera-network").hidden = network.kind === "none" && !network.off;
+  showSwitch(network);
   if (network.kind !== "none") showNetwork(network);
   const laptop = !status.windows && !status.nas;
   const router = !laptop ? { state: "off" } : await get("/api/router-wifi");
@@ -667,7 +668,7 @@ let firstTimer = null;
 /** Setting up a camera without the Tapo app. Asks again by itself while it is busy. */
 async function showFirstSetup() {
   clearTimeout(firstTimer);
-  const { step, missing, asked, found = [], new: isNew = [], searched, camera, report, can, problem, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
+  const { step, missing, asked, found = [], new: isNew = [], searched, camera, report, can, problem, router_refused: refused, done, unfinished, targets, password_saved: saved } = await get("/api/first-setup");
   const busy = step !== "idle";
   if (busy) firstTimer = setTimeout(() => showFirstSetup().catch(console.error), 2000);
   $("#first-look").disabled = busy;
@@ -677,6 +678,7 @@ async function showFirstSetup() {
       : searched && !found.some(({ likely }) => likely) ? "No network has the usual name of a new camera. Its light has to blink red and green. If it does, its network may have another name: turn the camera off, search, turn it on and search again. The new one is marked." : "";
   $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
   $("#first-finish").hidden = busy || !unfinished;
+  $("#first-refused").hidden = busy || !refused;
   fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
     name || "Hidden network",
     likely ? "Probably a new camera" : isNew.includes(bssid) ? "Not there last time" : "",
@@ -697,12 +699,20 @@ async function showFirstSetup() {
   form.hidden = busy || !can;
   if (changed("first-targets", targets)) {
     form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
-      new Option(kind === "router" ? `${name} (your router, may not work if hidden)` : `${name} (this laptop)`, kind)));
+      new Option({ router: `${name} (your router, may not work if hidden)`, other: "Your router (type its Wi-Fi name)" }[kind] ?? `${name} (this laptop)`, kind)));
   }
+  showTarget();
   form.dataset.camera = asked ?? "";
-  $("#first-router-hint").hidden = targets.some(({ kind }) => kind === "router");
+  $("#first-router-hint").hidden = targets.some(({ kind }) => kind !== "cameras");
   form.elements.password.required = !saved;
   for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
+}
+
+function showTarget() {
+  const { target, ssid, wifi_password: password } = $("#first-form").elements;
+  const other = target.value === "other";
+  $("#first-other").hidden = !other;
+  ssid.required = password.required = other;
 }
 
 async function firstStep(path, body) {
@@ -857,6 +867,23 @@ function showReader({ server, state, cameras }) {
     "This computer's address": status.address,
     "Has seen something at": cameras.join(", ") || "No camera yet",
   });
+}
+
+/** Off is for a farm where every camera uses the router. */
+function showSwitch({ kind, off, used_by: usedBy = [] }) {
+  const on = kind !== "none";
+  $("#network-on").hidden = !on;
+  // Without this, it is off because the router needs the only Wi-Fi card.
+  $("#network-switch").hidden = !on && !off?.by_owner;
+  $("#network-switch button").textContent = on ? "Turn off" : "Turn on";
+  $("#network-switch").dataset.on = on;
+  $("#network-need").hidden = !on;
+  $("#network-agree").hidden = !usedBy.length;
+  $("#network-switch").elements.agree.required = usedBy.length > 0;
+  $("#network-used").textContent = `Turn it off anyway: ${usedBy.map((name) => name.replaceAll("_", " ")).join(", ")} ${usedBy.length === 1 ? "uses it and stops recording until it is" : "use it and stop recording until they are"} on the router`;
+  if (on) return;
+  $("#new-camera-wifi").textContent = "";
+  if (off) $("#network-state").textContent = off.by_owner ? `Off. ${off.name || "It"} can be turned on again with the same password.` : "Off, because this laptop's Wi-Fi card is used for your router. It comes back when you disconnect there.";
 }
 
 function showNetwork(network) {
@@ -1047,6 +1074,11 @@ $("#network-internet").addEventListener("change", async (event) => {
     error.textContent = problem.message;
   }
 });
+onSubmit($("#network-switch"), async ({ agree }) => {
+  await post("/api/camera-network/switch", { enabled: $("#network-switch").dataset.on !== "true", agree: agree.checked });
+  agree.checked = false;
+  await refresh();
+});
 onSubmit($("#add-camera"), async ({ name, host, password }) => {
   await post("/api/cameras/add", { name: cameraId(name.value), host: host.value, password: password.value });
   $("#add-camera").reset();
@@ -1232,14 +1264,15 @@ for (const box of document.querySelectorAll("#ai input")) {
   });
 }
 $("#find-cameras").addEventListener("click", findCameras);
+$("#first-form").elements.target.addEventListener("change", showTarget);
 $("#first-look").addEventListener("click", () => firstStep("/api/first-setup/look", {}));
 $("#first-finish").addEventListener("click", () => firstStep("/api/first-setup/finish", {}));
 $("#first-setup").addEventListener("toggle", () => {
   if ($("#first-setup").open) showFirstSetup().catch(console.error);
 });
-onSubmit($("#first-form"), async ({ name, target, password }) => {
+onSubmit($("#first-form"), async ({ name, target, password, ssid, wifi_password: wifiPassword }) => {
   await post("/api/first-setup/start", {
-    camera: $("#first-form").dataset.camera, name: cameraId(name.value), target: target.value, password: password.value,
+    camera: $("#first-form").dataset.camera, name: cameraId(name.value), target: target.value, password: password.value, ssid: ssid.value, wifi_password: wifiPassword.value,
   });
   password.value = "";
   await showFirstSetup();

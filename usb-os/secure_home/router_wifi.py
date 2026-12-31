@@ -45,6 +45,7 @@ REFUSALS = 2
 # A search can miss a router, because the card listens on each channel only briefly.
 SEARCHES = 4
 CONNECT_SECONDS = 45
+TURN_ON_SECONDS = 20
 # With the camera Wi-Fi, as many as tapo_bridge.find searches
 MAX_NETWORKS = 3
 
@@ -194,6 +195,31 @@ def _undo() -> None:
     camera_net.bring_back()
 
 
+def turn_cameras_on() -> None:
+    """The camera network again, next to the router if one card has to do both."""
+    network, settings = camera_net.aside(), load()
+    if network is None:
+        raise ValueError("There is no camera Wi-Fi to turn on")
+    if settings is None or settings["interface"] != network["interface"]:
+        camera_net.bring_back(by_owner=True)
+        return
+    if not can_share(_phy_info(CARDS / settings["card"])):
+        raise ValueError(
+            "This laptop's Wi-Fi card is in use for your router and can't do both. "
+            "Disconnect from the router first, or use a cable to it"
+        )
+    _run("systemctl", "stop", SERVICE)
+    _run("nmcli", "connection", "down", CONNECTION)
+    files.write_json(SETTINGS, settings | {"how": "shared", "interface": SECOND})
+    camera_net.bring_back(by_owner=True)
+    # The router's search would fail while the card is still starting its network.
+    for _ in range(TURN_ON_SECONDS):
+        if "type AP" in _run("iw", "dev", network["interface"], "info").stdout:
+            break
+        time.sleep(1)
+    subprocess.run(["systemctl", "--no-block", "restart", SERVICE], check=True)
+
+
 def view() -> dict[str, Any]:
     settings = load()
     now = files.read_json(NOW, {})
@@ -266,6 +292,17 @@ def home_networks(routes: str | None = None, addresses: str | None = None) -> li
                 size = max(own.network.prefixlen, 24)
                 found.append(str(ipaddress.IPv4Network(f"{own.ip}/{size}", False)))
     return list(dict.fromkeys(found))[:MAX_NETWORKS]
+
+
+def find_transmitter(card: str, name: str) -> str | None:
+    """The router's strongest 2.4 GHz transmitter, also when its name is hidden."""
+    frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
+    for _ in range(SEARCHES):
+        scan = _run("iw", "dev", card, "scan", "freq", *frequencies, "ssid", name)
+        if found := read_scan(scan.stdout, name):
+            return found[0][1]
+        time.sleep(1)
+    return None
 
 
 # The service
@@ -347,7 +384,7 @@ def _make_room(settings: dict[str, Any]) -> str:
     _run("nmcli", "device", "set", SECOND, "managed", "no")
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
     # Each search interrupts the cameras. While the router is off, one a minute will do.
-    for _ in range(1 if settings["worked"] else SEARCHES):
+    for _ in range(SEARCHES):
         # NetworkManager turns it off when it lets go, which can take a moment.
         _run("ip", "link", "set", SECOND, "up")
         # Routers with a hidden name only answer when they are asked for it.
@@ -358,6 +395,8 @@ def _make_room(settings: dict[str, Any]) -> str:
             break
         if scan.returncode:  # another search may be going on
             logger.info("The search did not start: %s", scan.stderr.strip())
+        elif settings["worked"]:
+            raise RouterError(NOT_FOUND_SHARED)
         time.sleep(2)
     else:
         raise RouterError(FAILED if scan.returncode else NOT_FOUND_SHARED)

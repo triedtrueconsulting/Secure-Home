@@ -45,6 +45,11 @@ NO_ADAPTER = (
     "Plug in the USB Wi-Fi adapter first. The built-in Wi-Fi is needed for the cameras"
 )
 
+NO_ROUTER = (
+    "The router's 2.4 GHz Wi-Fi was not found, so the camera got nothing. The name must "
+    "match exactly, and the router needs 2.4 GHz turned on"
+)
+
 
 class FirstSetupError(ValueError):
     """It can't go on, with a reason to show."""
@@ -210,7 +215,8 @@ def joined(card: str, name: str, bssid: str) -> Iterator[str]:
     else:
         raise FirstSetupError(
             "The camera's Wi-Fi could not be joined. Hold the camera's power button "
-            "to turn it off and on, and try again"
+            "to turn it off and on, and try again. If that doesn't help, unplug the "
+            "USB adapter and plug it in again"
         )
     try:
         yield _camera_address(card)
@@ -264,25 +270,30 @@ def tool(**order: Any) -> dict[str, Any]:
 
 def targets() -> list[dict[str, Any]]:
     """The networks that a camera can move to, without their passwords."""
-    found = []
-    network = camera_net.load()
-    if network and network["kind"] == "wifi":
-        found.append({"kind": "cameras", "name": network["name"]})
+    found: list[dict[str, Any]] = []
     router = router_wifi.load()
     if router and router.get("worked"):
         found.append({"kind": "router", "name": router["name"]})
+    elif router_wifi.home_networks():  # by cable, so its Wi-Fi is not known here
+        found.append({"kind": "other", "name": None})
+    network = camera_net.load()
+    if network and network["kind"] == "wifi":
+        found.append({"kind": "cameras", "name": network["name"]})
     return found
 
 
-def target_details(kind: str) -> dict[str, str]:
+def target_details(kind: str, body: dict[str, Any]) -> dict[str, str]:
+    if kind == "other":
+        name, password = str(body.get("ssid", "")), str(body.get("wifi_password", ""))
+        if not 1 <= len(name.encode()) <= 32:
+            raise FirstSetupError("Enter the name of the router's Wi-Fi")
+        if not re.fullmatch(r"[ -~]{8,63}", password):
+            raise FirstSetupError(
+                "The router's Wi-Fi password has 8 to 63 letters, numbers or signs"
+            )
+        return {"ssid": name, "password": password}
     settings = {"cameras": camera_net.load, "router": router_wifi.load}[kind]()
-    details = {"ssid": settings["name"], "password": settings["password"]}
-    if kind == "router":
-        # The camera can't see a hidden name, so it is told which transmitter it is.
-        words = _run("iw", "dev", settings["interface"], "link").stdout.split()
-        if words[:2] == ["Connected", "to"]:
-            details["bssid"] = words[2]
-    return details
+    return {"ssid": settings["name"], "password": settings["password"]}
 
 
 class FirstSetup:
@@ -353,7 +364,8 @@ class FirstSetup:
                 "The camera password needs 8 to 32 letters, numbers or signs, "
                 "without spaces"
             )
-        self._start("asking", self._set_up, camera, name, kind, password)
+        target = target_details(str(kind), body)
+        self._start("asking", self._set_up, camera, name, kind, password, target)
 
     def finish(self, _body: dict[str, Any]) -> None:
         """Go on with a camera that was found too late, or did not answer."""
@@ -392,7 +404,16 @@ class FirstSetup:
 
     def _failed(self, problem: str) -> None:
         self._note({"problem": problem, "during": self._state["step"]})
-        self._state = self._state | {"step": "idle", "problem": problem}
+        # The router's settings may be the reason, so the page says what to change.
+        refused = (
+            self._state["step"] in ("sending", "waiting")
+            and self._state.get("target") != "cameras"
+        )
+        self._state = self._state | {
+            "step": "idle",
+            "problem": problem,
+            "router_refused": refused,
+        }
 
     def _note(self, more: dict[str, Any]) -> None:
         """Keep what was seen. No passwords, and no names of other people's Wi-Fi."""
@@ -416,7 +437,7 @@ class FirstSetup:
         self._seen = set(names.values())
 
     def _ask(self, camera: dict[str, Any]) -> None:
-        names = [one["name"] for one in targets()]
+        names = [one["name"] for one in targets() if one["name"]]
         with borrowed() as card:
             with joined(card, camera["name"], camera["bssid"]) as host:
                 report = tool(action="look", host=host, wanted=names)
@@ -432,11 +453,22 @@ class FirstSetup:
         }
 
     def _set_up(
-        self, camera: dict[str, Any], name: str, kind: str, password: str
+        self,
+        camera: dict[str, Any],
+        name: str,
+        kind: str,
+        password: str,
+        target: dict[str, str],
     ) -> None:
         before = self._addresses()
-        target = target_details(kind)
+        self._state = self._state | {"target": kind}
         with borrowed() as card:
+            if kind != "cameras":
+                # The camera can't see a hidden name, so it is told the transmitter.
+                bssid = router_wifi.find_transmitter(card, target["ssid"])
+                if bssid is None:
+                    raise FirstSetupError(NO_ROUTER)
+                target = target | {"bssid": bssid}
             with joined(card, camera["name"], camera["bssid"]) as host:
                 self._state = self._state | {"step": "sending"}
                 tool(action="join", host=host, target=target)
@@ -446,7 +478,7 @@ class FirstSetup:
     def _finish(self) -> None:
         """Give the camera its password. Until then it has one that anybody can look up."""
         camera, name, kind, password, before = self._unfinished
-        self._state = self._state | {"step": "waiting"}
+        self._state = self._state | {"step": "waiting", "target": kind}
         address = self._appeared(camera, kind, before)
         self._state = self._state | {"step": "claiming"}
         done = tool(action="claim", host=address, new=password)
