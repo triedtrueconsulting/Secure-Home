@@ -172,6 +172,34 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.call(wrong), b"")
 
 
+class InternetTest(unittest.TestCase):
+    def test_the_app_hears_each_time_there_is_none(self):
+        waited = []
+
+        def sleep(seconds):
+            waited.append(seconds)
+            if len(waited) == 3:
+                raise InterruptedError
+
+        with (
+            mock.patch.object(
+                windows_link, "gets_out", side_effect=[False, False, True]
+            ),
+            mock.patch.object(windows_link.time, "sleep", sleep),
+            mock.patch.object(windows_link, "say") as say,
+            self.assertRaises(InterruptedError),
+        ):
+            windows_link.watch_internet()
+        self.assertEqual(say.mock_calls, [mock.call(event="offline")] * 2)
+        self.assertEqual(waited, [30, 30, 600])
+
+    def test_a_blocked_network_is_noticed(self):
+        with mock.patch.object(
+            windows_link.socket, "create_connection", side_effect=TimeoutError
+        ):
+            self.assertFalse(windows_link.gets_out())
+
+
 class StorageTest(WindowsCase):
     def setUp(self):
         super().setUp()

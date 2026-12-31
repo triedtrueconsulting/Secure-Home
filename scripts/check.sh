@@ -137,7 +137,7 @@ run_android() {
 run_windows() {
   # The app's own logic. Making the installer needs more tools: see windows/README.md
   check "Windows app tests" windows/app node --test
-  check "Windows engine scripts" windows bash -c 'for file in engine/build.sh app/prepare.sh msi/build.sh engine/rootfs/usr/local/sbin/*; do bash -n "$file" || exit 1; done'
+  check "Windows engine scripts" windows bash -c 'for file in engine/build.sh app/prepare.sh msi/build.sh engine/rootfs/usr/local/sbin/* engine/rootfs/usr/lib/secure-home/pipe; do bash -n "$file" || exit 1; done'
 }
 
 group=${1:-all}

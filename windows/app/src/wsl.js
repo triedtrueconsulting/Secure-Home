@@ -63,5 +63,6 @@ const importEngine = (folder, file) => run(["--import", NAME, folder, file, "--v
 const stop = () => run(["--terminate", NAME], { timeout: 60_000 });
 const remove = () => run(["--unregister", NAME], { timeout: 300_000 });
 const link = () => spawn(program(), inside("/usr/lib/secure-home/link"), OPTIONS);
+const pipe = () => spawn(program(), inside("/usr/lib/secure-home/pipe"), OPTIONS);
 
-module.exports = { NAME, goodVersion, hasEngine, importEngine, inside, installed, link, remove, run, stop };
+module.exports = { NAME, goodVersion, hasEngine, importEngine, inside, installed, link, pipe, remove, run, stop };
