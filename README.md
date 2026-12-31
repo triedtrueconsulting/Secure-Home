@@ -6,10 +6,11 @@ Alerts and video from your own cameras. The recordings stay on your own computer
 
 | File | For |
 |---|---|
-| [All files (ZIP, about 500 MB)](https://github.com/triedtrueconsulting/secure-home/archive/refs/heads/downloads.zip) | A laptop. It also holds everything below. Open `START-HERE.txt` in it first. |
+| [All files (ZIP, about 500 MB)](https://github.com/triedtrueconsulting/secure-home/archive/refs/heads/downloads.zip) | A laptop. It also holds the files below, except the one for Windows. Open `START-HERE.txt` in it first. |
 | [secure-home.yaml](https://github.com/triedtrueconsulting/secure-home/blob/downloads/secure-home.yaml) | TrueNAS 24.10 or newer: alerts and cameras in a browser, copies of the clips, and a tunnel for phones. [Guide](truenas/command/README.md) |
 | [secure-home-plates-faces.yaml](https://github.com/triedtrueconsulting/secure-home/blob/downloads/secure-home-plates-faces.yaml) | TrueNAS, optional: reads plates and faces. [Guide](truenas/command/README.md#plates-and-faces) |
 | [secure-home.apk](https://github.com/triedtrueconsulting/secure-home/raw/refs/heads/downloads/secure-home.apk) | Android phone. [Guide](android/README.md) |
+| [Windows installer 1.4.2 (ZIP, about 440 MB)](https://github.com/triedtrueconsulting/secure-home/archive/26af405aea2658e7d074d0a0ec1024c9a5480d2b.zip) | Windows 10 PC. Extract it, open `make-windows.bat`, then the installer that it makes. `START-HERE-WINDOWS.txt` in it has the steps. |
 
 No sign-in is needed. For the two TrueNAS files, press **Copy raw file** on the page and paste the text into TrueNAS under **Apps > Discover Apps > Install via YAML**.
 
