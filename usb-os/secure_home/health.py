@@ -39,8 +39,8 @@ PROCESSOR_NEAR = 5
 DRIVE_LIMIT = 70
 
 LOW_BATTERY = 25
-# The bridge stops using a camera below this, to keep it from running empty.
-EMPTY_BATTERY = 20
+# The bridge stops using a camera below this (min_battery in tapo_bridge/config.py).
+EMPTY_BATTERY = 5
 FAILED_CHECKS = 3
 # A battery's temperature is only read when the camera is awake anyway.
 OLD_MINUTES = 24 * 60

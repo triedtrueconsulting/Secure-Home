@@ -27,7 +27,7 @@ class Config:
     watch_seconds: int = 3
     record_seconds: int = 30
     frigate_url: str | None = None
-    min_battery: int = 20
+    min_battery: int = 5
     retain_days: int = 14
     max_gb: int = 4
     clips_at_once: int = 1
