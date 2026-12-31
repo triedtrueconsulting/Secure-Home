@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import re
 import subprocess
 import tempfile
 import time
@@ -350,6 +351,21 @@ class SearchNetworksTest(unittest.TestCase):
 
     def test_without_a_camera_network_only_the_router_is_left(self):
         self.assertIsNone(self.search(None, "192.168.1.0/24"))
+
+
+class PageTest(unittest.TestCase):
+    def test_no_part_of_the_system_page_is_empty_on_windows(self):
+        page = (Path(windows.__file__).parent / "web" / "index.html").read_text()
+        page = page.split('<main id="system">')[1].split("</main>")[0]
+
+        def parts(pattern):
+            found = re.findall(pattern, page)
+            return {part for whole, part in found if 'data-on="linux"' not in whole}
+
+        # The camera network only shows once there is one, which a PC never has.
+        page = page.replace('<section id="camera-network" data-in="wifi"', "<section")
+        shown = parts(r'(<section[^>]*data-in="(\w+)"[^>]*>)')
+        self.assertEqual(parts(r'(<button[^>]*data-part="(\w+)"[^>]*>)'), shown)
 
 
 class MovedCameraTest(WindowsCase):
