@@ -358,7 +358,7 @@ The Health page shows how everything is doing, and a week of battery and tempera
 - **This computer:** processor temperature and load, memory, storage, faults and wear of the drive, and programs that stopped.
 - **Copies on a TrueNAS:** what is waiting, and how fast the last clip went.
 
-A phone alert comes once for what needs somebody: a camera that is too cold, too hot, low or not answering, and a computer that is too hot, too cold, almost full, missing a program or with a failing drive. It waits until something has lasted 3 minutes, and until morning. Only a computer that is about to switch off from heat is said at night.
+A phone alert comes once for what needs somebody: a camera that is too cold, too hot, low or offline, and a computer that is too hot, too cold, almost full, missing a program or with a failing drive. It waits until something has lasted 3 minutes, and until morning. Only an offline camera, and a computer that is about to switch off from heat, are said at night.
 
 | Limit | Where it comes from |
 |---|---|

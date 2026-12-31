@@ -128,7 +128,8 @@ def _connection(name: str, camera: dict[str, Any]) -> Row:
             "It records nothing now. Its battery may be empty, or it lost the Wi-Fi. "
             "Secure-Home keeps trying, and goes on by itself when it is back."
         )
-        return row("Connection", False, text, **needs(title, more))
+        # At night too. Nobody else would notice that it records nothing.
+        return row("Connection", False, text, **needs(title, more, urgent=True))
     if failures >= FAILED_CHECKS:
         text = "Online, but signing in fails. Check its password"
         title = f"The {readable(name)} camera refuses the connection"
@@ -668,7 +669,8 @@ class HealthWatch:
             "limits": {
                 "camera": [CAMERA_COLDEST, CAMERA_HOTTEST],
                 "charge": [CHARGE_COLDEST, CAMERA_HOTTEST],
-                "room": [ROOM_COLDEST, ROOM_HOTTEST],
+                # What is known is about laptops.
+                "room": None if files.on_windows() else [ROOM_COLDEST, ROOM_HOTTEST],
             },
         }
 

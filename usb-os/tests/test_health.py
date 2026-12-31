@@ -132,6 +132,7 @@ class CameraTest(unittest.TestCase):
         self.assertIs(found["good"], False)
         self.assertIn("12 minutes ago", found["text"])
         self.assertIn("offline", found["alert"]["title"])
+        self.assertTrue(found["alert"]["urgent"])
 
     def test_online(self):
         there = {"online": True, "silent_minutes": 0}
