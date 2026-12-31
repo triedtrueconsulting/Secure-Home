@@ -71,7 +71,7 @@ export function mount(root) {
   root.replaceChildren(
     make("h2", { textContent: "Bluetooth" }),
     status,
-    make("label", {}, silent, " Silent mode"),
+    make("label", { className: "check" }, silent, " Silent mode"),
     silentNote,
     message,
     form.element,
@@ -131,7 +131,7 @@ export function mount(root) {
       make("option", { value: "equipment", textContent: "Equipment that stays here" }),
     );
     const agreed = make("input", { type: "checkbox" });
-    const agreedLabel = make("label", {}, agreed, " This person knows and agrees");
+    const agreedLabel = make("label", { className: "check" }, agreed, " This person knows and agrees");
     const element = make(
       "form",
       { hidden: true },
@@ -180,7 +180,7 @@ export function mount(root) {
       }),
       make("label", {}, "Name ", name),
       " ",
-      make("label", {}, agreed, " This person knows and agrees"),
+      make("label", { className: "check" }, agreed, " This person knows and agrees"),
       " ",
       make("button", { type: "submit", textContent: "Pair their phone" }),
     );
@@ -354,7 +354,7 @@ export function mount(root) {
       table(
         ["Time", "What", "Place", "Rough distance", "Stayed", "Result", "Camera", ""],
         (data.events ?? []).map((event) => [
-          new Date(event.started * 1000).toLocaleString(),
+          new Date(event.started * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
           describe(event),
           event.zone,
           event.distance ? away(event) : ["unknown", "private"].includes(event.kind) ? "Can't tell" : "",
@@ -409,5 +409,5 @@ export function mount(root) {
 
   refresh();
   // A device on the map: its number there is the one that this sensor gave it.
-  return { name: ({ number, ends, status }) => form.open({ id: number, ends, status }) };
+  return { refresh, name: ({ number, ends, status }) => form.open({ id: number, ends, status }) };
 }

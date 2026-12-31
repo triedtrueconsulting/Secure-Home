@@ -26,9 +26,16 @@ export const readable = (name) => (name === "suv" ? "SUV" : name.replace(/_/g, "
 /** Bars that fill up as a device gets closer. Always beside the word. */
 export function distanceMark(distance, more = "") {
   if (!DISTANCES[distance]) return make("span", { textContent: `Distance not known${more}` });
-  const [lit, word] = DISTANCES[distance];
-  const bars = [1, 2, 3].map((bar) => make("i", { className: bar <= lit ? "lit" : "" }));
-  return make("span", { className: "distance" }, make("span", { className: "strength", ariaHidden: "true" }, ...bars), `${word}${more}`);
+  return bars(...DISTANCES[distance], more);
+}
+
+/** The same for how well a Wi-Fi network is received, from its dBm. */
+export const signalMark = (signal) =>
+  bars(...(signal >= -60 ? [3, "Strong"] : signal >= -72 ? [2, "Medium"] : [1, "Weak"]));
+
+function bars(lit, word, more = "") {
+  const lines = [1, 2, 3].map((bar) => make("i", { className: bar <= lit ? "lit" : "" }));
+  return make("span", { className: "distance" }, make("span", { className: "strength", ariaHidden: "true" }, ...lines), `${word}${more}`);
 }
 
 export const plate = (text) => make("span", { className: "plate", textContent: text });

@@ -393,7 +393,7 @@ def away_rows(state: dict[str, Any]) -> list[Row]:
         text = "Sign in to Tailscale again on the System page of the laptop."
         return [row(name, False, "Not signed in to Tailscale", **needs(title, text))]
     if days is not None and days <= WARN_DAYS:
-        title = "Alerts away from the farm will stop soon"
+        title = "Alerts away from home will stop soon"
         text = (
             f"The laptop's sign-in to Tailscale ends in {max(days, 0)} days. On"
             " Tailscale's website, turn off key expiry for this laptop."

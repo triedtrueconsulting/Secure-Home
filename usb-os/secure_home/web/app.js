@@ -1,6 +1,7 @@
 import { drawMap } from "./map.js";
 import { drawProtection } from "./protection.js";
-import { alertTitle, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, newestAlert, readable } from "./watch.js";
+import { alertTitle, capital, clockTime, currentAlert, distanceMark, drawByCamera, drawWatch, image, make, newestAlert, readable, signalMark } from "./watch.js";
+import { welcome } from "./welcome.js";
 import { closeClip, closeLive, drawViews, playClip, showAges, showAlert, watchMotion } from "./views.js";
 
 const REFRESH_SECONDS = 5;
@@ -99,13 +100,85 @@ function onSubmit(form, send) {
   });
 }
 
-function button(label, action) {
+function button(label, action, main = false) {
   const element = document.createElement("button");
-  element.className = "quiet";
+  element.className = main ? "" : "quiet";
   element.textContent = label;
   element.addEventListener("click", action);
   return element;
 }
+
+/** A button that asks once more, because what it removes is gone at once. */
+function removeButton(name, action) {
+  const element = button("Remove", async () => {
+    if (element.textContent === "Remove") {
+      element.textContent = "Yes, remove";
+      element.classList.add("sure");
+      return;
+    }
+    element.disabled = true;
+    try {
+      await action();
+      await refresh();
+    } catch (problem) {
+      element.textContent = "Remove";
+      const line = element.closest("section")?.querySelector(".error");
+      if (line) line.textContent = problem.message;
+    }
+    element.disabled = false;
+  });
+  element.setAttribute("aria-label", `Remove ${name}`);
+  element.addEventListener("blur", () => {
+    element.textContent = "Remove";
+    element.classList.remove("sure");
+  });
+  return element;
+}
+
+/** Show one part of a page that has several. */
+function showPart(page, part) {
+  for (const section of page.querySelectorAll("[data-in]")) section.classList.toggle("off", section.dataset.in !== part);
+  for (const item of page.querySelectorAll("[data-part]")) item.toggleAttribute("aria-current", item.dataset.part === part);
+  page.scrollTop = 0;
+  if (part === "bluetooth") bluetoothForms?.refresh();
+}
+
+/** Open the page's part with this element in it. */
+function reveal(selector) {
+  const element = $(selector);
+  const page = element.closest("main");
+  showPart(page, element.closest("[data-in]").dataset.in);
+  return open(page.id);
+}
+
+/** Where a camera is added, with the first way open. */
+async function addCamera() {
+  const loaded = reveal("#add");
+  $(status?.windows ? "#new-camera" : "#first-setup").open = true;
+  $("#add").scrollIntoView({ block: "start" });
+  await loaded;
+  $("#add").scrollIntoView({ block: "start" }); // the list above has grown
+}
+
+/** Take over an address that was found, so that only a name is missing. */
+async function useAddress(address) {
+  await reveal("#add");
+  $("#known-camera").open = true;
+  const { host, name } = $("#add-camera").elements;
+  host.value = address;
+  $("#add-camera").scrollIntoView({ block: "center" });
+  name.focus({ preventScroll: true });
+}
+
+/** "Front door" becomes front_door, the kind of name that every part of the system takes. */
+function cameraId(text) {
+  const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (!id) throw new Error("Enter a name with letters from a to z, such as Front door");
+  return /^[a-z]/.test(id) ? id : `camera_${id}`;
+}
+
+const hourWords = (time) =>
+  new Date(`2000-01-01T${time}`).toLocaleTimeString([], { hour: "numeric", ...(time.endsWith(":00") ? {} : { minute: "2-digit" }) });
 
 function fillTable(selector, rows, empty) {
   const body = $(selector);
@@ -226,7 +299,7 @@ function showWall(before) {
       ? "The other computer's cameras are on the Recordings page."
       : status.mode === "full" && status.frigate !== "running"
         ? "Frigate is not ready yet."
-        : "No cameras yet. Add them on the System page.");
+        : welcome({ addCamera, connectPhone: () => reveal("#phones"), testAlert: () => reveal("#phones") }));
   }
   const { seen } = currentAlert(status, activity);
   showAlert(seen && cameras.some(({ name }) => name === seen.place) ? seen : null);
@@ -297,24 +370,56 @@ function showRecordings() {
   if (!wanted && frame.src) frame.removeAttribute("src");
 }
 
+let clipCamera = ""; // empty for every camera
+
 async function showLibrary() {
   const clips = await get("/api/clips");
   $("#no-clips").hidden = clips.length > 0;
-  if (!changed("clips", clips)) return;
-  fillTable("#clips", clips.map((clip) => [
-    Object.assign(new Image(), { loading: "lazy", alt: "", src: `/clips/${clip.camera}/${clip.file}.jpg` }),
-    dayAndTime(clip.start),
-    readable(clip.camera),
-    `${clip.end - clip.start} s`,
-    button("Play", () => {
-      const player = $("#player");
-      player.hidden = false;
-      player.src = `/clips/${clip.camera}/${clip.file}.mp4`;
-      player.play();
-      $("#now-playing").textContent = `${readable(clip.camera)}, ${dayAndTime(clip.start)}`;
-      $("#library").scrollTop = 0;
-    }),
-  ]), "");
+  const names = [...new Set(clips.map(({ camera }) => camera))].sort();
+  if (!names.includes(clipCamera)) clipCamera = "";
+  if (!changed("clips", clips, clipCamera)) return;
+  $("#clip-cameras").replaceChildren(...(names.length > 1 ? ["", ...names] : []).map((name) => {
+    const input = make("input", { type: "radio", name: "clip-camera", checked: name === clipCamera });
+    input.addEventListener("change", () => {
+      clipCamera = name;
+      showLibrary().catch(console.error);
+    });
+    return make("label", {}, input, make("span", { textContent: name ? capital(readable(name)) : "All cameras" }));
+  }));
+  const days = new Map();
+  for (const clip of clips.filter(({ camera }) => !clipCamera || camera === clipCamera)) {
+    const day = new Date(clip.start * 1000).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+    days.set(day, [...(days.get(day) ?? []), clip]);
+  }
+  $("#clips").replaceChildren(...[...days].flatMap(([day, found]) => [
+    make("h2", { textContent: day }),
+    make("div", { className: "clip-grid" }, ...found.map(clipCard)),
+  ]));
+}
+
+function clipCard(clip) {
+  const name = capital(readable(clip.camera));
+  const card = make("button", { type: "button", className: "clip-card" },
+    make("span", { className: "media" }, image(`/clips/${clip.camera}/${clip.file}.jpg`, "", "No picture")),
+    make("span", { className: "about" }, make("b", { textContent: clockTime(clip.start) }), make("span", { textContent: name }),
+      make("small", { textContent: `${clip.end - clip.start} s` })));
+  card.setAttribute("aria-label", `Play ${name}, ${dayAndTime(clip.start)}`);
+  card.addEventListener("click", () => {
+    const player = $("#player");
+    $("#playing").hidden = false;
+    player.src = `/clips/${clip.camera}/${clip.file}.mp4`;
+    player.play().catch(console.error);
+    $("#now-playing").textContent = `${name}, ${dayAndTime(clip.start)}`;
+    $("#library").scrollTop = 0;
+  });
+  return card;
+}
+
+function closePlayer() {
+  $("#player").pause();
+  $("#player").removeAttribute("src");
+  $("#player").load();
+  $("#playing").hidden = true;
 }
 
 function unknownVisit(visit) {
@@ -326,6 +431,7 @@ function unknownVisit(visit) {
 
 function openEnroll(device) {
   enrolling = device.number;
+  showPart($("#nearby"), "log");
   $("#enroll").hidden = false;
   $("#enroll").scrollIntoView({ block: "center" });
   $("#enroll").elements.name.focus();
@@ -339,16 +445,12 @@ async function showNearby() {
     off: "Turned off.",
     starting: "Starting.",
   }[nearby.state];
-  $("#enrolled").replaceChildren(...nearby.enrolled.map((name) => {
-    const item = document.createElement("li");
-    item.append(name, button("Remove", async () => {
-      await post("/api/nearby/forget", { name });
-      await refresh();
-    }));
-    return item;
-  }));
-  if (!nearby.enrolled.length) {
-    $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose it in the list above and press Enroll.";
+  if (changed("enrolled", nearby.enrolled)) {
+    $("#enrolled").replaceChildren(...nearby.enrolled.map((name) =>
+      make("li", {}, name, removeButton(name, () => post("/api/nearby/forget", { name })))));
+    if (!nearby.enrolled.length) {
+      $("#enrolled").textContent = "Nobody yet. Connect the phone to your Wi-Fi near this computer, then choose it on the map and press Enroll.";
+    }
   }
   fillTable("#visits", nearby.visits.map((visit) => [
     `${dayAndTime(visit.start)} to ${clockTime(visit.end)}`,
@@ -385,10 +487,14 @@ async function showNearby() {
   }
   if (status.bluetooth && !bluetoothForms) {
     $("#bluetooth").hidden = false;
+    $("[data-part=bluetooth]").hidden = false;
     const { mount } = await import("/bluetooth.js");
     bluetoothForms = mount($("#bluetooth"));
   }
-  drawMap($("#map"), await get("/api/nearby/map"), { enroll: openEnroll, name: (device) => bluetoothForms.name(device) });
+  drawMap($("#map"), await get("/api/nearby/map"), { enroll: openEnroll, name: (device) => {
+      showPart($("#nearby"), "bluetooth");
+      bluetoothForms.name(device);
+    } });
 }
 
 async function showSystem() {
@@ -431,7 +537,7 @@ function showAlertHours() {
   // Only when something changed, so that this doesn't undo what somebody is typing
   if (!hours || !changed("alert-hours", hours, night)) return;
   const form = $("#alert-hours form");
-  form.when.options[0].textContent = `At night, ${night.from} to ${night.to}`;
+  form.when.options[0].textContent = `At night, ${hourWords(night.from)} to ${hourWords(night.to)}`;
   for (const name of ["when", "from", "to"]) form.elements[name].value = hours[name];
   chooseAlertHours();
 }
@@ -458,27 +564,18 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
   // Drawing the table again would close a list that is open.
   if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
   if (!changed("tapo", cameras, quality)) return;
-  fillTable("#tapo", cameras.map(([name, host]) => [
-    cameraName(name, host, quality[name]), qualityChoice(name, quality[name] ?? { quality: "full" }),
-    button("Remove", async () => {
-      await post("/api/cameras/remove", { name });
-      await refresh();
-    }),
-  ]), "No Tapo cameras yet.");
-}
-
-function cameraName(name, host, { battery, failures } = {}) {
-  const cell = document.createElement("div");
-  const address = document.createElement("p");
-  address.className = "hint";
-  address.textContent = host;
-  const reached = document.createElement("p");
-  reached.className = failures ? "error" : "hint";
-  reached.textContent = failures
-    ? "Could not be reached or logged in to. Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right. To try again right away, press Remove and add the camera again. Its clips stay."
-    : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
-  cell.append(name, address, reached);
-  return cell;
+  $("#tapo").replaceChildren(...(cameras.length ? cameras.map(([name, host]) => {
+    const { battery, failures } = quality[name] ?? {};
+    const state = failures ? "Not reached" : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
+    return make("div", { className: "camera-row" },
+      make("div", { className: "who" },
+        make("b", { textContent: capital(readable(name)) }),
+        make("span", { className: `state ${failures ? "bad" : battery == null ? "" : "good"}`, textContent: state }),
+        make("small", { textContent: host })),
+      qualityChoice(name, quality[name] ?? { quality: "full" }),
+      removeButton(readable(name), () => post("/api/cameras/remove", { name })),
+      failures ? make("p", { className: "hint", textContent: "Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
+  }) : [make("p", { className: "hint", textContent: "None yet. Add the first one below." })]));
 }
 
 /** The list to choose a camera's quality from, and what its last recording was like. */
@@ -544,11 +641,7 @@ async function findCameras() {
     fillTable("#found-cameras", found.map(({ address, model }) => [
       model ?? "Tapo camera",
       address,
-      used.includes(address) ? "Already added" : button("Use this address", () => {
-        const { host, name } = $("#add-camera").elements;
-        host.value = address;
-        name.focus();
-      }),
+      used.includes(address) ? "Already added" : button("Use this address", () => useAddress(address)),
     ]), "No Tapo camera answered. Check that it is on the same network as this computer, or type its address below.");
   } catch (problem) {
     $("#find-error").textContent = problem.message;
@@ -582,11 +675,11 @@ async function showFirstSetup() {
   fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
     name || "Hidden network",
     likely ? "Probably a new camera" : isNew.includes(bssid) ? "Not there last time" : "",
-    `${signal} dBm`,
+    signalMark(signal),
     !open ? "Needs a password"
       : !name ? ""
         : !near ? "Too far away"
-          : button(likely ? "Ask this camera" : "This is my camera", () => firstStep("/api/first-setup/look", { bssid, mine: true })),
+          : button(likely ? "Ask this camera" : "This is my camera", () => firstStep("/api/first-setup/look", { bssid, mine: true }), likely),
   ]), "");
   facts("#first-report", busy || !report ? {} : {
     Camera: camera,
@@ -652,15 +745,15 @@ function facts(selector, values) {
 
 function showPhones({ phones, code, minutes_left: minutes, away }, network, router) {
   $("#phone-away").textContent = away
-    ? "Away from the farm, it works through Tailscale. The app learns how by itself while it is connected here, and Tailscale has to be on at the phone."
-    : "It works on the same network as this PC. To use it away from the farm too, install Tailscale on this PC and on the phone, and sign in to the same account on both.";
-  fillTable("#phone-list", phones.map(({ id, name, added, here }) => [
-    name, here === "now" ? "Gets alerts now" : here ? `Last here ${dayAndTime(here)}` : `Not here now. Connected ${dayAndTime(added)}`,
-    button("Remove", async () => {
-      await post("/api/phones/remove", { id });
-      await refresh();
-    }),
-  ]), "No phones yet.");
+    ? "Away from home, it works through Tailscale. The app learns how by itself while it is connected here, and Tailscale has to be on at the phone."
+    : "It works on the same network as this PC. To use it away from home too, install Tailscale on this PC and on the phone, and sign in to the same account on both.";
+  // Drawing it again would take back a Remove that asks once more.
+  if (changed("phones", phones)) {
+    fillTable("#phone-list", phones.map(({ id, name, added, here }) => [
+      name, here === "now" ? "Gets alerts now" : here ? `Last here ${dayAndTime(here)}` : `Not here now. Connected ${dayAndTime(added)}`,
+      removeButton(name, () => post("/api/phones/remove", { id })),
+    ]), "No phones yet.");
+  }
   $("#phone-waiting").hidden = !code;
   $("#phone-code").textContent = code ? "Make a new code" : "Connect a phone";
   if (!code) return;
@@ -757,16 +850,12 @@ function showNetwork(network) {
     : "Not running. Trying again every few seconds.";
   facts("#network-facts", { Name: network.name, Password: network.password ?? (network.name && "Hidden. Unlock it under PIN for changes") });
   $("#new-camera-wifi").textContent = network.kind === "wifi" && network.name
-    ? ` For this computer's own, choose ${network.name}. Its password is under Camera network on this page.`
+    ? ` For this computer's own, choose ${network.name}. Its password is under Wi-Fi at the top of this page.`
     : "";
   fillTable("#joined", network.connected.map((device) => [
     device.name || "Unnamed device",
     device.address,
-    button("Use this address", () => {
-      const { host, name } = $("#add-camera").elements;
-      host.value = device.address;
-      name.focus();
-    }),
+    button("Use this address", () => useAddress(device.address)),
   ]), "Nothing has joined yet.");
   $("#network-internet").elements.allowed.checked = network.internet;
 }
@@ -835,6 +924,7 @@ async function refresh() {
 
 async function open(name) {
   if (name !== tab) {
+    closePlayer();
     pauseVideos();
     closeLive();
     closeClip();
@@ -902,6 +992,16 @@ async function waitForMotion() {
 for (const item of document.querySelectorAll("nav button")) {
   item.addEventListener("click", () => open(item.dataset.tab));
 }
+for (const [page, first] of [["#system", "cameras"], ["#nearby", "map"]]) {
+  showPart($(page), first);
+  for (const item of document.querySelectorAll(`${page} [data-part]`)) {
+    item.addEventListener("click", () => showPart($(page), item.dataset.part));
+  }
+}
+for (const item of document.querySelectorAll("[data-add-camera]")) {
+  item.addEventListener("click", () => addCamera().catch(console.error));
+}
+$("#close-player").addEventListener("click", closePlayer);
 onSubmit($("#enroll"), async ({ name, agreed }) => {
   await post("/api/nearby/enroll", { id: enrolling, name: name.value, agreed: agreed.checked });
   $("#enroll").reset();
@@ -932,7 +1032,7 @@ $("#network-internet").addEventListener("change", async (event) => {
   }
 });
 onSubmit($("#add-camera"), async ({ name, host, password }) => {
-  await post("/api/cameras/add", { name: name.value, host: host.value, password: password.value });
+  await post("/api/cameras/add", { name: cameraId(name.value), host: host.value, password: password.value });
   $("#add-camera").reset();
 });
 onSubmit($("#reader-connect"), async ({ host, user, password }) => {
@@ -1109,7 +1209,7 @@ $("#first-setup").addEventListener("toggle", () => {
 });
 onSubmit($("#first-form"), async ({ name, target, password }) => {
   await post("/api/first-setup/start", {
-    camera: $("#first-form").dataset.camera, name: name.value, target: target.value, password: password.value,
+    camera: $("#first-form").dataset.camera, name: cameraId(name.value), target: target.value, password: password.value,
   });
   password.value = "";
   await showFirstSetup();

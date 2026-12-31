@@ -23,7 +23,7 @@ The laptop needs a Secure-Home version that includes `usb-os/secure_home/phones.
 
 ## Limits
 
-- Out of range of the laptop's Wi-Fi there are no alerts and no video. With the Windows app or the TrueNAS there are, through Tailscale: see [Away from the farm](../windows/README.md#away-from-the-farm) and [Away from home](../truenas/command/README.md#away-from-home).
+- Out of range of the laptop's Wi-Fi there are no alerts and no video. With the Windows app or the TrueNAS there are, through Tailscale: see [Away from home](../windows/README.md#away-from-home) and [Away from home](../truenas/command/README.md#away-from-home).
 - Which movements raise an alert is decided on the laptop. By default most do so only at night. The alert hours are on the System page.
 - Some phone makers stop apps in the background despite the permission. If the "Connected" notification disappears, look for a battery setting for the app.
 

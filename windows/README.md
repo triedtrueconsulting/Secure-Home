@@ -73,7 +73,7 @@ and doesn't wake it. If another one or nobody answers there, it searches the net
 the new address and restarts the camera bridge. A camera has to have answered once at the
 address it was added with. Tried with pretend cameras only.
 
-## Away from the farm
+## Away from home
 
 The phone app also works through [Tailscale](https://tailscale.com), which needs no change to
 the router. The app on the PC finds Tailscale's address by itself within a minute, listens
