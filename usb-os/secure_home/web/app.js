@@ -154,7 +154,7 @@ function reveal(selector) {
 /** Where a camera is added, with the first way open. */
 async function addCamera() {
   const loaded = reveal("#add");
-  $(status?.windows || status?.nas ? "#new-camera" : "#first-setup").open = true;
+  $(status?.nas ? "#new-camera" : "#first-setup").open = true;
   $("#add").scrollIntoView({ block: "start" });
   await loaded;
   $("#add").scrollIntoView({ block: "start" }); // the list above has grown
@@ -580,7 +580,7 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
         make("small", { textContent: host })),
       qualityChoice(name, quality[name] ?? { quality: "full" }),
       removeButton(readable(name), () => post("/api/cameras/remove", { name })),
-      failures ? make("p", { className: "hint", textContent: "Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
+      failures ? make("p", { className: "hint", textContent: "Walk past it to wake it, and check its password. If it was set up with the Tapo app, Third-Party Compatibility has to be on there. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
   }) : [make("p", { className: "hint", textContent: "None yet. Add the first one below." })]));
 }
 
@@ -658,8 +658,8 @@ async function findCameras() {
 
 const FIRST_STEPS = {
   searching: "Looking for Wi-Fi networks. This takes about 20 seconds.",
-  asking: "Joining the camera's own Wi-Fi. This takes up to a minute.",
-  sending: "Giving the camera your Wi-Fi. This takes up to a minute.",
+  asking: "Joining the camera's own Wi-Fi. This takes up to 2 minutes.",
+  sending: "Giving the camera your Wi-Fi. This takes up to 2 minutes.",
   waiting: "Waiting for the camera on your Wi-Fi. This takes up to 2 minutes.",
   claiming: "Giving the camera its password.",
 };
@@ -676,7 +676,7 @@ async function showFirstSetup() {
   $("#first-state").textContent = busy ? FIRST_STEPS[step]
     : done ? `${done.name} is set up at ${done.address}. The list above shows when it is connected.${done.motion ? "" : " It did not turn on motion detection."}`
       : searched && !found.some(({ likely }) => likely) ? "No network has the usual name of a new camera. Its light has to blink red and green. If it does, its network may have another name: turn the camera off, search, turn it on and search again. The new one is marked." : "";
-  $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
+  $("#first-problem").textContent = !busy && problem ? `${problem}.${status?.windows ? "" : " If it doesn't work, use the steps with the Tapo app below."}` : "";
   $("#first-finish").hidden = busy || !unfinished;
   $("#first-refused").hidden = busy || !refused;
   fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
@@ -701,9 +701,11 @@ async function showFirstSetup() {
     form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
       new Option({ router: `${name} (your router, may not work if hidden)`, other: "Your router (type its Wi-Fi name)" }[kind] ?? `${name} (this laptop)`, kind)));
   }
+  const own = targets.find((target) => target.own)?.own;
+  if (own && !form.elements.ssid.value) form.elements.ssid.value = own;
   showTarget();
   form.dataset.camera = asked ?? "";
-  $("#first-router-hint").hidden = targets.some(({ kind }) => kind !== "cameras");
+  $("#first-router-hint").hidden = Boolean(status?.windows) || targets.some(({ kind }) => kind !== "cameras");
   form.elements.password.required = !saved;
   for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
 }

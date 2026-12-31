@@ -35,6 +35,8 @@ PLACES = {
     b"control": ("127.0.0.1", 8080),
     b"frigate": ("127.0.0.1", 5000),
     b"phones": ("127.0.0.1", 8790),
+    # Waits there until this system asks a new camera something. See windows_wifi.py
+    b"camera": ("127.0.0.1", 18791),
 }
 # The only port the firewall opens, in windows/engine/rootfs/etc/nftables.conf
 PORT = 18790
