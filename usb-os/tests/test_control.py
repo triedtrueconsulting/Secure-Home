@@ -104,6 +104,23 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(self.post(*change)[0], 200)
             self.assertEqual(self.post("/api/lock/set", {"pin": ""})[0], 200)
 
+    def test_the_camera_wifi_is_turned_off_only_when_agreed(self):
+        off = {"enabled": False}
+        path = "/api/camera-network/switch"
+        with (
+            mock.patch.object(control.camera_net, "SETTINGS", files.ETC / "net.json"),
+            mock.patch.object(control.camera_net, "put_aside") as put_aside,
+            mock.patch.object(control.cameras, "list_cameras") as cameras,
+        ):
+            files.write_json(files.ETC / "net.json", {"kind": "wifi"})
+            cameras.return_value = {"gate": "10.42.0.60", "barn": "192.168.1.9"}
+            self.assertEqual(self.post(path, off)[0], 400)
+            put_aside.assert_not_called()
+            self.assertEqual(self.post(path, off | {"agree": True})[0], 200)
+            cameras.return_value = {"barn": "192.168.1.9"}
+            self.assertEqual(self.post(path, off)[0], 200)
+        self.assertEqual(put_aside.call_count, 2)
+
     def test_live_view_by_itself_can_be_turned_off(self):
         self.assertTrue(files.load_settings()["motion_live"])
         self.assertEqual(self.post("/api/motion-live", {"enabled": False})[0], 200)

@@ -38,6 +38,7 @@ NEAR = {
     "near": True,
     "likely": True,
 }
+TARGET = {"ssid": "Cams", "password": "wifi secret"}
 CAFE, LOCKED, FAR = (f"02:00:00:00:{end}" for end in ("00:02", "00:03", "77:77"))
 
 
@@ -53,6 +54,7 @@ class FirstSetupTest(unittest.TestCase):
         self.patch(first_setup, "BORROWED", self.base / "borrowed")
         self.patch(camera_net, "load", lambda: CAMS)
         self.patch(router_wifi, "load", lambda: None)
+        self.patch(router_wifi, "home_networks", lambda: [])
         self.setup = FirstSetup()
 
     def patch(self, *arguments):
@@ -181,7 +183,7 @@ class FirstSetupTest(unittest.TestCase):
         lease = {"address": "10.42.0.60", "hardware": "02:00:00:00:12:ab", "name": ""}
         leases = iter([[]])
         self.begin(tool, lambda: next(leases, [lease]))
-        self.setup._set_up(NEAR, "gate", "cameras", "my own one")
+        self.setup._set_up(NEAR, "gate", "cameras", "my own one", TARGET)
         self.assertEqual(
             orders[0]["target"], {"ssid": "Cams", "password": "wifi secret"}
         )
@@ -194,12 +196,56 @@ class FirstSetupTest(unittest.TestCase):
         self.assertNotIn("my own one", kept)
         self.assertNotIn("wifi secret", kept)
 
+    def test_the_router_is_offered_by_wifi_and_by_cable(self):
+        def kinds():
+            return [one["kind"] for one in first_setup.targets()]
+
+        self.assertEqual(kinds(), ["cameras"])
+        self.patch(camera_net, "load", lambda: None)
+        self.assertEqual(kinds(), [])
+        self.patch(router_wifi, "home_networks", lambda: ["192.168.1.0/24"])
+        self.assertEqual(kinds(), ["other"])
+        joined = {"name": "Farm", "password": "secret 12", "worked": True}
+        self.patch(router_wifi, "load", lambda: joined)
+        self.assertEqual(kinds(), ["router"])
+
+    def test_the_typed_router_is_checked(self):
+        for ssid, password in (("", "long enough"), ("Farm", "short"), ("Farm", "")):
+            with self.assertRaises(FirstSetupError):
+                first_setup.target_details(
+                    "other", {"ssid": ssid, "wifi_password": password}
+                )
+
+    def test_the_camera_is_told_the_routers_transmitter(self):
+        orders = []
+
+        def tool(**order):
+            orders.append(order)
+            if order["action"] == "join":
+                raise FirstSetupError("refused")
+
+        self.begin(tool, lambda: [])
+        farm = {"ssid": "Farm", "password": "secret 12"}
+        order = (NEAR, "gate", "other", "my-0wn-pass", farm)
+        self.patch(router_wifi, "find_transmitter", lambda _card, _name: None)
+        self.setup._lock.acquire()
+        self.setup._work(self.setup._set_up, *order)
+        self.assertEqual(orders, [])
+        self.assertIn("2.4 GHz", self.setup.view()["problem"])
+        self.assertFalse(self.setup.view()["router_refused"])
+        self.patch(router_wifi, "find_transmitter", lambda _card, _name: "02:00")
+        self.setup._lock.acquire()
+        self.setup._work(self.setup._set_up, *order)
+        self.assertEqual(orders[0]["target"], farm | {"bssid": "02:00"})
+        self.assertTrue(self.setup.view()["router_refused"])
+        self.assertNotIn("secret 12", first_setup.REPORT.read_text())
+
     def test_one_that_turns_up_late_can_be_finished(self):
         lease = {"address": "10.42.0.60", "hardware": "02:00:00:00:12:ab", "name": ""}
         there = []
         self.begin(lambda **_: {"motion": True}, lambda: there)
         with self.assertRaisesRegex(FirstSetupError, "did not turn up"):
-            self.setup._set_up(NEAR, "gate", "cameras", "my own one")
+            self.setup._set_up(NEAR, "gate", "cameras", "my own one", TARGET)
         self.assertEqual(self.setup.view()["unfinished"], "Tapo_Cam_12AB")
         there.append(lease)
         self.setup._finish()
@@ -211,7 +257,7 @@ class FirstSetupTest(unittest.TestCase):
         self.begin(lambda **_: {"motion": True}, lambda: [lease])
         self.added.side_effect = subprocess.CalledProcessError(5, "systemctl")
         with self.assertRaisesRegex(FirstSetupError, "recording did not start"):
-            self.setup._set_up(NEAR, "gate", "cameras", "my own one")
+            self.setup._set_up(NEAR, "gate", "cameras", "my own one", TARGET)
         self.assertIsNone(self.setup.view()["unfinished"])
 
     def test_the_saved_password_is_read_as_it_was_written(self):
