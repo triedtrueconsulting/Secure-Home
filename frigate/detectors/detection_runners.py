@@ -214,6 +214,9 @@ class CudaGraphRunner(BaseModelRunner):
         return model_type not in [
             ModelTypeEnum.yolonas.value,
             ModelTypeEnum.dfine.value,
+            # Secure-Home tests the card before it is used, and falls back to the
+            # processor. Without a graph, less depends on the card and its driver.
+            ModelTypeEnum.yolox.value,
             EnrichmentModelTypeEnum.paddleocr.value,
             EnrichmentModelTypeEnum.jina_v1.value,
             EnrichmentModelTypeEnum.jina_v2.value,
