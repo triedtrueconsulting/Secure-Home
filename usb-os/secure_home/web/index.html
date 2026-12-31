@@ -322,7 +322,7 @@
           <li>Hold the camera's reset button for 5 seconds, so that it makes its own Wi-Fi again. Then start again with Show Wi-Fi networks.</li>
           <li>Once it works, you can hide the name again. If the camera then drops out, leave the name shown.</li>
         </ol>
-        <p>Or use the steps with the Tapo app below. There you can choose Other Network and type a hidden name.</p>
+        <p data-on="linux">Or use the steps with the Tapo app below. There you can choose Other Network and type a hidden name.</p>
       </div>
       <table><tbody id="first-found"></tbody></table>
       <dl id="first-report"></dl>
@@ -334,7 +334,7 @@
           <label>Router's Wi-Fi name <input name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           <label>Router's Wi-Fi password <input name="wifi_password" type="password" minlength="8" maxlength="63" autocomplete="off"></label>
           <p class="hint" data-on="linux">It has to be the same router that this laptop's cable goes to.</p>
-          <p class="hint" data-on="windows" hidden>The 2.4 GHz Wi-Fi of the router that this PC uses. A hidden name works here too, but type it exactly. The password is not kept on this PC.</p>
+          <p class="hint" data-on="windows" hidden>The 2.4 GHz Wi-Fi of the router that this PC uses. If its name is hidden, type it exactly. This app does not keep the password.</p>
         </div>
         <label id="first-password">New camera password <input name="password" type="password" minlength="8" maxlength="32" autocomplete="new-password"></label>
         <p class="hint" id="first-password-hint">All cameras share one password, so choose a new one and write it down. If you will also add cameras that were set up with the Tapo app, use your Tapo account's password here.</p>
