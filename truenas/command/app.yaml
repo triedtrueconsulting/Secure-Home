@@ -1,5 +1,6 @@
-# Secure Home for TrueNAS: runs the cameras or shows those of the laptop, with alerts in
-# a web browser, copies of the clips and an encrypted tunnel for phones.
+# Secure Home for TrueNAS: takes over the cameras while the Windows PC is off, or
+# always runs them. Reads plates and faces. Alerts and video in a web browser and, through
+# an encrypted tunnel, on phones.
 # Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
 # Nothing has to be changed. Then open https://<address of the TrueNAS>:8792
 services:
