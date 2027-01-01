@@ -6,7 +6,7 @@ const FROZEN_SECONDS = 6;
 const SEEN = "seen-alert";
 
 /** What this page gets the alerts and pictures from. */
-const source = () => (state?.here ? "camera program" : "laptop");
+const source = () => (state?.here ? "camera program" : state?.pc ? "Windows PC" : "laptop");
 let state = null;
 let events = null;
 let live = null;
@@ -66,7 +66,10 @@ function onSubmit(form, work) {
 
 // Signing in
 
-function showDoor(setUp, reset = false) {
+let runsHere = false; // no laptop, so its code can't be asked for
+
+function showDoor(setUp, reset = false, here = state?.here ?? runsHere) {
+  runsHere = here;
   events?.close();
   events = null;
   closeLive();
@@ -82,10 +85,13 @@ function showDoor(setUp, reset = false) {
   const who = $("#setup select");
   // For a new password, the question is only where the code comes from.
   who.parentElement.firstChild.textContent = reset ? "Where do you get the code? " : "Which computer runs the cameras? ";
-  who.options[0].textContent = reset ? "From the app's log on this TrueNAS" : "This TrueNAS. The laptop can be off";
-  who.options[1].textContent = reset ? "From the same laptop as before" : "The Secure Home laptop, which stays on";
+  who.options[0].textContent = reset ? "From the app's log on this TrueNAS" : "This TrueNAS";
+  who.options[1].textContent = reset ? "From the same laptop as before" : "A Secure Home laptop, which stays on";
   $("#setup-here p").hidden = reset;
   $("#setup-why").hidden = reset;
+  // The log is the only place for a code when no laptop is connected.
+  who.parentElement.hidden = reset && here;
+  if (reset && here) who.value = "here";
   chooseWho();
   $(setUp && !reset ? "#sign-in input" : "#setup select").focus();
 }
@@ -108,7 +114,7 @@ async function start() {
     return;
   }
   if (answer.signed_in) enter();
-  else showDoor(answer.set_up);
+  else showDoor(answer.set_up, false, answer.here);
 }
 
 function enter() {
@@ -142,7 +148,7 @@ function listen() {
     if (events !== source || !answer) return;
     clearInterval(watch);
     if (answer.signed_in) listen();
-    else showDoor(answer.set_up);
+    else showDoor(answer.set_up, false, answer.here);
   }, 5000);
 }
 
@@ -204,7 +210,7 @@ function draw(newest) {
 
   document.body.classList.toggle("silent", state.silent);
   $("#silent").hidden = !state.silent;
-  $("#link").textContent = state.connected ? (state.here ? "This TrueNAS runs the cameras" : "Connected to the laptop")
+  $("#link").textContent = state.connected ? (state.here ? "This TrueNAS runs the cameras" : `Connected to the ${source()}`)
     : `${state.problem ?? `Connecting to the ${source()}`}${state.problem ? `, last heard at ${when(state.heard)}` : ""}`;
   if (state.gone) {
     showTrouble(`The ${source()} stopped answering`, `Last heard at ${when(state.heard)}. The pictures below are old, and no camera alerts arrive until it is back.`);
@@ -266,8 +272,8 @@ function drawWall() {
     wall.replaceChildren(...[...windows.values()].map(({ box }) => box));
     if (!names.length) {
       wall.append(make("p", { className: "hint", textContent: state.here
-        ? "No cameras yet. Add them in the control center, or let the laptop hand over its cameras. Settings says how."
-        : "No cameras yet. Add them on the laptop, and they appear here by themselves." }));
+        ? "No cameras yet. Connect each one to your router's Wi-Fi with the Tapo app first. Then open the control center and choose Add a camera. It shows every step."
+        : `No cameras yet. Add them on the ${source()}, and they appear here by themselves.` }));
     }
   }
   const alerting = new Set(state.alerts.filter(isOpen).map((alert) => alert.camera));
@@ -477,21 +483,25 @@ async function showExtras() {
   if (!answer?.ok) return;
   const { copies, plates, station } = await answer.json();
   drawStation(station);
+  // Then the clips are in the control center. A Windows PC can still copy its own.
+  const other = station.standby ? "PC" : "laptop";
+  $("#older").hidden = !station.on;
+  $("#open-saved").hidden = station.on && !copies?.clips;
   if (!copies) {
     drawExtra("#copies", "This part of the app is not running.");
   } else if (copies.connected) {
-    drawExtra("#copies", `The laptop is connected. ${copies.clips} clips and ${copies.reports} incident reports are here, ${size(copies.bytes)} of at most ${size(copies.limit)}.`);
+    drawExtra("#copies", `The ${other} is connected. ${copies.clips} clips and ${copies.reports} incident reports are here, ${size(copies.bytes)} of at most ${size(copies.limit)}.`);
   } else {
-    drawExtra("#copies", "Each clip can be copied to this TrueNAS, so that it is not lost with the laptop.", [location.hostname, copies.code]);
+    drawExtra("#copies", `Each clip can be copied to this TrueNAS, so that it is not lost with the ${other}.${station.standby ? " You can then also watch them here while the PC is off." : ""}`, [location.hostname, copies.code]);
   }
   const faces = $("#faces");
   faces.hidden = !plates?.ready;
   faces.querySelector("a").href = `https://${location.hostname}:8971/faces`;
   faces.querySelectorAll("b")[1].textContent = plates?.owner_password ?? "";
   if (station.on) {
-    drawExtra("#plates", "It gets its clips from the laptop, so for now it only works while the laptop runs the cameras.");
+    drawExtra("#plates", "This TrueNAS reads them in its recordings, a little later than it records, because cameras and alerts come first. Look under Vehicles and Incidents in the control center. The Windows PC passes on the names and photos you added there.");
   } else if (!plates) {
-    drawExtra("#plates", "Not installed. It is a second app, secure-home-plates-faces, because it is large.");
+    drawExtra("#plates", "This starts by itself once this TrueNAS has cameras.");
   } else if (plates.ready) {
     drawExtra("#plates", plates.cameras.length
       ? `It is running, and looks at ${plates.cameras.map(readable).join(", ")}.`
@@ -503,25 +513,39 @@ async function showExtras() {
 }
 
 const STATIONS = {
-  off: "The laptop runs them.",
+  off: "A laptop runs them.",
   missing: "This TrueNAS is getting ready to run them.",
   downloading: "This TrueNAS is downloading the camera program. That takes a few minutes, once.",
   on: "The camera program is starting.",
-  ready: "This TrueNAS runs them. The laptop can be off.",
+  ready: "This TrueNAS runs them. No other computer has to stay on.",
 };
 
-function drawStation({ on, state: now, problem, rival, port }) {
+function drawStation({ on, state: now, problem, rival, port, standby }) {
   const box = $("#station");
   box.querySelector("p").textContent = problem ? `${problem}.` : STATIONS[now] ?? "The camera program is starting.";
+  if (standby && on && !problem) {
+    box.querySelector("p").textContent = standby.mine
+      ? `The Windows PC at ${standby.address} is offline, so this TrueNAS runs them until it is back.`
+      : now === "ready"
+        ? `The Windows PC at ${standby.address} runs them. This TrueNAS takes over by itself when the PC goes offline.`
+        : `The Windows PC at ${standby.address} runs them. ${STATIONS[now] ?? ""} After that, it can take over.`;
+    if (standby.problem) box.querySelector("p").textContent += ` ${standby.problem}.`;
+  }
+  box.querySelector(".on p").firstChild.data = standby
+    ? "Cameras and alert hours are set on the PC. For what this TrueNAS recorded, with its incidents and cases, open the "
+    : "To add or remove cameras, and for alert hours, incidents and cases, open the ";
+  box.querySelector(".pc").hidden = Boolean(standby);
+  box.querySelector("details").hidden = Boolean(standby);
   box.querySelector(".off").hidden = on;
   box.querySelector(".on").hidden = !on;
-  box.querySelector(".here").textContent = location.hostname;
+  for (const place of box.querySelectorAll(".here")) place.textContent = location.hostname;
   box.querySelector(".on a").href = `https://${location.hostname}:${port}/`;
   if (rival) box.querySelector("p").textContent += " But the laptop also connects to its cameras, so both lose the connection again and again. Let it hand them over, as below.";
+  if (rival) box.querySelector("details").open = true;
   $("#open-control").hidden = now !== "ready";
   $("#open-control").href = `https://${location.hostname}:${port}/`;
   $("#laptop").hidden = on;
-  $("#copies").hidden = on;
+  $("#copies").hidden = on && !standby;
 }
 
 async function changeStation(on) {

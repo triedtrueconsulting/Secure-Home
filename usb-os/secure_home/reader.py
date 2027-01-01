@@ -16,6 +16,7 @@ from typing import Any, BinaryIO
 
 from . import cameras, files
 from . import incidents_sources as sources
+from .clip_reads import ClipReads
 from .incidents_store import Store
 
 PORT = 8971
@@ -29,6 +30,7 @@ PICTURE = re.compile(
 TYPES = {"webp": "image/webp", "jpg": "image/jpeg", "mp4": "video/mp4"}
 
 _frigate = sources.Frigate()
+_reads = ClipReads()
 
 
 def view() -> dict[str, Any]:
@@ -108,10 +110,18 @@ def _restart() -> None:
 def picture(path: str) -> tuple[BinaryIO, str] | None:
     """What Frigate has under a page address, or None."""
     found = PICTURE.fullmatch(path)
-    if not found or files.way_to_run(files.load_settings()) != "helped":
+    if not found:
+        return None
+    if files.way_to_run(files.load_settings()) == "helped":
+        source = _frigate
+    elif files.reads_clips():
+        source = _reads
+    else:
         return None
     try:
-        answer = _frigate.open(found[1])
+        answer = source.open(found[1])
     except (OSError, urllib.error.URLError):
         return None
+    if source is _reads:
+        return answer, answer.headers.get_content_type()
     return answer, TYPES[path.rpartition(".")[2]]

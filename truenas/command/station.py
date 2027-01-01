@@ -57,7 +57,7 @@ def install(address: str, sha256: str) -> Path:
     if (folder / DONE).exists():
         return folder
     tell("downloading")
-    print("Downloading the camera program", flush=True)
+    print("Downloading the program", flush=True)
     data = download(address, sha256)
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -82,13 +82,19 @@ def install(address: str, sha256: str) -> Path:
 
 def newest_here() -> Path | None:
     """An older version, for when the new one can't be downloaded."""
-    done = sorted(CODE.glob(f"*/{DONE}"), key=lambda path: path.stat().st_mtime)
+    done = [
+        path
+        for path in CODE.glob(f"*/{DONE}")
+        # One from before the page decided who uses the cameras would never let go.
+        if "LEASE" in (path.parent / "supervise.py").read_text()
+    ]
+    done.sort(key=lambda path: path.stat().st_mtime)
     return done[-1].parent if done else None
 
 
-def clean_up(used: Path) -> None:
+def clean_up(used: Path, *kept: str) -> None:
     for folder in CODE.iterdir():
-        if folder.is_dir() and folder != used:
+        if folder.is_dir() and folder != used and folder.name not in kept:
             shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -111,7 +117,10 @@ def main() -> None:
             if said != "off":
                 said = "off"
                 tell("off")
-                print("The laptop runs the cameras", flush=True)
+                print(
+                    "This TrueNAS does not run the cameras until its page says so",
+                    flush=True,
+                )
             time.sleep(LOOK_SECONDS)
             continue
         said = "on"

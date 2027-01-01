@@ -6,6 +6,7 @@ import re
 import subprocess
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 import yaml
 from ruamel.yaml import YAML
@@ -29,6 +30,7 @@ NAS_GB = 100
 # Picture quality of a Tapo camera: always the best, the camera's smaller picture only
 # while its battery is low, or always the smaller one. The bridge knows the same words.
 QUALITIES = ("full", "auto", "low")
+CAMERA_NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
 
 BASE_FRIGATE_CONFIG = """\
 # Made by Secure-Home. You can change it here or in Frigate's own settings.
@@ -153,13 +155,13 @@ def set_light_video(enabled: bool) -> None:
 def check_name(name: str) -> None:
     """Whether another camera can be added under this name."""
     cameras = list_cameras()
-    if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name):
+    if not CAMERA_NAME.fullmatch(name):
         raise CameraError(
             "Start the name with a letter, and use only small letters, numbers and _"
         )
     if name in cameras:
         raise CameraError("There is already a camera with that name")
-    most = windows.MAX_CAMERAS if files.on_windows() else MAX_CAMERAS
+    most = windows.MAX_CAMERAS if files.is_guest() else MAX_CAMERAS
     if len(cameras) >= most:
         raise CameraError(f"Secure-Home runs up to {most} cameras. Remove one first")
 
@@ -172,6 +174,11 @@ def saved_password() -> str | None:
         return None
     saved = re.fullmatch(r'TAPO_PASSWORD="(.*)"\n?', text)
     return re.sub(r'\\([\\"$`])', r"\1", saved[1]) if saved and saved[1] else None
+
+
+def _save_password(password: str) -> None:
+    escaped = re.sub(r'([\\"$`])', r"\\\1", password)
+    files.write_text(files.TAPO_PASSWORD, f'TAPO_PASSWORD="{escaped}"\n')
 
 
 def add_camera(name: str, host: str, password: str, mode: str) -> None:
@@ -193,8 +200,7 @@ def add_camera(name: str, host: str, password: str, mode: str) -> None:
         _on_nas("add", {"name": name, "host": host, "password": password})
         return
     if password:
-        escaped = re.sub(r'([\\"$`])', r"\\\1", password)
-        files.write_text(files.TAPO_PASSWORD, f'TAPO_PASSWORD="{escaped}"\n')
+        _save_password(password)
     camera_net.reserve(host)
     _save(cameras | {name: host}, mode)
     if mode == "full":
@@ -231,6 +237,46 @@ def replace(cameras: dict[str, str], quality: dict[str, str]) -> bool:
         return False
     _save(cameras, "lite", quality)
     return True
+
+
+def take_over(body: dict[str, Any]) -> None:
+    """On a TrueNAS that stands by: run what the Windows PC runs."""
+    try:
+        wanted = {str(name): one for name, one in body["cameras"].items()}
+        hosts = {
+            name: str(ipaddress.IPv4Address(one["host"]))
+            for name, one in wanted.items()
+        }
+        quality = {name: one["quality"] for name, one in wanted.items()}
+        password = str(body["password"])
+        hours = {
+            part: {key: str(body[part][key]) for key in files.DEFAULT_SETTINGS[part]}
+            for part in ("night", "alert_hours")
+        }
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise CameraError("The list of cameras is not readable") from None
+    times = [
+        text for part in hours.values() for key, text in part.items() if key != "when"
+    ]
+    if (
+        len(wanted) > windows.MAX_CAMERAS
+        or not all(CAMERA_NAME.fullmatch(name) for name in wanted)
+        or not set(quality.values()) <= set(QUALITIES)
+        or not all(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", one) for one in times)
+        or hours["alert_hours"]["when"] not in ("night", "always", "hours")
+        or "\n" in password
+    ):
+        raise CameraError("The list of cameras is not usable")
+    settings = files.load_settings()
+    if settings != settings | hours:
+        files.save_settings(settings | hours)
+    fresh = bool(password) and password != saved_password()
+    if fresh:
+        _save_password(password)
+    if replace(hosts, quality) or fresh:
+        # Some may have another address, or be another camera.
+        files.CAMERA_IDS.unlink(missing_ok=True)
+        _restart([collector()])
 
 
 def move(moves: dict[str, tuple[str, str]], mode: str) -> None:

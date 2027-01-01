@@ -81,7 +81,20 @@ const orderOf = (timeline) => timeline
 
 /** What to say when a copy for the police is ready. */
 export const copiedTo = (select) =>
-  select.value.startsWith("/dev/") ? "Copied. You can take the USB stick out." : `Copied to ${select.value.split("/").slice(3).join(" > ")}.`;
+  select.value === "download" ? "Ready. It is in your browser's downloads." : select.value.startsWith("/dev/") ? "Copied. You can take the USB stick out." : `Copied to ${select.value.split("/").slice(3).join(" > ")}.`;
+
+/** Where the copy goes. A page of the TrueNAS can only hand it to the browser. */
+export const copyPlace = (drive) => (drive.value === "download"
+  ? make("p", { className: "hint", textContent: "Your browser downloads it to the device you are using now." })
+  : make("label", {}, "Copy to", drive));
+
+export async function download(kind, id, names) {
+  const answer = await fetch(`/police/${kind}-${id}${names ? "-names" : ""}.zip`);
+  if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).error ?? "That did not work. Try again in a minute");
+  const address = URL.createObjectURL(await answer.blob());
+  make("a", { href: address, download: `Secure-Home ${kind} ${id}.zip` }).click();
+  setTimeout(() => URL.revokeObjectURL(address), 60000);
+}
 
 /** What all sensors noticed together, as headings with a text. */
 export const profileList = (rows) => make("dl", { className: "facts-list" }, ...rows.flatMap(({ what, text }) =>
@@ -264,12 +277,13 @@ export function mount(root, { startCase, openCase }) {
     const drive = make("select", { name: "drive" }, ...one.drives.map((d) => make("option", { value: d.id, textContent: d.name })));
     const names = make("input", { type: "checkbox", name: "names" });
     const copy = make("form", {},
-      make("label", {}, "Copy to", drive),
+      copyPlace(drive),
       make("label", { className: "check" }, names, "Include names of workers and known vehicles"),
       make("button", { textContent: "Copy for the police" }), copyProblem, done);
     copy.addEventListener("submit", doing(copyProblem, async () => {
       done.textContent = copiedNote = "";
-      await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
+      if (drive.value === "download") await download("incident", one.id, names.checked);
+      else await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
       done.textContent = copiedNote = copiedTo(drive);
     }, "Copying"));
     const release = make("p", { className: "actions" });

@@ -1,7 +1,7 @@
 // The Cases page: vehicles that came back, the owner's case files, and when and where it happens.
 // The owner decides what belongs to a case. Only license plates are matched automatically.
 import { between, hourName, panel, plural, say } from "./charts.js";
-import { button, caseFrom, copiedTo, day, doing, profileList } from "./incidents.js";
+import { button, caseFrom, copiedTo, copyPlace, download, day, doing, profileList } from "./incidents.js";
 import { capital, clockTime, make, plate, readable } from "./watch.js";
 
 const KINDS = { vehicle: "Vehicle", person: "Unknown person", other: "Other" };
@@ -180,7 +180,9 @@ export function mount(root, { openIncident, openPlate }) {
       repeats.length ? make("div", { className: "files" }, ...repeats)
         : make("p", { className: "hint", textContent: page.reads_plates
           ? `None in the past ${plural(page.kept_days, "day")}. A vehicle shows up here when its plate is read on two visits.`
-          : "This computer doesn't read plates itself. A TrueNAS can do it: see Plates and faces on the System page. You can still start a case yourself." }),
+          : page.drives[0]?.id === "download"
+            ? "The TrueNAS is still getting ready to read plates. You can already start a case yourself."
+            : "This computer doesn't read plates itself. A TrueNAS can do it: see Plates and faces on the System page. You can still start a case yourself." }),
       make("h2", { textContent: "Your case files" }),
       cases.length ? make("div", { className: "files" }, ...cases)
         : make("p", { className: "hint", textContent: "Start a case to keep pictures, times, losses and the police number for one vehicle or person together." }),
@@ -254,12 +256,13 @@ export function mount(root, { openIncident, openPlate }) {
     const done = make("p", { role: "status" });
     const drive = make("select", {}, ...page.drives.map((stick) => make("option", { value: stick.id, textContent: stick.name })));
     const names = make("input", { type: "checkbox" });
-    const copy = make("form", {}, make("label", {}, "Copy to", drive),
+    const copy = make("form", {}, copyPlace(drive),
       make("label", { className: "check" }, names, "Include names of workers and known vehicles"),
       make("button", { textContent: "Copy the case" }), problem, done);
     copy.addEventListener("submit", doing(problem, async () => {
       done.textContent = "";
-      await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
+      if (drive.value === "download") await download("case", one.id, names.checked);
+      else await ask("/copy", { id: one.id, drive: drive.value, names: names.checked });
       done.textContent = copiedTo(drive);
     }, "Copying"));
     return copy;

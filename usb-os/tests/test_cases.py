@@ -1,6 +1,7 @@
 import subprocess
 import time
 import unittest
+import zipfile
 from contextlib import nullcontext
 from datetime import date, timedelta
 from unittest import mock
@@ -111,6 +112,29 @@ class CasesTest(Case):
         self.assertIn("&lt;b&gt;Came twice", page)
         self.assertIn("The owner of the land put these incidents together", page)
         self.assertEqual(len(list(folder.glob("*.zip"))), 1)
+
+    def test_a_truenas_hands_the_police_copy_to_the_browser(self):
+        self.truck("a", 30)
+        incident = self.rows()[0]["id"]
+        case = self.start(incidents=[incident])
+        drives = mock.patch.object(incidents_export.files, "on_nas", lambda: True)
+        drives.start()
+        self.addCleanup(drives.stop)
+        for kind, number, inside in (
+            ("incident", incident, "report.html"),
+            ("case", case["id"], "case.html"),
+        ):
+            with incidents_export.packed(self.store, kind, number, False) as path:
+                with zipfile.ZipFile(path) as archive:
+                    self.assertIn(inside, archive.namelist())
+                    self.assertIsNone(archive.testzip())
+            self.assertFalse(path.parent.exists())
+        for kind in ("incident", "case"):
+            with self.assertRaises(ValueError):
+                with incidents_export.packed(self.store, kind, 999, False):
+                    pass
+        with self.assertRaises(ValueError):  # only the browser can take it
+            cases.act("copy", {"id": case["id"], "drive": "download"})
 
 
 if __name__ == "__main__":

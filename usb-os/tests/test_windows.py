@@ -63,7 +63,66 @@ class WindowsCase(unittest.TestCase):
         return value
 
 
+class TakeOverTest(WindowsCase):
+    """The list of cameras that a TrueNAS gets from the PC it stands by for."""
+
+    LIST = {
+        "cameras": {"gate": {"host": "192.168.1.50", "quality": "full"}},
+        "password": 'a "pass"',
+        "night": {"from": "21:00", "to": "06:00"},
+        "alert_hours": {"when": "always", "from": "06:00", "to": "22:00"},
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.patch(files, "CAMERA_IDS", self.base / "ids.json")
+        self.patch(files, "NAS", self.base / "nas.json").write_text("{}")
+        files.write_json(files.SETTINGS, {"mode": "lite"})
+        self.restarted = self.patch(cameras, "_restart", mock.Mock())
+        self.patch(cameras.camera_net, "reserve", mock.Mock())
+
+    def test_runs_what_the_pc_runs(self):
+        cameras.take_over(self.LIST)
+        self.assertEqual(cameras.list_cameras(), {"gate": "192.168.1.50"})
+        self.assertEqual(cameras.saved_password(), 'a "pass"')
+        self.assertEqual(files.load_settings()["alert_hours"]["when"], "always")
+        self.assertEqual(self.restarted.call_count, 1)
+        cameras.take_over(self.LIST)  # nothing new, so a recording is not disturbed
+        self.assertEqual(self.restarted.call_count, 1)
+        cameras.take_over(self.LIST | {"cameras": {}})
+        self.assertEqual(cameras.list_cameras(), {})
+
+    def test_refuses_what_could_be_something_else(self):
+        for wrong in (
+            {"cameras": {"gate": {"host": "evil.example", "quality": "full"}}},
+            {"cameras": {"../x": {"host": "192.168.1.50", "quality": "full"}}},
+            {"cameras": {"gate": {"host": "192.168.1.50", "quality": "x"}}},
+            {"cameras": "gate"},
+            {"password": "a\nb"},
+            {"night": {"from": "25:00", "to": "06:00"}},
+            {"alert_hours": {"when": "x", "from": "06:00", "to": "22:00"}},
+        ):
+            with self.subTest(wrong), self.assertRaises(cameras.CameraError):
+                cameras.take_over(self.LIST | wrong)
+        self.assertEqual(self.restarted.call_count, 0)
+
+
 class HostTest(WindowsCase):
+    def test_says_when_the_cameras_are_let_go(self):
+        """Before the PC sleeps, the Windows program waits for this answer."""
+        standby = self.patch(windows_link, "standby", mock.Mock())
+        said = self.patch(windows_link, "say", mock.Mock())
+        windows_link.apply({"leaving": True})
+        standby.leave.assert_called_once_with()
+        said.assert_called_once_with(event="left")
+        standby.stay.assert_not_called()
+        windows_link.apply({"lan": False})
+        standby.note_lan.assert_called_once_with(False)
+        standby.stay.assert_not_called()
+        # Anything else means that the PC is awake.
+        windows_link.apply({"awake": True})
+        standby.stay.assert_called_once_with()
+
     def test_reads_what_windows_says(self):
         self.assertEqual(windows_link.read_host(TOLD | {"zone": "x"}), TOLD)
         offline = windows_link.read_host(TOLD | {"address": None, "networks": []})

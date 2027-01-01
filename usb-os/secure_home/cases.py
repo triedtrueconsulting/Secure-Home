@@ -29,7 +29,7 @@ def view() -> dict[str, Any]:
     chosen = stores.settings()
     shared = {
         "kept_days": chosen["kept_days"],
-        "reads_plates": files.way_to_run(chosen["all"]) != "lite",
+        "reads_plates": files.reads_plates(chosen["all"]),
     }
     if not (stores.FOLDER / "incidents.db").exists():
         return shared | {
@@ -358,16 +358,7 @@ def _delete(store: Store, body: dict[str, Any]) -> None:
 
 
 def _copy(store: Store, body: dict[str, Any]) -> None:
-    row = store.database.execute(
-        "SELECT * FROM cases WHERE id = ?", (body.get("id"),)
-    ).fetchone()
-    if row is None:
-        raise ValueError("That case has been deleted")
-    linked = store.database.execute(
-        "SELECT incidents.* FROM incidents JOIN case_incidents"
-        " ON incidents.id = incident WHERE case_id = ? ORDER BY start",
-        (row["id"],),
-    ).fetchall()
+    row, linked = store.case(body.get("id"))
     incidents_export.copy_case(
         store, row, linked, str(body.get("drive")), body.get("names") is True
     )

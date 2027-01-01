@@ -35,6 +35,8 @@
   <button id="end-silent">Turn alerts back on</button>
 </div>
 
+<p id="paused-band" role="status" hidden></p>
+
 <main id="watch">
   <div id="now"></div>
   <div id="wall"></div>
@@ -195,6 +197,13 @@
     </div>
     <button class="quiet" id="alert-test">Send a test alert</button>
     <p class="hint" id="alert-tested" hidden></p>
+    <p class="error"></p>
+  </section>
+  <section id="test-alert" data-in="alerts" data-on="nas" hidden>
+    <h2>Phones and test alert</h2>
+    <p>Phones are connected on the <a id="alerts-page" target="_blank">alerts page</a>, under Settings. A test alert appears there and on every connected phone.</p>
+    <button class="quiet">Send a test alert</button>
+    <p class="hint" role="status"></p>
     <p class="error"></p>
   </section>
   <section id="away" data-in="alerts" data-on="linux">
@@ -378,7 +387,7 @@
       <ul id="streams"></ul>
     </div>
     <p class="hint" data-on="linux">If the router gives a camera a new address, the laptop finds it again within about 5 minutes.</p>
-    <p class="hint" data-on="nas" hidden>If the router gives a camera a new address, the TrueNAS finds it again within about 5 minutes. A new camera can also be set up from the laptop, without the Tapo app.</p>
+    <p class="hint" data-on="nas" hidden>If the router gives a camera a new address, the TrueNAS finds it again within about 5 minutes.</p>
     <p class="hint" data-on="windows" hidden>If the router gives a camera a new address, this PC finds it again within about 5 minutes. Cameras with an RTSP or ONVIF feed are added on the Recordings page, in Frigate's Settings.</p>
   </section>
   <section id="nas-cameras" data-in="truenas" data-mode="lite" data-on="linux" hidden>
@@ -395,6 +404,24 @@
       <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
       <p class="hint">Open the Secure Home page of the TrueNAS. Under Settings, "Connect a phone" makes the code. The TrueNAS also gets the password of your Tapo account, over an encrypted connection.</p>
       <button>Hand the cameras over</button>
+      <p class="error"></p>
+    </form>
+  </section>
+  <section id="standby" data-in="truenas" data-on="windows" hidden>
+    <h2>Keep watching when this PC is off</h2>
+    <div id="standby-on" hidden>
+      <p id="standby-state"></p>
+      <button class="quiet" id="standby-stop">Stop</button>
+      <p class="hint">After this, only this PC runs the cameras, and nothing watches while it is off.</p>
+      <p class="error"></p>
+    </div>
+    <form id="standby-connect">
+      <p>Connect your TrueNAS, and it takes over the cameras by itself when this PC is turned off, loses its power or its network. When the PC is back, it takes them back, with the clips that the TrueNAS recorded meanwhile.</p>
+      <label>Address of the TrueNAS <input name="host" placeholder="192.168.1.20" required autocomplete="off"></label>
+      <label>Code <input name="code" placeholder="ABCD-EFGH-JKLM" required autocomplete="off"></label>
+      <p class="hint">Open the Secure Home page of the TrueNAS, which is https://, its address and :8792. Under Settings, "Connect a phone" makes the code. The TrueNAS also gets your cameras and the password of your Tapo account, over an encrypted connection.</p>
+      <p class="hint">Connect your phone to the TrueNAS instead of this PC, so that it also gets alerts while the PC is off.</p>
+      <button>Connect</button>
       <p class="error"></p>
     </form>
   </section>

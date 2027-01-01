@@ -143,6 +143,13 @@ one, and stays with the one that works. It accepts only the PC's own certificate
 
 Not tried yet with a real PC, a real phone or Tailscale itself.
 
+## When the PC is off
+
+A TrueNAS with [the Secure-Home app](../truenas/command/README.md) can take over the cameras
+whenever the PC is off or offline, and give them back afterwards. Connect it under System >
+TrueNAS > Keep watching when this PC is off, and connect the phone to the TrueNAS instead of
+the PC. Without a TrueNAS, nobody records while the PC is off.
+
 ## What it does not do
 
 - Update itself from the laptop's USB stick: a newer installer does that here.

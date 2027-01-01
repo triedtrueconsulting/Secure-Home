@@ -36,16 +36,20 @@ def contents() -> dict[str, Path]:
     return dict(sorted(found.items()))
 
 
-def package() -> bytes:
+def pack(contents: dict[str, Path]) -> bytes:
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w") as file:
-        for name, path in contents().items():
+        for name, path in contents.items():
             data = path.read_bytes()
             # Nothing but the name and the content, so the same code gives the same file
             entry = tarfile.TarInfo(name)
             entry.size, entry.mode = len(data), 0o644
             file.addfile(entry, io.BytesIO(data))
     return lzma.compress(packed.getvalue(), preset=9 | lzma.PRESET_EXTREME)
+
+
+def package() -> bytes:
+    return pack(contents())
 
 
 def name_and_address(data: bytes) -> tuple[str, str]:

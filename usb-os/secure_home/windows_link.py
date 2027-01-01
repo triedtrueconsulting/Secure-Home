@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import cameras, files, windows
+from . import cameras, files, standby, windows
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +122,15 @@ def _systemctl(*words: str) -> None:
 
 def apply(told: dict[str, Any]) -> None:
     """Save what is new and restart only what it matters to."""
+    if told.get("leaving") is True:
+        # The PC goes to sleep or the app ends, so that the TrueNAS takes over.
+        standby.leave()
+        say(event="left")
+        return
+    if "lan" in told:
+        standby.note_lan(told["lan"] is True)
+        return
+    standby.stay()
     if type(told.get("time")) in (int, float):
         set_clock(told["time"])
     if "storage" not in told:

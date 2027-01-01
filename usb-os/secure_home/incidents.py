@@ -17,6 +17,7 @@ from typing import Any
 from . import files, plates
 from . import incidents_sources as sources
 from . import incidents_store as stores
+from .clip_reads import ClipReads
 from .incidents_score import Signal
 from .incidents_store import LEVELS, Store
 
@@ -51,7 +52,8 @@ FREE_BYTES = 1_000_000_000
 class Joiner:
     def __init__(self, store: Store) -> None:
         self.store = store
-        self.frigate = sources.Frigate()
+        on_nas = files.on_nas() and files.way_to_run(files.load_settings()) == "lite"
+        self.frigate = ClipReads() if on_nas else sources.Frigate()
         self._last_long_look = -float(LONG_LOOK_SECONDS)
         self._settings_time: float | None = None
 
@@ -94,7 +96,7 @@ class Joiner:
         long_look: bool,
         now: float,
     ) -> list[Signal]:
-        if files.way_to_run(settings["all"]) == "lite":
+        if not files.reads_plates(settings["all"]):
             self.store.put("frigate", "not used")
             self.store.put("frigate_clock", None)
             return []

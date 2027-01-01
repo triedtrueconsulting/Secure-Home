@@ -13,7 +13,9 @@ x-program: &program
   - |
     import base64, lzma, runpy, sys
     with open("/tmp/app.zip", "wb") as file:
-        file.write(lzma.decompress(base64.b64decode(sys.argv[1])))
+        letters = str.maketrans(",.:", "$${}")
+        packed = "".join(sys.argv[1].split()).translate(letters)
+        file.write(lzma.decompress(base64.b85decode(packed)))
     runpy.run_path("/tmp/app.zip", run_name="__main__")
   - |
     @PROGRAM@

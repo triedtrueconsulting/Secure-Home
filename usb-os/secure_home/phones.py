@@ -25,6 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from tapo_bridge import permit
+
 from . import away, files, nas_cameras, overview, sounds, update
 
 try:
@@ -313,6 +315,11 @@ def is_silent() -> bool:
     return bool(silent and silent.get())
 
 
+def standby_holds() -> bool:
+    """Whether this computer may use the cameras now. See standby.py."""
+    return permit.is_given()
+
+
 def home(board: AlertBoard) -> dict[str, Any]:
     """Everything the app's first page shows."""
     seen = _ask_control("/api/watch")
@@ -413,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(answer.status, json.load(answer))
         except (OSError, ValueError, http.client.HTTPException) as error:
             logger.warning("The control center did not answer: %s", error)
-            self._send_json(503, {"error": "The laptop is still starting"})
+            self._send_json(503, {"error": "Secure Home is still starting"})
         finally:
             link.close()
 
@@ -421,6 +428,9 @@ class Handler(BaseHTTPRequestHandler):
         phone = self._phone()
         if phone is None:
             self._send_json(401, {"error": "This phone is not connected"})
+        elif self.path == "/v1/standby":
+            # For a TrueNAS that would take over the cameras
+            self._send_json(200, {"holding": standby_holds()})
         elif self.path == "/v1/home":
             try:
                 self._send_json(200, home(self.server.board))

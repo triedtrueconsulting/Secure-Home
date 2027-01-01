@@ -1,5 +1,6 @@
-# Secure Home for TrueNAS: runs the cameras or shows those of the laptop, with alerts in
-# a web browser, copies of the clips and an encrypted tunnel for phones.
+# Secure Home for TrueNAS: takes over the cameras while the Windows PC is off, or
+# always runs them. Reads plates and faces. Alerts and video in a web browser and, through
+# an encrypted tunnel, on phones.
 # Paste all of this into Apps > Discover Apps > (three dots) > Install via YAML.
 # Nothing has to be changed. Then open https://<address of the TrueNAS>:8792
 services:
@@ -12,6 +13,8 @@ services:
       - tunnel:/tunnel:ro
       - copies:/copies:ro
       - shared:/shared
+      - lease:/lease
+      - known:/known
     environment: { RUN: center }
     ports:
       # All are encrypted. The pages ask for a password, and the phone app for a
@@ -38,7 +41,9 @@ services:
       - |
         import base64, lzma, runpy, sys
         with open("/tmp/app.zip", "wb") as file:
-            file.write(lzma.decompress(base64.b64decode(sys.argv[1])))
+            letters = str.maketrans(",.:", "$${}")
+            packed = "".join(sys.argv[1].split()).translate(letters)
+            file.write(lzma.decompress(base64.b85decode(packed)))
         runpy.run_path("/tmp/app.zip", run_name="__main__")
       - |
         @PROGRAM@
@@ -61,6 +66,8 @@ services:
       - station-state:/state
       - recordings:/srv/secure-home
       - shared:/shared
+      - lease:/lease
+      - reads:/reads:ro
     # No "ports" on purpose. Everything goes through the page and its password.
     cpu_shares: 768
     mem_limit: 768m
@@ -70,6 +77,35 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp:size=64m", "/run:size=16m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    command: *program
+  # Reads plates and faces in the recordings, and finds people, vehicles and animals. It
+  # comes after everything else: it only works while the processor has nothing better to
+  # do, can't change a recording, and the cameras and alerts go on without it.
+  reader:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    environment:
+      RUN: reader
+      PACKAGE: "@READER@"
+      PACKAGE_SHA256: "@READER_SHA256@"
+    volumes:
+      - recordings:/srv/secure-home:ro
+      - reader-code:/code
+      - reads:/reads
+      - known:/known:ro
+    cpu_shares: 2
+    mem_limit: 1g
+    oom_score_adj: 1000 # the first to go if the TrueNAS runs out of memory
+    pids_limit: 64
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH] # to read the recordings, which have another owner
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
     logging:
       driver: json-file
       options: { max-size: 1m, max-file: "2" }
@@ -163,6 +199,12 @@ volumes:
   code:
   station-state:
   recordings:
+  reader-code:
+  reads:
+  known:
+  # Who may use the cameras now. In memory, because it is written every second.
+  lease:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m" }
   # A fixed name, because the app for plates and faces uses it too.
   shared:
     name: secure-home-shared

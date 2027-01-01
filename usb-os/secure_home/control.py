@@ -31,6 +31,8 @@ from . import (
     copies,
     files,
     health,
+    incidents_export,
+    incidents_store,
     incidents_view,
     mains,
     moved,
@@ -54,6 +56,7 @@ from .handover import handover
 from .live import LiveError, LiveProxy
 from .lock import Locked, lock
 from .motion_live import WAIT_SECONDS, MotionLive
+from .standby import standby
 from .wifi_protect import EventLog
 
 try:
@@ -94,6 +97,7 @@ LIVE_PATH = re.compile(r"/live/([a-z][a-z0-9_]*)\.mp4(?:\?(motion=)?\d+)?")
 SPEAKER_PATH = re.compile(r"/api/speaker\?after=(\d{1,15})")
 WIFI_PATH = re.compile(r"/api/wifi\?after=(\d{1,15})")
 MOTION_PATH = re.compile(r"/api/motion-live\?after=(\d{1,15})")
+POLICE_PATH = re.compile(r"/police/(incident|case)-(\d{1,9})(-names)?\.zip")
 FONT_PATH = re.compile(r"/fonts/([a-z0-9-]+\.woff2)")
 MAX_CLIPS = 200
 # The page on the TV asks for news every few seconds while it is open.
@@ -319,6 +323,7 @@ def news() -> dict[str, Any]:
         "mode": settings["mode"],
         "server": settings["server"],
         "frigate": frigate,
+        "reads_clips": files.reads_clips(),
         "address": local_address(),
         "disk_free_gb": disk["free_gb"],
         "disk_used_percent": disk["used_percent"],
@@ -326,6 +331,8 @@ def news() -> dict[str, Any]:
         # Inside the Windows app the sensors for power, Wi-Fi and Bluetooth can't work.
         "windows": files.on_windows(),
         "nas": files.on_nas(),
+        # The other computer runs the cameras now. See standby.py.
+        "paused": files.PAUSED.exists(),
         "download_percent": windows.progress() if frigate == "downloading" else None,
         "wake": last_wake(),
         "newest_alert": newest_alert(),
@@ -591,6 +598,15 @@ def on_laptop_only(action: Any) -> Any:
     return run
 
 
+def on_nas_only(action: Any) -> Any:
+    def run(*body: dict[str, Any]) -> Any:
+        if not files.on_nas():
+            raise RequestError("This is only for the TrueNAS")
+        return action(*body)
+
+    return run
+
+
 def where_wifi_is(action: Any) -> Any:
     """The laptop has a Wi-Fi of its own, and the Windows app lends the PC's."""
 
@@ -627,6 +643,7 @@ READ = {
     "/api/copies": copies.view,
     "/api/reader": reader.view,
     "/api/nas-cameras": on_laptop_only(handover.view),
+    "/api/standby": on_windows_only(standby.view),
     "/api/cases": cases.view,
     "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
@@ -674,6 +691,9 @@ CHANGE = {
     "/api/reader/connect": reader.connect,
     "/api/nas-cameras/connect": on_laptop_only(handover.connect),
     "/api/nas-cameras/disconnect": on_laptop_only(handover.disconnect),
+    "/api/standby/connect": on_windows_only(standby.connect),
+    "/api/standby/disconnect": on_windows_only(standby.disconnect),
+    "/api/standby/cameras": on_nas_only(cameras.take_over),
     "/api/reader/disconnect": reader.disconnect,
     "/api/power": power,
     "/api/ai": on_windows_only(windows.set_ai),
@@ -729,6 +749,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_still(path)
                 return
             self._send_clip(path)
+        elif (match := POLICE_PATH.fullmatch(self.path)) and files.on_nas():
+            self._send_police_copy(match[1], int(match[2]), bool(match[3]))
         elif match := CLIP_PATH.fullmatch(self.path):
             clip = files.CLIPS / match[1] / "played" / f"{match[2]}.mp4"
             if match[3] == "mp4":
@@ -869,8 +891,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
             self.send_response(206 if wanted else 200)
-            picture = path.suffix == ".webp"
-            self.send_header("Content-Type", "image/webp" if picture else "video/mp4")
+            kind = {".webp": "image/webp", ".zip": "application/zip"}
+            self.send_header("Content-Type", kind.get(path.suffix, "video/mp4"))
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             if wanted:
@@ -884,6 +906,16 @@ class Handler(BaseHTTPRequestHandler):
                     left -= len(chunk)
             except ConnectionError:
                 pass  # the player skipped ahead or closed
+
+    def _send_police_copy(self, kind: str, number: int, names: bool) -> None:
+        try:
+            with (
+                incidents_store.Store() as store,
+                incidents_export.packed(store, kind, number, names) as path,
+            ):
+                self._send_clip(path)
+        except ValueError as error:
+            self._send_json(400, {"error": str(error)})
 
     def _send_live(self, camera: str, by_itself: bool) -> None:
         if camera not in cameras.list_cameras():
@@ -919,6 +951,8 @@ def main() -> None:
     threading.Thread(target=motion.run, daemon=True).start()
     threading.Thread(target=health_watch.run, daemon=True).start()
     threading.Thread(target=moved.run, daemon=True).start()
+    if files.on_windows():
+        threading.Thread(target=standby.run, daemon=True).start()
     if not files.is_guest():
         threading.Thread(target=mains_watch.run, daemon=True).start()
         threading.Thread(target=give_back, daemon=True).start()

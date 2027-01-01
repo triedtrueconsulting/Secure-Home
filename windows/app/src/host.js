@@ -2,6 +2,7 @@
 // What only Windows can see: the PC's network, drives and whether it can run the engine.
 
 const { execFile } = require("node:child_process");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -11,6 +12,10 @@ const MEMORY_GB = 8;
 const CORES = 4;
 // Adapters that programs make up. Cameras are never on them.
 const MADE_UP = /vethernet|virtual|vmware|hyper-v|wsl|docker|loopback|tailscale|wireguard|zerotier|vpn|tap-|tun/i;
+
+// Where a router answers. Saying no is an answer too.
+const ROUTER_PORTS = [80, 443, 53];
+const ROUTER_MS = 1500;
 
 const isPrivate = (address) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
 
@@ -36,6 +41,48 @@ function awayAddress(interfaces = os.networkInterfaces()) {
 
 /** The 254 addresses around each of the PC's own, which is what a home router uses. */
 const networks = (addresses) => [...new Set(addresses.map((address) => address.replace(/\.\d+$/, ".0/24")))].slice(0, 4);
+
+/** The way out of the PC's networks, from the table that Windows shows. */
+function routersIn(table, addresses) {
+  const found = [...table.matchAll(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+([\d.]+)\s+([\d.]+)/gm)]
+    .filter(([, , own]) => addresses.includes(own))
+    .map(([, router]) => router);
+  // Without a way out, it is still most often one of these.
+  const usual = addresses.flatMap((address) => [1, 254].map((end) => address.replace(/\d+$/, end)));
+  return [...new Set(found.length ? found : usual)];
+}
+
+function printRoutes() {
+  return new Promise((resolve) => {
+    execFile("route.exe", ["print", "-4", "0.0.0.0"], { windowsHide: true, timeout: 10_000 }, (_error, stdout) => resolve(stdout ?? ""));
+  });
+}
+
+function answersAt(host, port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const end = (answer) => { socket.destroy(); resolve(answer); };
+    socket.setTimeout(ROUTER_MS, () => end(false));
+    socket.once("connect", () => end(true));
+    socket.once("error", ({ code }) => end(code === "ECONNREFUSED" || code === "ECONNRESET"));
+  });
+}
+
+function answersPing(host) {
+  return new Promise((resolve) => {
+    execFile("ping.exe", ["-n", "1", "-w", String(ROUTER_MS), host], { windowsHide: true, timeout: 10_000 }, (_error, stdout) => resolve(/TTL=/i.test(stdout ?? "")));
+  });
+}
+
+/** Whether the PC's network works, as far as its router. */
+async function routerAnswers(addresses, { routes = printRoutes, answers = answersAt, ping = answersPing } = {}) {
+  if (!addresses.length) return false;
+  for (const router of routersIn(await routes(), addresses)) {
+    const found = await Promise.all(ROUTER_PORTS.map((port) => answers(router, port)));
+    if (found.includes(true) || await ping(router)) return true;
+  }
+  return false;
+}
 
 function runScript(file, args = [], timeout = 120_000) {
   return new Promise((resolve, reject) => {
@@ -91,4 +138,4 @@ function warnings(pc) {
   return found;
 }
 
-module.exports = { awayAddress, lanAddresses, look, networks, problems, runScript, signInProblem, signsInForUs, warnings };
+module.exports = { awayAddress, lanAddresses, look, networks, problems, routerAnswers, runScript, signInProblem, signsInForUs, warnings };

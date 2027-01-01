@@ -148,6 +148,7 @@ class Handler(BaseHTTPRequestHandler):
                 "recording": live_views[name].last_recording
                 if name in live_views
                 else None,
+                "recording_now": name in live_views and live_views[name].is_recording(),
             }
             for name, collector in self.server.collectors.items()
         }

@@ -114,7 +114,7 @@ run_python() {
 
 run_parts() {
   check "Tapo bridge tests" tapo-bridge "$python" -m unittest discover
-  check "USB system tests" usb-os "$python" -m unittest discover -s tests
+  check "USB system tests" usb-os env PYTHONPATH=../tapo-bridge "$python" -m unittest discover -s tests
   check "TrueNAS app tests" truenas "$python" -m unittest discover -s tests
   check "Formatting of the parts" . "$venv/bin/ruff" format --check tapo-bridge usb-os truenas android
   # D-Bus type names such as "as" look like broken Python to F722.

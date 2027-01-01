@@ -1,0 +1,26 @@
+{
+  "yolox_tiny.onnx": {
+    "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+    "sha256": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"
+  },
+  "yolov9_license_plate/yolov9-256-license-plates.onnx": {
+    "url": "https://raw.githubusercontent.com/hawkeye217/yolov9-license-plates/refs/heads/master/models/yolov9-256-license-plates.onnx",
+    "sha256": "938a34ce868da69432fd5a872f24337b86e3dc8753426e16ae18163f615c2a2c"
+  },
+  "fast-plate-ocr/cct_s_v2_global.onnx": {
+    "url": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_s_v2_global.onnx",
+    "sha256": "384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b"
+  },
+  "fast-plate-ocr/cct_xs_v2_global.onnx": {
+    "url": "https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_xs_v2_global.onnx",
+    "sha256": "8031afb5fdc6b4d80462c9d542f1284ebd2cfddf5dbacd62609848d7e2855f44"
+  },
+  "facedet/facedet.onnx": {
+    "url": "https://github.com/NickM-27/facenet-onnx/releases/download/v1.0/facedet.onnx",
+    "sha256": "321aa5a6afabf7ecc46a3d06bfab2b579dc96eb5c3be7edd365fa04502ad9294"
+  },
+  "facedet/sface.onnx": {
+    "url": "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+    "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+  }
+}

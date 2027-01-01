@@ -179,6 +179,7 @@ class TestPlayer(unittest.TestCase):
                         "camera_checked_minutes_ago": None,
                         "transfers": None,
                         "recording": None,
+                        "recording_now": False,
                     }
                 },
             )

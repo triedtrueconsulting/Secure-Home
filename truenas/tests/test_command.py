@@ -21,7 +21,7 @@ from ruamel.yaml import YAML
 
 ROOT = Path(__file__).parents[2]
 COMMAND = ROOT / "truenas/command"
-sys.path[:0] = [str(COMMAND), str(ROOT / "usb-os")]
+sys.path[:0] = [str(COMMAND), str(ROOT / "usb-os"), str(ROOT / "tapo-bridge")]
 import center
 
 # The laptop's real service, so that both sides are tested together
@@ -173,7 +173,7 @@ class CenterTest(unittest.TestCase):
             self.assertEqual(self.ask("GET", path).status, 401, path)
         self.assertEqual(self.post("/api/laptop", {"address": "127.0.0.1"})[0], 401)
         start = json.loads(self.ask("GET", "/api/start").read())
-        self.assertEqual(start, {"set_up": True, "signed_in": False})
+        self.assertEqual(start, {"set_up": True, "signed_in": False, "here": False})
         self.assertEqual(self.post("/api/sign-in", {"password": PASSWORD})[0], 200)
         self.assertEqual(self.ask("GET", f"/laptop{NAME}.mp4").status, 200)
         self.assertEqual(self.post("/api/sign-out", {})[0], 200)
@@ -454,7 +454,7 @@ class AppTextTest(unittest.TestCase):
 
     def test_is_small_enough_to_paste(self) -> None:
         """TrueNAS refuses messages of more than 64 KB."""
-        self.assertLess(len(json.dumps(self.text)), 60_000)
+        self.assertLess(len(json.dumps(self.text)), 62_000)
 
     def test_opens_only_its_own_ports(self) -> None:
         ports = [center.PORT, center.phone_service.PORT, center.cameras.PORT]
@@ -463,17 +463,37 @@ class AppTextTest(unittest.TestCase):
         tunnel = self.services["tunnel"]
         self.assertNotIn("ports", tunnel)
         self.assertNotIn("ports", self.services["station"])
+        self.assertNotIn("ports", self.services["reader"])
         passed = re.search(r"echo '(.*)'", tunnel["entrypoint"][-1])[1]
         self.assertEqual(
             json.loads(passed)["TCP"],
             {str(port): {"TCPForward": f"center:{port}"} for port in ports},
         )
 
+    def test_reading_comes_after_everything_else(self) -> None:
+        """It may use what is left, and can't change a recording."""
+        reader = self.services["reader"]
+        others = [one for name, one in self.services.items() if name != "reader"]
+        self.assertLess(
+            reader["cpu_shares"] * 100, min(o["cpu_shares"] for o in others)
+        )
+        self.assertEqual(reader["oom_score_adj"], 1000)
+        self.assertEqual(reader["mem_limit"], "1g")
+        self.assertIn("recordings:/srv/secure-home:ro", reader["volumes"])
+        self.assertIn("known:/known:ro", reader["volumes"])
+        self.assertNotIn("lease:/lease", reader["volumes"])
+        for name in ("station", "reader"):
+            settings = self.services[name]["environment"]
+            self.assertRegex(settings["PACKAGE_SHA256"], "^[0-9a-f]{64}$")
+            self.assertIn(settings["PACKAGE_SHA256"][:16], settings["PACKAGE"])
+
     def test_has_the_same_code_as_the_repository(self) -> None:
         import base64
 
         self.assertEqual(self.services["receiver"]["command"], self.app["command"])
-        program = lzma.decompress(base64.b64decode(self.app["command"][-1]))
+        letters = str.maketrans(",.:", "${}")
+        packed = "".join(self.app["command"][-1].split()).translate(letters)
+        program = lzma.decompress(base64.b85decode(packed))
         packed = zipfile.ZipFile(io.BytesIO(program))
         receiver = (ROOT / "truenas/copies/receiver.py").read_bytes()
         self.assertEqual(packed.read("receiver.py"), receiver)

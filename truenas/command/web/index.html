@@ -22,11 +22,11 @@
   <form id="setup" hidden>
     <h1 id="setup-title">Get started</h1>
     <label>Which computer runs the cameras? <select name="who">
-      <option value="here">This TrueNAS. The laptop can be off</option>
-      <option value="laptop">The Secure Home laptop, which stays on</option>
+      <option value="here">This TrueNAS</option>
+      <option value="laptop">A Secure Home laptop, which stays on</option>
     </select></label>
     <div id="setup-here">
-      <p>The cameras have to be on the same router as this TrueNAS. If the laptop runs them now, let it hand them over afterwards. Settings says how.</p>
+      <p>Nothing else has to stay on. The cameras have to be on the same router as this TrueNAS. You add them after this step.</p>
       <p>To show that this TrueNAS is yours, enter the code from the app's log. In TrueNAS, open <b>Apps</b>, choose <b>secure-home</b>, and under <b>Workloads</b> open the logs of <b>center</b>.</p>
       <label>Code from the log <input name="log_code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKMN" required></label>
     </div>
@@ -60,7 +60,7 @@
   <div id="columns">
     <div>
       <div id="wall"></div>
-      <section class="panel"><div class="title"><h2>Recordings</h2><button class="quiet" id="open-saved">Older recordings</button></div><div id="recordings"></div></section>
+      <section class="panel"><div class="title"><h2>Recordings</h2><button class="quiet" id="open-saved">Older recordings</button></div><div id="recordings"></div><p class="hint" id="older" hidden>Older ones are in the control center, under Recordings.</p></section>
     </div>
     <section class="panel" id="alerts"><h2>Alerts</h2><ol></ol></section>
   </div>
@@ -73,7 +73,7 @@
 
 <dialog id="saved" aria-label="Older recordings">
   <div class="title"><h1>Older recordings</h1><button class="quiet" data-close>Close</button></div>
-  <p class="hint">Copies on this TrueNAS. They stay when the laptop is gone.</p>
+  <p class="hint">Copies on this TrueNAS. They stay even when the PC or laptop is gone.</p>
   <label>Day <select></select></label>
   <video controls playsinline hidden></video>
   <p class="error" role="alert"></p>
@@ -86,13 +86,17 @@
     <h2>Which computer runs the cameras</h2>
     <p></p>
     <div class="off">
-      <p>This TrueNAS can do it, so that the laptop can be off. The cameras have to be on the same router. The laptop can then still show them.</p>
+      <p>This TrueNAS can do it, and then no other computer has to stay on. The cameras have to be on the same router.</p>
       <button type="button">Let this TrueNAS run the cameras</button>
     </div>
     <div class="on">
       <p>To add or remove cameras, and for alert hours, incidents and cases, open the <a target="_blank">control center</a>. It uses the same password.</p>
-      <p><b>If the laptop ran the cameras before:</b> it has to hand them over, because a camera takes only one connection. On the laptop, open <b>System &gt; TrueNAS</b> and enter the address <b class="here"></b> and a code from <b>Connect a phone</b> below. After that the laptop can be off, and shows the cameras whenever it is on. This needs the laptop's newest version. With an older one, remove its cameras on its System page.</p>
+      <p class="pc">If a Windows PC with Secure Home runs the cameras, this TrueNAS can stand by and take over when the PC is offline. On the PC, open <b>System &gt; TrueNAS</b> and enter the address <b class="here"></b> and a code from <b>Connect a phone</b> below.</p>
+      <details>
+      <summary>If a Secure Home laptop ran the cameras before</summary>
+      <p>It has to hand them over, because a camera takes only one connection. On the laptop, open <b>System &gt; TrueNAS</b> and enter the address <b class="here"></b> and a code from <b>Connect a phone</b> below. After that the laptop can be off, and shows the cameras whenever it is on.</p>
       <button type="button" class="quiet">Let the laptop run them again</button>
+      </details>
     </div>
     <p class="error" role="alert"></p>
   </section>
@@ -115,7 +119,7 @@
   <section id="copies">
     <h2>Copies of the clips</h2>
     <p></p>
-    <p class="how">On the laptop, open <b>System &gt; Copies on a TrueNAS</b> and enter the address <b></b> and the code <b></b></p>
+    <p class="how">There, open <b>System &gt; Copies on a TrueNAS</b> and enter the address <b></b> and the code <b></b></p>
   </section>
   <section id="plates">
     <h2>Plates and faces</h2>

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import center
+import known
 
 PORT = 8790
 CODE_SECONDS = 600
@@ -43,6 +44,7 @@ BRIDGE = re.compile(
     r"/bridge/(?:status|motion\?after=\d{1,15}&wait=\d{1,2}"
     r"|live/[a-z][a-z0-9_]*\.ts(?:\?recording)?)"
 )
+CLIP = re.compile(r"/clips/[a-z][a-z0-9_]*/[\d+-]+\.mp4")
 SPEAKER = re.compile(r"/v1/station/bridge/speak/[a-z][a-z0-9_]*")
 MAX_SOUND = 2_000_000
 
@@ -119,6 +121,33 @@ class Phones:
             tokens = [phone["token"] for phone in self._phones]
         return any(hmac.compare_digest(each, given) for each in tokens)
 
+    def find(self, token: str) -> dict[str, Any] | None:
+        given = center.digest(token)
+        with self._lock:
+            for phone in self._phones:
+                if hmac.compare_digest(phone["token"], given):
+                    return phone
+        return None
+
+    def has(self, number: str) -> bool:
+        with self._lock:
+            return any(phone["id"] == number for phone in self._phones)
+
+    def only_pc(self, number: str) -> None:
+        """One Windows PC at a time. An earlier connection of it is of no use."""
+        with self._lock:
+            old = [
+                phone["id"]
+                for phone in self._phones
+                if phone.get("pc") and phone["id"] != number
+            ]
+        for one in old:
+            self.forget(one)
+
+    def forget(self, number: str) -> None:
+        with contextlib.suppress(center.Refused):
+            self.remove(number)
+
     def is_laptop(self, token: str) -> bool:
         given = center.digest(token)
         with self._lock:
@@ -154,7 +183,9 @@ class Phones:
                 "added": time.time(),
                 "token": center.digest(token),
                 # May hand over its cameras, and gets their video
-                "laptop": body.get("kind") == "laptop",
+                "laptop": body.get("kind") in ("laptop", "pc"),
+                # Runs the cameras itself, and this TrueNAS stands by
+                "pc": body.get("kind") == "pc",
             }
             center.write_json(self._saved, [*self._phones, phone])
             self._phones.append(phone)
@@ -245,14 +276,19 @@ class PhoneHandler(center.Handler):
         elif path == "/clips":
             self._send_json(200, {"clips": station.get("/api/clips")})
         elif BRIDGE.fullmatch(path):
-            self._pass_bridge("GET", path.removeprefix("/bridge"))
+            self._pass_program("GET", path.removeprefix("/bridge"))
+        elif CLIP.fullmatch(path):
+            # Recorded here, also while the page shows what the Windows PC has
+            self._pass_program("GET", path, place="control")
         else:
             raise center.Refused(404, "Not found")
 
-    def _pass_bridge(self, method: str, path: str, body: bytes | None = None) -> None:
+    def _pass_program(
+        self, method: str, path: str, body: bytes | None = None, place: str = "bridge"
+    ) -> None:
         kind = {"Content-Type": "audio/ogg"} if body else {}
         station = self.server.station
-        with station.ask(method, path, body, kind, "bridge", 95) as answer:
+        with station.ask(method, path, body, kind, place, 95) as answer:
             length = answer.getheader("Content-Length")
             if not length:
                 self.close_connection = True
@@ -269,7 +305,7 @@ class PhoneHandler(center.Handler):
             if not self._known() or not SPEAKER.fullmatch(self.path):
                 raise center.Refused(404, "Not found")
             self._check_laptop()
-            self._pass_bridge("DELETE", self.path.removeprefix("/v1/station/bridge"))
+            self._pass_program("DELETE", self.path.removeprefix("/v1/station/bridge"))
 
         self._run(stop)
 
@@ -293,6 +329,30 @@ class PhoneHandler(center.Handler):
             raise center.Refused(404, "Not found")
         self._send_json(200, {})
 
+    def _post_standby(self, path: str, body: dict[str, Any]) -> None:
+        """For the Windows PC, which runs the cameras while it is on."""
+        phone = self.server.door.find(self._token()) or {}
+        if not phone.get("pc"):
+            raise center.Refused(403, "Only the Windows PC may do that")
+        standby, answer = self.server.standby, {}
+        if path == "/start":
+            try:
+                answer = standby.start(phone["id"], body)
+            except (center.Refused, center.NoAnswer):
+                self.server.door.forget(phone["id"])
+                raise
+        elif path == "":
+            answer = standby.ask(body)
+        elif path == "/cameras":
+            standby.take_list(body)
+        elif path == "/leave":
+            standby.leave()
+        elif path == "/end":
+            standby.end()
+        else:
+            raise center.Refused(404, "Not found")
+        self._send_json(200, answer)
+
     def _speak(self) -> None:
         length = self.headers.get("Content-Length", "")
         if not re.fullmatch(r"\d{1,7}", length) or int(length) > MAX_SOUND:
@@ -303,11 +363,18 @@ class PhoneHandler(center.Handler):
             self.close_connection = True
             raise center.Refused(401, "Only the laptop may do that")
         sound = self.rfile.read(int(length))
-        self._pass_bridge("POST", self.path.removeprefix("/v1/station/bridge"), sound)
+        self._pass_program("POST", self.path.removeprefix("/v1/station/bridge"), sound)
 
     def _post(self) -> None:
         if SPEAKER.fullmatch(self.path):
             self._speak()
+            return
+        if self.path == "/v1/standby/known":
+            # Before reading, because it can be large
+            if not (self.server.door.find(self._token()) or {}).get("pc"):
+                self.close_connection = True
+                raise center.Refused(401, "Only the Windows PC may do that")
+            self._send_json(200, known.take(known.read_large(self)))
             return
         body = self._read_body()
         if self.path == "/v1/pair":
@@ -322,6 +389,8 @@ class PhoneHandler(center.Handler):
             # ended, and a camera may have to wake up first.
             with self.server.laptop.fetch(self.path, 95, body) as answer:
                 self._send_json(answer.status, center.read_answer(answer))
+        elif self.path.startswith("/v1/standby"):
+            self._post_standby(self.path.removeprefix("/v1/standby"), body)
         elif self.path.startswith("/v1/station"):
             self._post_station(self.path.removeprefix("/v1/station"), body)
         else:
@@ -359,6 +428,7 @@ class PhoneServer(center.Server):
         self.door = page.phones
         self.laptop = page.laptop
         self.station = page.station
+        self.standby = page.standby
         self.cache = page.cache
         super().__init__(address, PhoneHandler, page.encryption)
 

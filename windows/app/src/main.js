@@ -90,6 +90,8 @@ function createWindow(home) {
       spellcheck: false,
     },
   });
+  // Windows is shutting down or signing out, and may not wait for anything else.
+  window.on("session-end", () => link?.leave());
   window.on("close", (event) => {
     if (quitting) return;
     event.preventDefault(); // it keeps watching from the tray
@@ -216,7 +218,7 @@ function openSettings() {
 
 async function quit(ask) {
   if (ask && settings.values.setUp) {
-    const { response } = await dialog.showMessageBox({ type: "warning", title: "Secure Home", message: "Stop recording?", detail: "The cameras are not watched and nothing is recorded until you open Secure Home again.", buttons: ["Keep recording", "Quit and stop recording"], defaultId: 0, cancelId: 0 });
+    const { response } = await dialog.showMessageBox({ type: "warning", title: "Secure Home", message: "Stop recording?", detail: "This PC stops watching the cameras until you open Secure Home again. Unless a connected TrueNAS takes over, nothing is recorded until then.", buttons: ["Keep recording", "Quit and stop recording"], defaultId: 0, cancelId: 0 });
     if (response !== 1) return;
     settings.save({ stopped: true });
   }
@@ -287,7 +289,9 @@ function startEngine() {
     phones.listenOn([...host.lanAddresses(), host.awayAddress()].filter(Boolean));
     link.update();
   };
+  const lan = async () => { if (!wifi.busy) link.tellLan(await host.routerAnswers(host.lanAddresses())); };
   network();
+  setInterval(() => lan().catch((error) => log(`Looking for the router: ${error.message}`)), NETWORK_MS);
   setInterval(network, NETWORK_MS);
 }
 
@@ -507,6 +511,7 @@ app.whenReady().then(async () => {
   speaker.loadFile(path.join(PAGES, "speaker.html"));
   createWindow(false);
   powerSaveBlocker.start("prevent-app-suspension"); // the PC must not go to sleep
+  powerMonitor.on("suspend", () => link?.leave());
   powerMonitor.on("resume", () => link?.woke());
 
   const hidden = process.argv.includes("--hidden") && settings.values.setUp;

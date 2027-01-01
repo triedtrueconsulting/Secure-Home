@@ -156,6 +156,13 @@ def laptop_address(text: Any) -> str:
     return str(address)
 
 
+def name_of(link: dict[str, Any]) -> str:
+    """What a connection leads to, in the words of the page."""
+    if link.get("kind") == "pc":
+        return "Windows PC"
+    return "camera program" if link["address"] == cameras.HOST else "laptop"
+
+
 def connect(
     address: str, fingerprint: str | None, timeout: float
 ) -> tuple[http.client.HTTPSConnection, str]:
@@ -176,7 +183,7 @@ def connect(
         link.sock.settimeout(timeout)
     except OSError as error:
         link.close()
-        who = "camera program" if address == cameras.HOST else "laptop"
+        who = name_of({"address": address})
         raise NoAnswer(f"The {who} doesn't answer") from error
     except NoAnswer:
         link.close()
@@ -257,10 +264,15 @@ class Laptop:
         for work in (self._listen, self._keep_looking, self._notice_silence):
             threading.Thread(target=work, daemon=True).start()
 
-    def use(self, link: dict[str, Any], same: bool) -> None:
-        """Start using a laptop that was just connected, or its new address."""
+    def use(self, link: dict[str, Any], same: bool | None) -> None:
+        """Start using a laptop that was just connected, or its new address.
+
+        With None for same, it is one that was used before, and knows itself how far.
+        """
         with self.changed:
             after = (self.link or {}).get("after", 0) if same else 0
+            if same is None:
+                after = link.get("after", 0)
             if not same:
                 self._home = {"cameras": [], "recordings": []}
             self.link = link | {"after": after}
@@ -289,9 +301,8 @@ class Laptop:
         extras.tell_address(None)
 
     @property
-    def _who(self) -> str:
-        here = self.link and self.link["address"] == cameras.HOST
-        return "camera program" if here else "laptop"
+    def who(self) -> str:
+        return name_of(self.link) if self.link else "laptop"
 
     def say(self, title: str, text: str, **more: Any) -> None:
         """An alert of this page itself, or of a laptop that adds its sensors."""
@@ -307,11 +318,12 @@ class Laptop:
             return {
                 "time": time.time(),
                 "address": self.link["address"] if self.link else None,
-                "here": self._who != "laptop",
+                "here": self.who == "camera program",
+                "pc": self.who == "Windows PC",
                 "connected": self._connected,
                 "gone": self._gone,
                 "heard": self._heard[1],
-                "problem": self._problem and self._problem.replace("laptop", self._who),
+                "problem": self._problem,
                 "silent": self.silent,
                 "alerts": self._alerts[-50:][::-1],
                 **self._home,
@@ -350,7 +362,7 @@ class Laptop:
         """Send a request as the connected laptop's phone. The caller closes it."""
         used = self.link
         if used is None:
-            raise NoAnswer("No laptop is connected yet")
+            raise NoAnswer("Nothing is connected yet")
         return self._ask(used, path, timeout, body=body)
 
     @staticmethod
@@ -373,7 +385,8 @@ class Laptop:
             return link, link.getresponse()
         except (OSError, http.client.HTTPException) as error:
             link.close()
-            raise NoAnswer("The laptop doesn't answer") from error
+            who = name_of(used)
+            raise NoAnswer(f"The {who} doesn't answer") from error
         except NoAnswer:
             link.close()
             raise
@@ -384,7 +397,7 @@ class Laptop:
     ) -> Iterator[Any]:
         """The same, with a limit on how much is asked at once."""
         if not self._at_once.acquire(timeout=20):
-            raise NoAnswer("The laptop is busy")
+            raise NoAnswer(f"The {self.who} is busy")
         try:
             link, answer = self.ask(path, timeout, body)
             try:
@@ -415,6 +428,7 @@ class Laptop:
                 problem = "The laptop no longer accepts this TrueNAS. Connect it again"
             except (OSError, ValueError, http.client.HTTPException):
                 problem = "The laptop doesn't answer"
+            problem = problem.replace("laptop", name_of(used))
             with self.changed:
                 if self.link is not used:
                     tries = 0
@@ -458,9 +472,9 @@ class Laptop:
         self._heard = (time.monotonic(), time.time())
         if self._gone:
             self._gone = False
-            self._add(f"The {self._who} answers again", "", quiet=True)
+            self._add(f"The {self.who} answers again", "", quiet=True)
         if not self._connected:
-            print(f"Connected to the {self._who}")
+            print(f"Connected to the {self.who}")
             self._connected, self._problem = True, None
             self._look.set()
             self._change()
@@ -520,10 +534,16 @@ class Laptop:
             reason = (
                 "It may have lost its power or its Wi-Fi, or somebody switched it off."
             )
-            if self._who != "laptop":
+            if self.who == "camera program":
                 reason = "Restart the app on the TrueNAS."
+            elif self.who == "Windows PC":
+                # Without its questions, this TrueNAS would have taken over by now.
+                reason = (
+                    "It is on and runs the cameras, but lets nobody in. Allow Secure "
+                    "Home in its firewall, for private networks."
+                )
             self._add(
-                f"The {self._who} stopped answering",
+                f"The {self.who} stopped answering",
                 f"{reason} Until it answers, no camera alerts arrive here.",
                 urgent=True,
                 quiet=self.silent,
@@ -607,7 +627,7 @@ class Cache:
                 return place
             with laptop.fetch(f"/v1{path}") as answer:
                 if answer.status != 200:
-                    raise Refused(404, "That recording is no longer on the laptop")
+                    raise Refused(404, f"The {laptop.who} no longer has that recording")
                 size = int(answer.getheader("Content-Length") or CACHE_ONE_BYTES + 1)
                 if size > CACHE_ONE_BYTES:
                     return None
@@ -617,7 +637,7 @@ class Cache:
                         file.write(chunk)
                 if part.stat().st_size != size:
                     part.unlink()
-                    raise NoAnswer("The laptop doesn't answer")
+                    raise NoAnswer(f"The {laptop.who} doesn't answer")
                 part.replace(place)
         self._clean_up()
         return place
@@ -773,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
             status = error.status if isinstance(error, Refused) else 503
             self._fail(status, str(error))
         except http.client.HTTPException:
-            self._fail(503, "The laptop doesn't answer")
+            self._fail(503, "No answer. Try again in a minute")
 
     def _fail(self, status: int, reason: str) -> None:
         if self._began:
@@ -790,7 +810,12 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/start":
             known = self._known()
             self._send_json(
-                200, {"set_up": self.server.door.is_set, "signed_in": known}
+                200,
+                {
+                    "set_up": self.server.door.is_set,
+                    "signed_in": known,
+                    "here": self.server.station.on,
+                },
             )
         elif not self._known():
             raise Refused(401, "Sign in first")
@@ -1018,8 +1043,8 @@ class Handler(BaseHTTPRequestHandler):
             if answer.status != 200:
                 with contextlib.suppress(NoAnswer):
                     reason = str(read_answer(answer).get("error", ""))[:200]
-                    raise Refused(503, reason or "The laptop has no picture")
-                raise Refused(503, "The laptop has no picture")
+                    raise Refused(503, reason or "There is no picture yet")
+                raise Refused(503, "There is no picture yet")
             kind = "video/mp4" if path.endswith(".mp4") else "image/jpeg"
             length = answer.getheader("Content-Length")
             self._begin(
@@ -1140,13 +1165,15 @@ class Center(Server):
         self.phones = phone_service.Phones(
             state, phone_service.fingerprint(certificate)
         )
+        self.standby = standby.Standby(state, self.station, self.laptop, self.phones)
+        self.station.standby = self.standby
         super().__init__(address, Handler, encryption)
 
     def new_log_code(self) -> None:
         letters = phone_service.LETTERS
         self.log_code = "".join(secrets.choice(letters) for _ in range(12))
         shown = "-".join(re.findall("....", self.log_code))
-        print(f"Code to start without the laptop, or for a forgotten password: {shown}")
+        print(f"Code to start, or for a forgotten password: {shown}")
 
 
 def make_certificate(folder: Path) -> Path:
@@ -1170,11 +1197,17 @@ def make_certificate(folder: Path) -> Path:
 def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     os.umask(0o077)
+    known.prepare()
     center = Center(("", PORT), STATE)
     center.laptop.start()
     phones = phone_service.PhoneServer(("", phone_service.PORT), center)
     dashboard = cameras.DashboardServer(("", cameras.PORT), center)
-    for work in (phones.serve_forever, dashboard.serve_forever, center.station.run):
+    for work in (
+        phones.serve_forever,
+        dashboard.serve_forever,
+        center.station.run,
+        center.standby.run,
+    ):
         threading.Thread(target=work, daemon=True).start()
     print(f"Ready. Open https://<address of this TrueNAS>:{PORT} in a browser")
     center.serve_forever()
@@ -1183,4 +1216,6 @@ def main() -> None:
 # At the end, because these parts build on this one
 import cameras
 import extras
+import known
 import phone_service
+import standby

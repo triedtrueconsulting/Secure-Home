@@ -417,6 +417,20 @@ class Store:
             "SELECT * FROM incidents WHERE id = ?", (incident,)
         ).fetchone()
 
+    def case(self, number: Any) -> tuple[sqlite3.Row, list[sqlite3.Row]]:
+        """A case and its incidents, oldest first."""
+        row = self.database.execute(
+            "SELECT * FROM cases WHERE id = ?", (number,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("That case has been deleted")
+        linked = self.database.execute(
+            "SELECT incidents.* FROM incidents JOIN case_incidents"
+            " ON incidents.id = incident WHERE case_id = ? ORDER BY start",
+            (number,),
+        ).fetchall()
+        return row, linked
+
     def _members(self, incident: int) -> list[Signal]:
         rows = self.database.execute(
             f"SELECT {SIGNAL_COLUMNS} FROM signals WHERE incident = ?", (incident,)

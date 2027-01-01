@@ -42,6 +42,10 @@ CLIP = re.compile(r"\d+-\d+(?:[+-]\d+)?")
 class NasError(ValueError):
     """The TrueNAS did not do it, with a reason to show."""
 
+    def __init__(self, reason: str, status: int | None = None) -> None:
+        super().__init__(reason)
+        self.status = status
+
 
 # The connection
 
@@ -51,7 +55,10 @@ def connection() -> dict[str, Any] | None:
 
 
 def dial(
-    host: str, fingerprint: str | None, timeout: float
+    host: str,
+    fingerprint: str | None,
+    timeout: float,
+    connect_timeout: float = CONNECT_SECONDS,
 ) -> tuple[http.client.HTTPSConnection, str]:
     """Nothing is sent to a computer with another certificate than at the start."""
     encryption = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -60,7 +67,7 @@ def dial(
     encryption.check_hostname = False
     encryption.verify_mode = ssl.CERT_NONE
     line = http.client.HTTPSConnection(
-        host, PORT, timeout=CONNECT_SECONDS, context=encryption
+        host, PORT, timeout=connect_timeout, context=encryption
     )
     try:
         line.connect()
@@ -99,18 +106,28 @@ def _open(
         line.close()
 
 
-def ask(link: dict[str, Any], path: str, body: dict | None = None) -> dict[str, Any]:
+def ask(
+    link: dict[str, Any],
+    path: str,
+    body: dict | None = None,
+    timeout: float = ANSWER_SECONDS,
+) -> dict[str, Any]:
     method, sent = ("GET", None) if body is None else ("POST", json.dumps(body))
-    with _open(link, method, path, sent and sent.encode()) as answer:
+    data = sent and sent.encode()
+    with _open(link, method, path, data, timeout=timeout) as answer:
         try:
             data = json.loads(answer.read(MAX_ANSWER))
         except (OSError, ValueError, http.client.HTTPException) as error:
             raise NasError("The TrueNAS sent something unreadable") from error
     if answer.status == 401:
-        raise NasError("The TrueNAS no longer knows this laptop. Connect it again")
+        raise NasError(
+            f"The TrueNAS no longer knows this {files.computer()}. Connect it again",
+            401,
+        )
     if answer.status != 200 or not isinstance(data, dict):
         reason = data.get("error") if isinstance(data, dict) else None
-        raise NasError(str(reason or "The TrueNAS has a problem")[:200])
+        reason = str(reason or "The TrueNAS has a problem")[:200]
+        raise NasError(reason, answer.status)
     return data
 
 
@@ -192,14 +209,22 @@ class Relay(BaseHTTPRequestHandler):
         pass
 
 
-def fetch_clips(stores: dict[str, Any], most: int, days: int) -> None:
+def fetch_clips(
+    stores: dict[str, Any],
+    most: int,
+    days: int,
+    link: dict[str, Any] | None = None,
+    since: float = 0,
+) -> None:
     """Get the clips that are missing here, the newest first."""
     from tapo_bridge.clips import Clip
 
-    link = connection()
+    # A TrueNAS that only stands by shows this PC's clips at the usual place.
+    place = "/v1/station/clips" if link else "/v1/clips"
+    link = link or connection()
     if not link:
         return
-    oldest_kept = time.time() - days * 86400
+    oldest_kept = max(time.time() - days * 86400, since)
     full: set[str] = set()
     for one in ask(link, "/v1/station/clips")["clips"]:
         camera, name = one["camera"], one["file"]
@@ -207,7 +232,10 @@ def fetch_clips(stores: dict[str, Any], most: int, days: int) -> None:
         if store is None or camera in full or not CLIP.fullmatch(name):
             continue
         clip = Clip.from_file(Path(f"{name}.mp4"))
-        if clip.end < oldest_kept or (store.played / clip.filename).exists():
+        folders = (store.played, store.pending)
+        if clip.end < oldest_kept or any(
+            (folder / clip.filename).exists() for folder in folders
+        ):
             continue
         saved = [Clip.from_file(path) for path in store.played.glob("*.mp4")]
         used = sum(path.stat().st_size for path in store.played.glob("*.mp4"))
@@ -216,7 +244,7 @@ def fetch_clips(stores: dict[str, Any], most: int, days: int) -> None:
             continue
         fresh = store.incoming / f"nas-{clip.filename}"
         try:
-            _download(link, f"/v1/clips/{camera}/{name}.mp4", fresh)
+            _download(link, f"{place}/{camera}/{name}.mp4", fresh)
             store.add(fresh, clip)
         finally:
             fresh.unlink(missing_ok=True)

@@ -166,3 +166,34 @@ test("silent mode raises nothing, then or later", () => {
   look(104, { wake: 50, newest_alert: PERSON });
   assert.deepEqual(raised, []);
 });
+
+test("lets the TrueNAS take over before the PC sleeps or the app ends", async (t) => {
+  const { children, link, wsl } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  link.leave();
+  t.mock.timers.tick(61_000); // must not say that the PC is back
+  await settle();
+  const told = () => children[0].said.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(told().at(-1), { leaving: true });
+  link.woke();
+  await settle();
+  assert.ok(told().at(-1).time);
+  const ended = link.stop();
+  await settle();
+  assert.equal(wsl.stopped, 0);
+  children[0].stdout.write('{"event":"left"}\n');
+  await settle();
+  await ended;
+  assert.equal(wsl.stopped, 1);
+});
+
+test("does not wait for ever for an engine that hangs", async (t) => {
+  const { children, link, wsl } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  const ended = link.stop();
+  t.mock.timers.tick(5000);
+  await ended;
+  assert.equal(wsl.stopped, 1);
+});

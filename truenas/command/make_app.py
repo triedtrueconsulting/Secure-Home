@@ -17,9 +17,16 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "station"))
+sys.path.insert(0, str(HERE.parent / "reader"))
 import make_package  # noqa: E402
+import make_reader  # noqa: E402
 
 MAIN = "import importlib, os\n\nimportlib.import_module(os.environ['RUN']).main()\n"
+
+
+# Shorter than base64. Without the characters that mean something to Compose, JSON or a
+# program that fills in texts: $ " \\ { }
+INSTEAD = bytes.maketrans(b"${}", b",.:")
 
 
 def pack(contents: dict[str, bytes]) -> str:
@@ -30,7 +37,7 @@ def pack(contents: dict[str, bytes]) -> str:
             # Always the same time, so that the same code gives the same text
             file.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), content)
     small = lzma.compress(packed.getvalue(), preset=9 | lzma.PRESET_EXTREME)
-    return base64.b64encode(small).decode()
+    return base64.b85encode(small).translate(INSTEAD).decode()
 
 
 def fill(app: Path, packed: str) -> str:
@@ -54,7 +61,9 @@ def app_text() -> str:
     contents["receiver.py"] = (HERE.parent / "copies/receiver.py").read_bytes()
     text = fill(HERE / "app.yaml", pack({"__main__.py": MAIN.encode()} | contents))
     sha256, address = make_package.name_and_address(make_package.package())
-    return text.replace("@PACKAGE@", address).replace("@SHA256@", sha256)
+    text = text.replace("@PACKAGE@", address).replace("@SHA256@", sha256)
+    sha256, address = make_package.name_and_address(make_reader.package())
+    return text.replace("@READER@", address).replace("@READER_SHA256@", sha256)
 
 
 if __name__ == "__main__":

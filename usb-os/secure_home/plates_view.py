@@ -110,7 +110,7 @@ def view() -> dict[str, Any]:
     chosen = files.load_settings()
     shared = {
         "keep_days": keep_days(chosen),
-        "reads_plates": files.way_to_run(chosen) != "lite",
+        "reads_plates": files.reads_plates(chosen),
     }
     if not _started():
         return shared | {"plates": []}
