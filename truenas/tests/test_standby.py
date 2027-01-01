@@ -12,12 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-import test_cameras
 from test_cameras import CLIP, CamerasTest, FakeProgram
 
 ROOT = Path(__file__).parents[2]
 sys.path[:0] = [str(ROOT / "truenas/station")]
-import cameras
 import center
 import known as nas_known
 import phone_service

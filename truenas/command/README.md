@@ -17,7 +17,7 @@ You open the command center in a web browser on any computer or phone at home, s
 
 A Tapo camera only works with one computer at a time. So don't add a camera to another app as well.
 
-It takes about 100 MB of memory, about 200 MB more to run the cameras, and at most 1 GB more while it reads plates and faces. It doesn't need the [older app with Frigate](../README.md).
+It takes about 100 MB of memory, about 200 MB more to run the cameras, and about 320 MB more to read plates and faces. It doesn't need the [older app with Frigate](../README.md).
 
 Phones with the [Secure Home app](../../android/README.md) can connect to it, for alerts, clips and live video. Away from home they come through an encrypted tunnel.
 
@@ -71,10 +71,10 @@ Good to know:
 
 The TrueNAS reads plates and faces in the clips that it records itself. There is nothing to install or turn on. Plates are under **Vehicles** in the control center, and both appear in its incidents, cases and alerts of the past.
 
-- **It comes last.** Cameras, alerts, the takeover and your movies always go first. So a clip is read after it was recorded, and on a slow processor or during a movie that can take minutes. The newest clip is read first. An alert never waits for it.
+- **It comes last.** Cameras, alerts, the takeover and your movies always go first. So a clip is read after it was recorded. Held to about the speed of an AMD A6-9225 (an estimate), a clip of 30 seconds took about 28 seconds. While something else keeps the processor fully busy, such as converting a movie, it waits. In a test with everything on one processor core, reading did not delay or shorten the recordings. The newest clip is read first. An alert never waits for it.
 - **Names** come from the PC: the faces in its Face Library and the plates that you named. Without the PC, plates are read, but nobody is recognized.
 - **The PC reads its own clips,** and those from the TrueNAS again once it has them, with Frigate and its stronger processor. What the TrueNAS read stays on the page of the TrueNAS.
-- **It misses some.** READING_NUMBERS
+- **It misses some.** Measured with short test videos, made from photos of US cars and of faces and pasted on a plain background: by day, 20 of 24 plates that were 110 pixels wide in the picture were read right, 1 wrong and 3 not at all. At 70 pixels it was 17, 4 and 3. In a simulated night picture it was 11, 2 and 11. Of 12 known faces, 80 pixels high, 9 were recognized by day and 8 at night, and at 55 pixels only 1. None of 36 strangers was given a name. Real cameras and real nights may do worse.
 - **Parked vehicles** are read once, not in every clip.
 - It keeps what it read for 30 days. **Health** in the control center shows whether it keeps up.
 

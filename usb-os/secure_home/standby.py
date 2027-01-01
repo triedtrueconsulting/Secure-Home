@@ -32,7 +32,7 @@ from tapo_bridge import permit
 
 from . import cameras, files, phones, windows
 from .handover import HOST, pair_with
-from .nas_cameras import PORT, NasError, ask, dial
+from .nas_cameras import NasError, ask, dial
 from .standby_known import Sender
 
 logger = logging.getLogger(__name__)
