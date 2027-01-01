@@ -483,22 +483,23 @@ async function showExtras() {
   if (!answer?.ok) return;
   const { copies, plates, station } = await answer.json();
   drawStation(station);
-  // Then the clips are in the control center. Copies are only left from a laptop.
+  // Then the clips are in the control center. A Windows PC can still copy its own.
+  const other = station.standby ? "PC" : "laptop";
   $("#older").hidden = !station.on;
   $("#open-saved").hidden = station.on && !copies?.clips;
   if (!copies) {
     drawExtra("#copies", "This part of the app is not running.");
   } else if (copies.connected) {
-    drawExtra("#copies", `The laptop is connected. ${copies.clips} clips and ${copies.reports} incident reports are here, ${size(copies.bytes)} of at most ${size(copies.limit)}.`);
+    drawExtra("#copies", `The ${other} is connected. ${copies.clips} clips and ${copies.reports} incident reports are here, ${size(copies.bytes)} of at most ${size(copies.limit)}.`);
   } else {
-    drawExtra("#copies", "Each clip can be copied to this TrueNAS, so that it is not lost with the laptop.", [location.hostname, copies.code]);
+    drawExtra("#copies", `Each clip can be copied to this TrueNAS, so that it is not lost with the ${other}.${station.standby ? " You can then also watch them here while the PC is off." : ""}`, [location.hostname, copies.code]);
   }
   const faces = $("#faces");
   faces.hidden = !plates?.ready;
   faces.querySelector("a").href = `https://${location.hostname}:8971/faces`;
   faces.querySelectorAll("b")[1].textContent = plates?.owner_password ?? "";
   if (station.on) {
-    drawExtra("#plates", "This TrueNAS reads them in its recordings, a little later than it records, because cameras and alerts come first. Look under Plates and Incidents in the control center. The Windows PC passes on the names and photos you added there.");
+    drawExtra("#plates", "This TrueNAS reads them in its recordings, a little later than it records, because cameras and alerts come first. Look under Vehicles and Incidents in the control center. The Windows PC passes on the names and photos you added there.");
   } else if (!plates) {
     drawExtra("#plates", "This starts by itself once this TrueNAS has cameras.");
   } else if (plates.ready) {
@@ -530,6 +531,9 @@ function drawStation({ on, state: now, problem, rival, port, standby }) {
         : `The Windows PC at ${standby.address} runs them. ${STATIONS[now] ?? ""} After that, it can take over.`;
     if (standby.problem) box.querySelector("p").textContent += ` ${standby.problem}.`;
   }
+  box.querySelector(".on p").firstChild.data = standby
+    ? "Cameras and alert hours are set on the PC. For what this TrueNAS recorded, with its incidents and cases, open the "
+    : "To add or remove cameras, and for alert hours, incidents and cases, open the ";
   box.querySelector(".pc").hidden = Boolean(standby);
   box.querySelector("details").hidden = Boolean(standby);
   box.querySelector(".off").hidden = on;
@@ -541,7 +545,7 @@ function drawStation({ on, state: now, problem, rival, port, standby }) {
   $("#open-control").hidden = now !== "ready";
   $("#open-control").href = `https://${location.hostname}:${port}/`;
   $("#laptop").hidden = on;
-  $("#copies").hidden = on;
+  $("#copies").hidden = on && !standby;
 }
 
 async function changeStation(on) {

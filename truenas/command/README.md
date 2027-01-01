@@ -50,7 +50,7 @@ From then on:
 - **The PC is back:** the TrueNAS finishes a clip that it is recording, and then gives the cameras back, in about a minute.
 - **The PC's network fails while it runs:** it may only use the cameras for 30 seconds at a time, and the TrueNAS has to renew that. Without it, the PC lets go of them first, and the TrueNAS takes over after that.
 - **The TrueNAS is off:** the PC goes on alone. It makes sure of that first: your router still answers, and the TrueNAS is nowhere on the network.
-- **Clips** that the TrueNAS recorded are copied to the PC when it is back. Clips that are only on the PC can't be watched while it is off.
+- **Clips** that the TrueNAS recorded are copied to the PC when it is back. Clips that are only on the PC can't be watched while it is off, unless the PC [copies them](#copies-of-the-clips).
 - **Cameras, alert hours, night hours and the names of plates and faces** are set on the PC. The TrueNAS gets them by itself.
 
 **One case stays open.** If both run and both reach the cameras, but nothing gets through between the two in either direction, both use the cameras and disturb each other. A router with separate networks or a firewall between the PC and the TrueNAS could cause that. So keep both on the same network.
@@ -95,7 +95,9 @@ It uses this project's own code for plates and faces, the same as in Frigate, wi
 
 The TrueNAS takes over all cameras or none. Whenever the laptop is on, it shows them with the video from the TrueNAS, and what its own Wi-Fi and Bluetooth sensors notice also appears on the TrueNAS and its phones. Alert hours and silent mode are separate on the two. Cameras on the laptop's own Wi-Fi can't be reached from the TrueNAS, so move them to your router first. A laptop can't be combined with standing by for a PC.
 
-**Copies of the clips** are for a laptop that goes on running the cameras, or for the PC. On the page, **Settings** shows the code. Enter it there under **System > Copies on a TrueNAS**. **Older recordings** on the page then plays and saves them. That computer can only add clips. They are kept for 90 days and up to 200 GB, and 20 GB of the disk always stay free. The oldest make room, but never one from the last 30 days. Change the numbers in the text. **Deleting the app deletes the copies.** To keep them apart from the app, make a dataset and write its path in the two places that start with `copies:/`, as the text explains.
+## Copies of the clips
+
+The PC, or a laptop that runs the cameras, can copy each of its clips to the TrueNAS. If somebody takes that computer, the clips are still here, and you can watch them while it is off. On the page, **Settings** shows the code. Enter it there under **System > Copies on a TrueNAS**. **Older recordings** on the page then plays and saves them. That computer can only add clips. They are kept for 90 days and up to 200 GB, and 20 GB of the disk always stay free. The oldest make room, but never one from the last 30 days. Change the numbers in the text. **Deleting the app deletes the copies.** To keep them apart from the app, make a dataset and write its path in the two places that start with `copies:/`, as the text explains.
 
 ## If an older one is installed
 

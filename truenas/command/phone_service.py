@@ -276,14 +276,14 @@ class PhoneHandler(center.Handler):
         elif path == "/clips":
             self._send_json(200, {"clips": station.get("/api/clips")})
         elif BRIDGE.fullmatch(path):
-            self._pass_on("GET", path.removeprefix("/bridge"))
+            self._pass_program("GET", path.removeprefix("/bridge"))
         elif CLIP.fullmatch(path):
             # Recorded here, also while the page shows what the Windows PC has
-            self._pass_on("GET", path, place="control")
+            self._pass_program("GET", path, place="control")
         else:
             raise center.Refused(404, "Not found")
 
-    def _pass_on(
+    def _pass_program(
         self, method: str, path: str, body: bytes | None = None, place: str = "bridge"
     ) -> None:
         kind = {"Content-Type": "audio/ogg"} if body else {}
@@ -305,7 +305,7 @@ class PhoneHandler(center.Handler):
             if not self._known() or not SPEAKER.fullmatch(self.path):
                 raise center.Refused(404, "Not found")
             self._check_laptop()
-            self._pass_on("DELETE", self.path.removeprefix("/v1/station/bridge"))
+            self._pass_program("DELETE", self.path.removeprefix("/v1/station/bridge"))
 
         self._run(stop)
 
@@ -363,7 +363,7 @@ class PhoneHandler(center.Handler):
             self.close_connection = True
             raise center.Refused(401, "Only the laptop may do that")
         sound = self.rfile.read(int(length))
-        self._pass_on("POST", self.path.removeprefix("/v1/station/bridge"), sound)
+        self._pass_program("POST", self.path.removeprefix("/v1/station/bridge"), sound)
 
     def _post(self) -> None:
         if SPEAKER.fullmatch(self.path):
