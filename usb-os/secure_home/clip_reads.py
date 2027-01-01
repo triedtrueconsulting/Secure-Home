@@ -102,7 +102,7 @@ class ClipReads(sources.Frigate):
             try:
                 if path.stat().st_size > MAX_BYTES:
                     continue
-                events = json.loads(path.read_bytes())["events"]
+                events = list(json.loads(path.read_bytes())["events"])
             except (OSError, ValueError, KeyError, TypeError):
                 logger.warning("Could not use %s", path.name)
                 continue

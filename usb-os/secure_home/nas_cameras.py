@@ -219,6 +219,8 @@ def fetch_clips(
     """Get the clips that are missing here, the newest first."""
     from tapo_bridge.clips import Clip
 
+    # A TrueNAS that only stands by shows this PC's clips at the usual place.
+    place = "/v1/station/clips" if link else "/v1/clips"
     link = link or connection()
     if not link:
         return
@@ -242,7 +244,7 @@ def fetch_clips(
             continue
         fresh = store.incoming / f"nas-{clip.filename}"
         try:
-            _download(link, f"/v1/clips/{camera}/{name}.mp4", fresh)
+            _download(link, f"{place}/{camera}/{name}.mp4", fresh)
             store.add(fresh, clip)
         finally:
             fresh.unlink(missing_ok=True)

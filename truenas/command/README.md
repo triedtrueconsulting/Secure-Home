@@ -1,94 +1,114 @@
-# Secure Home for TrueNAS and the laptop
+# Secure Home for TrueNAS
 
-One app, installed by pasting one text: the program that runs the cameras, the command center, copies of the clips, and an encrypted tunnel for phones. [Plate and face reading](#plates-and-faces) is a second, optional text.
+One app, installed by pasting one text. It holds everything: the program that runs the cameras, the reading of plates and faces, the command center, and an encrypted tunnel for phones.
 
-**The TrueNAS can run the cameras by itself, so that the laptop can be off.** It notices movement, records, shows live video and sends the alerts. The laptop then only adds to it while it is on. Or the laptop goes on running the cameras, and the TrueNAS only shows them.
+It works in three ways:
+
+- **Standing by for the Windows PC.** The PC with the [Windows app](../../windows/README.md) is the main computer. When it is off or offline, the TrueNAS [takes over the cameras by itself](#stand-by-for-the-windows-pc) and gives them back when the PC returns.
+- **By itself.** The TrueNAS always runs the cameras. No other computer is needed.
+- **With a Secure Home laptop,** which [hands its cameras over](#with-a-secure-home-laptop) or goes on running them.
 
 You open the command center in a web browser on any computer or phone at home, sign in, and see:
 
 - **Alerts** the moment something is noticed, with a sound.
 - **Cameras**: the newest picture of each one, its battery, and live view.
 - **Recordings** of the last 24 hours.
-- **When the laptop is gone.** If it is silent for 3 minutes, because it lost its power or was taken, the page says so with an alert. The laptop can't do that itself. This is only for a laptop that runs the cameras.
+- **The control center**, with the cameras, incidents, cases, plates, sounds, alert hours and health.
 
-A Tapo camera only works with one computer at a time. So either the TrueNAS runs all cameras or the laptop does, and they hand them over as described below. Don't add a camera to another app as well.
+A Tapo camera only works with one computer at a time. So don't add a camera to another app as well.
 
-It needs neither Frigate nor the [Secure-Home app for TrueNAS](../README.md). It takes about 100 MB of memory, and about 200 MB more to run the cameras.
+It takes about 100 MB of memory, about 200 MB more to run the cameras, and at most 1 GB more while it reads plates and faces. It doesn't need the [older app with Frigate](../README.md).
 
-Phones with the [Secure Home app](../../android/README.md) can connect to it too, for alerts, clips and live video. Away from home they come through an encrypted tunnel.
+Phones with the [Secure Home app](../../android/README.md) can connect to it, for alerts, clips and live video. Away from home they come through an encrypted tunnel.
 
-**Status: not yet run on a real TrueNAS or with real cameras.** It was tested with Docker Compose on an ordinary Linux computer, with the laptop's real programs and pretend cameras, with and without the laptop, in Chromium. Not tried: live view on an iPhone or in Safari, which may not show it. The clips are sent in the way that Safari needs. The app's own tests also pass through this command center. The tunnel was tried with a stand-in for Tailscale's sign-in server, not with Tailscale itself or a real phone.
+**Status: not yet run on a real TrueNAS, with a real Windows PC or with real cameras.** It was tested with Docker Compose on an ordinary Linux computer, with the real programs of the PC and pretend cameras, in Chromium. Not tried: live view on an iPhone or in Safari, which may not show it. The clips are sent in the way that Safari needs. The tunnel was tried with a stand-in for Tailscale's sign-in server, not with Tailscale itself or a real phone.
 
 ## Install
 
-You need TrueNAS 24.10 or newer, with an apps pool chosen on the **Apps** page. The cameras, and the laptop if you use one, have to be on the same router as the TrueNAS, by cable or on its Wi-Fi.
+You need TrueNAS 24.10 or newer, with an apps pool chosen on the **Apps** page, and internet. The TrueNAS, the cameras and the PC have to be on the same router, by cable or on its Wi-Fi.
 
 1. **Install the app.** Open **Apps > Discover Apps**, then the three-dot menu next to **Custom App**, and choose **Install via YAML**. Name it `secure-home` and paste the whole text of `secure-home.yaml`. Nothing in it has to be changed.
 2. **Open the page.** Go to `https://` followed by the address of the TrueNAS and `:8792`, for example `https://192.168.1.20:8792`. The browser warns about the certificate, because the app makes its own. Continue anyway.
-3. **Choose which computer runs the cameras,** and a password for the page.
-   - **This TrueNAS:** enter the code from the app's log. In TrueNAS, open **Apps**, choose `secure-home`, and under **Workloads** open the logs of `center`. The camera program is then downloaded once, which takes a few minutes.
-   - **The laptop:** on the laptop, open **System**, find **Phone app** and choose **Connect a phone**. Enter the code and the laptop's address.
+3. **Choose "This TrueNAS"** and a password for the page. The code is in the app's log: in TrueNAS, open **Apps**, choose `secure-home`, and under **Workloads** open the logs of `center`. The camera program is then downloaded once, which takes a few minutes.
 
-In your router, reserve the addresses of the TrueNAS and the laptop, so that they stay the same. If the laptop gets another one, enter it under **Settings** on the page.
+In your router, reserve the addresses of the TrueNAS and the PC, so that they stay the same.
 
-## Let the TrueNAS run the cameras
+**If the download of an image times out,** install again. Or open **System > Shell** and run `sudo docker pull` with each name after `image:` in the text first.
 
-If the app is already installed and works with the laptop, open **Settings** on the page and choose **Let this TrueNAS run the cameras**.
+## Stand by for the Windows PC
 
-**Add cameras** in the **Control center**, which is a button at the top of the page. It is the same control center as on the laptop, at port 8793, with the same password. It finds the cameras on your router. It also has the alert hours, incidents, cases, sounds and health.
+This needs version 1.6 or newer of the Windows app. Leave the cameras as they are on the PC.
 
-**If the laptop has the cameras now,** let it hand them over:
+1. On the page of the TrueNAS, open **Settings** and choose **Connect a phone**. That shows a code.
+2. On the PC, open **System > TrueNAS > Keep watching when this PC is off**. Enter the address of the TrueNAS and the code.
+3. Connect your phone [to the TrueNAS](#connect-a-phone) instead of the PC. Otherwise it gets no alerts while the PC is off.
 
-1. On the page, open **Settings** and choose **Connect a phone**. That shows a code.
-2. On the laptop, open **System > TrueNAS > Let the TrueNAS run the cameras**. Enter the address of the TrueNAS and the code.
-3. Wait until the laptop says that it can be off. Until then it goes on recording.
+From then on:
 
-The TrueNAS takes over all cameras or none. After that the laptop doesn't connect to them any more. Whenever it is on, it shows them with the video from the TrueNAS, and what its own Wi-Fi and Bluetooth sensors notice also appears on the TrueNAS and its phones. Cameras can be added on either one. This needs the laptop's version from 2026-12-31 or newer. With an older one, remove the cameras on its **System** page first, and then add them in the control center.
+- **The PC is shut down, restarted or put to sleep:** it says so first, and the TrueNAS takes over within seconds.
+- **The PC loses its power or its network:** the TrueNAS takes over about a minute later. In that minute nobody records.
+- **The PC is back:** the TrueNAS finishes a clip that it is recording, and then gives the cameras back, in about a minute.
+- **The PC's network fails while it runs:** it may only use the cameras for 30 seconds at a time, and the TrueNAS has to renew that. Without it, the PC lets go of them first, and the TrueNAS takes over after that.
+- **The TrueNAS is off:** the PC goes on alone. It makes sure of that first: your router still answers, and the TrueNAS is nowhere on the network.
+- **Clips** that the TrueNAS recorded are copied to the PC when it is back. Clips that are only on the PC can't be watched while it is off.
+- **Cameras, alert hours, night hours and the names of plates and faces** are set on the PC. The TrueNAS gets them by itself.
+
+**One case stays open.** If both run and both reach the cameras, but nothing gets through between the two in either direction, both use the cameras and disturb each other. A router with separate networks or a firewall between the PC and the TrueNAS could cause that. So keep both on the same network.
+
+To end it, choose **Stop** at the same place on the PC.
+
+## Let the TrueNAS always run the cameras
+
+**Add cameras** in the **Control center**, which is a button at the top of the page, at port 8793 with the same password. It finds the cameras on your router. They have to be on its Wi-Fi already, set up with the Windows app or the Tapo app.
 
 Good to know:
 
-- **Cameras on the laptop's own Wi-Fi** can't be reached from the TrueNAS. Move them to your router first.
-- **Alert hours and silent mode** are separate on the laptop and the TrueNAS. Phones that are connected to the TrueNAS follow its own.
 - **Recordings** use up to 100 GB, are kept for 30 days, and always leave 5 GB of the disk free. Change the two numbers in the text. Deleting the app deletes them.
 - **Night hours** follow the time zone that is set in TrueNAS.
-- **Not on the TrueNAS:** noticing phones and Wi-Fi attacks, because it has no radio for that, and for now also [plates and faces](#plates-and-faces).
+- **Not on the TrueNAS:** noticing phones and Wi-Fi attacks, because it has no radio for that.
+
+## Plates and faces
+
+The TrueNAS reads plates and faces in the clips that it records itself. There is nothing to install or turn on. Plates are under **Vehicles** in the control center, and both appear in its incidents, cases and alerts of the past.
+
+- **It comes last.** Cameras, alerts, the takeover and your movies always go first. So a clip is read after it was recorded, and on a slow processor or during a movie that can take minutes. The newest clip is read first. An alert never waits for it.
+- **Names** come from the PC: the faces in its Face Library and the plates that you named. Without the PC, plates are read, but nobody is recognized.
+- **The PC reads its own clips,** and those from the TrueNAS again once it has them, with Frigate and its stronger processor. What the TrueNAS read stays on the page of the TrueNAS.
+- **It misses some.** READING_NUMBERS
+- **Parked vehicles** are read once, not in every clip.
+- It keeps what it read for 30 days. **Health** in the control center shows whether it keeps up.
+
+The first start downloads about 150 MB. Everything in it is checked against a fingerprint. It needs a processor with AVX.
+
+It uses this project's own code for plates and faces, the same as in Frigate, without Frigate's recorder and database.
+
+## With a Secure Home laptop
+
+**A laptop that runs the cameras:** in step 3 of the installation, choose the laptop instead. On the laptop, open **System**, find **Phone app** and choose **Connect a phone**. Enter that code and the laptop's address. If it is silent for 3 minutes, because it lost its power or was taken, the page says so with an alert. Plates and faces are only read while the TrueNAS runs the cameras. For a laptop, there is [a separate app](../plates).
+
+**Let it hand the cameras over,** so that it can be off:
+
+1. If needed, open **Settings** on the page and choose **Let this TrueNAS run the cameras**.
+2. Choose **Connect a phone** there. That shows a code.
+3. On the laptop, open **System > TrueNAS > Let the TrueNAS run the cameras**. Enter the address of the TrueNAS and the code.
+4. Wait until the laptop says that it can be off. Until then it goes on recording.
+
+The TrueNAS takes over all cameras or none. Whenever the laptop is on, it shows them with the video from the TrueNAS, and what its own Wi-Fi and Bluetooth sensors notice also appears on the TrueNAS and its phones. Alert hours and silent mode are separate on the two. Cameras on the laptop's own Wi-Fi can't be reached from the TrueNAS, so move them to your router first. A laptop can't be combined with standing by for a PC.
+
+**Copies of the clips** are for a laptop that goes on running the cameras, or for the PC. On the page, **Settings** shows the code. Enter it there under **System > Copies on a TrueNAS**. **Older recordings** on the page then plays and saves them. That computer can only add clips. They are kept for 90 days and up to 200 GB, and 20 GB of the disk always stay free. The oldest make room, but never one from the last 30 days. Change the numbers in the text. **Deleting the app deletes the copies.** To keep them apart from the app, make a dataset and write its path in the two places that start with `copies:/`, as the text explains.
 
 ## If an older one is installed
 
 - **Only the command center** (`secure-home-command-center`): don't install a second one. Open that app under **Apps**, choose **Edit**, replace all of its text with that of `secure-home.yaml` and save. The password, the laptop and the phones stay connected.
-- **The separate app for copies** (`secure-home-copies`): delete it first, because both use port 8791. Its clips stay in their dataset. Then connect the laptop again, as below.
-
-## Copies of the clips
-
-This is for a laptop that runs the cameras. If the TrueNAS runs them, the clips are already here.
-
-If somebody takes the laptop, the clips are still here. On the page, open **Settings** to see the code. On the laptop, open **System > Copies on a TrueNAS** and enter the address of the TrueNAS and that code. **Older recordings** on the page then plays and saves them.
-
-The laptop can only add clips. They are kept for 90 days and up to 200 GB, and 20 GB of the disk always stay free. The oldest make room, but never one from the last 30 days. Change the numbers in the text.
-
-**Deleting the app deletes the copies.** Editing or updating it doesn't. To keep them apart from the app, make a dataset and write its path in the two places that start with `copies:/`, as the text explains.
-
-## Plates and faces
-
-For now, this only works while the laptop runs the cameras.
-
-The laptop is too slow for this, so the TrueNAS can do it. It is a text of its own, because TrueNAS takes no more than 64 KB at once, and because it downloads several GB and keeps the processor busy while clips play. Movies go first.
-
-1. Install the app above and connect the laptop.
-2. Install a second app the same way, named `secure-home-plates-faces`, with the text of `secure-home-plates-faces.yaml`. The first start takes several minutes.
-3. On the page, open **Settings**. When **Plates and faces** shows a user name and password, enter them on the laptop under **System > Plates and faces**.
-4. A few minutes later the cameras are there. New ones are added by themselves.
-5. For faces, open **Face Library** from the page's **Settings** and add about five clear pictures by day for each person.
-
-What it finds appears on the laptop, in its incidents, cases and vehicles. It needs a processor with AVX2 and about 1.4 GB of memory. It keeps its own video for 1 to 14 days, and nothing in it has to be saved.
-
-It runs the official Frigate 0.18.4 with Secure-Home's improvements for plates and faces laid over it. If they don't fit, it says so in the log of `setup` and runs without them. **Not tried with the real Frigate image**, which could not be downloaded where this was made. Frigate itself was run from source in its place, with a stand-in for its detection.
+- **This app in an older version:** the same way. The cameras and recordings stay.
+- **The separate app for plates and faces** (`secure-home-plates-faces`): delete it, unless a laptop uses it. This app reads them now.
+- **The separate app for copies** (`secure-home-copies`): delete it first, because both use port 8791. Its clips stay in their dataset. Then connect the computer that copies again.
 
 ## Connect a phone
 
 1. Install the Secure Home app on the phone, and put the phone on your own Wi-Fi.
 2. On the page, open **Settings** and choose **Connect a phone**.
-3. Enter the address and the code in the app. If the app is already connected to the laptop, choose **Disconnect this phone** in it first. It listens to one computer at a time.
+3. Enter the address and the code in the app. If the app is already connected to the PC or a laptop, choose **Disconnect this phone** in it first. It listens to one computer at a time.
 
 The phone gets every alert that the page shows.
 

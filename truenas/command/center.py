@@ -323,7 +323,7 @@ class Laptop:
                 "connected": self._connected,
                 "gone": self._gone,
                 "heard": self._heard[1],
-                "problem": self._problem and self._problem.replace("laptop", self.who),
+                "problem": self._problem,
                 "silent": self.silent,
                 "alerts": self._alerts[-50:][::-1],
                 **self._home,
@@ -428,6 +428,7 @@ class Laptop:
                 problem = "The laptop no longer accepts this TrueNAS. Connect it again"
             except (OSError, ValueError, http.client.HTTPException):
                 problem = "The laptop doesn't answer"
+            problem = problem.replace("laptop", name_of(used))
             with self.changed:
                 if self.link is not used:
                     tries = 0

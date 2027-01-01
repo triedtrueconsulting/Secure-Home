@@ -2,6 +2,7 @@
 
 import json
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,17 +13,26 @@ from pathlib import Path
 from unittest import mock
 
 import test_cameras
-from test_cameras import CamerasTest, FakeProgram
+from test_cameras import CLIP, CamerasTest, FakeProgram
 
 ROOT = Path(__file__).parents[2]
 sys.path[:0] = [str(ROOT / "truenas/station")]
 import cameras
 import center
+import known as nas_known
 import phone_service
 import standby as nas_side
 import supervise
 from secure_home import cameras as pc_cameras
-from secure_home import files, handover, nas_cameras, phones, windows
+from secure_home import (
+    clips_only,
+    files,
+    handover,
+    nas_cameras,
+    phones,
+    standby_known,
+    windows,
+)
 from secure_home import standby as pc_side
 from tapo_bridge import permit
 
@@ -77,6 +87,7 @@ class World(unittest.TestCase):
         self.patch(pc_side, "_save", self.save_link)
         self.patch(pc_side, "what_to_run", lambda: {"cameras": GATE})
         self.patch(pc_side.windows, "host", lambda: {"address": PC})
+        self.patch(pc_side.Sender, "digest", lambda _: None)
         self.patch(pc_side.Standby, "_start", staticmethod(lambda work, *w: work(*w)))
         self.patch(pc_side.Standby, "_run_fetching", staticmethod(self.fetch))
         self.patch(nas_side, "answers_at", lambda *_: self.nas_network)
@@ -449,6 +460,7 @@ class PairingTest(CamerasTest):
         self.patch(files, "on_windows", lambda: True)
         self.patch(files.shutil, "chown", lambda *_, **__: None)
         self.patch(windows, "host", lambda: {"address": "127.0.0.1", "networks": []})
+        self.patch(pc_side.Sender, "digest", lambda _: None)
         self.patch(pc_cameras, "_restart", lambda _: None)
         self.patch(pc_cameras.camera_net, "reserve", lambda _: None)
         self.start()
@@ -458,6 +470,75 @@ class PairingTest(CamerasTest):
     def connect(self) -> None:
         code = self.post("/api/phones/code", {})[1]["code"]
         self.pc.connect({"host": "127.0.0.1", "code": code})
+
+    def test_passes_on_the_names_of_plates_and_faces(self) -> None:
+        base = self.state.parent
+        faces, there = base / "faces", base / "known"
+        for path in ("Ann Lee/a.webp", "Ann Lee/b.webp", "Bo/c.webp", "train/x.webp"):
+            (faces / path).parent.mkdir(parents=True, exist_ok=True)
+            (faces / path).write_bytes(path.encode() * 9000)
+        (faces / "Bo" / ".hidden.webp").write_bytes(b"x")
+        there.mkdir()
+        self.patch(standby_known, "FACES", faces)
+        self.patch(standby_known, "FOLDER", base / "no-incidents")
+        self.patch(nas_known, "KNOWN", there)
+        nas_known.prepare()
+        config = {"lpr": {"known_plates": {"Feed truck": ["KRT4182"]}}}
+        self.patch(windows, "load_frigate", lambda: (None, config))
+        on = {"plates": True, "faces": True}
+        self.patch(windows, "ai", lambda: on)
+        self.connect()
+        link = pc_side.connection()
+
+        def send() -> dict:
+            known = standby_known.what_is_known()
+            standby_known.send(link, known)
+            self.assertEqual(nas_known.digest(), known["digest"])
+            return json.loads((there / "known.json").read_text())
+
+        self.assertEqual(send()["plates"], {"Feed truck": ["KRT4182"]})
+        photos = lambda: sorted(
+            path.relative_to(there / "faces").as_posix()
+            for path in (there / "faces").glob("*/*")
+        )
+        self.assertEqual(photos(), ["Ann Lee/a.webp", "Ann Lee/b.webp", "Bo/c.webp"])
+        self.assertEqual((there / "faces/Bo/c.webp").read_bytes(), b"Bo/c.webp" * 9000)
+        # A photo or person that was deleted is gone there too.
+        (faces / "Ann Lee/a.webp").unlink()
+        shutil.rmtree(faces / "Bo")
+        send()
+        self.assertEqual(photos(), ["Ann Lee/b.webp"])
+        on["faces"] = False
+        self.assertFalse(send()["name_faces"])
+        self.assertEqual(photos(), [])
+
+    def test_refuses_names_that_lead_elsewhere(self) -> None:
+        base = self.state.parent / "known"
+        base.mkdir()
+        self.patch(nas_known, "KNOWN", base)
+        nas_known.prepare()
+        self.connect()
+        link = pc_side.connection()
+        for faces in (
+            {"../x": {"a.webp": 1}},
+            {"..": {"a.webp": 1}},
+            {"a/b": {"a.webp": 1}},
+            {"Ann": {"../a.webp": 1}},
+            {"Ann": {"a.sh": 1}},
+            {str(n): {"a.webp": 1} for n in range(60)},
+        ):
+            with self.subTest(faces), self.assertRaises(nas_cameras.NasError):
+                nas_cameras.ask(
+                    link, "/v1/standby/known", {"faces": faces, "plates": {}}
+                )
+        photo = {"name": "Nobody", "file": "a.webp", "photo": "eA=="}
+        with self.assertRaises(nas_cameras.NasError):
+            nas_cameras.ask(link, "/v1/standby/known", photo)
+        stranger = link | {"token": "x" * 43}
+        with self.assertRaises(nas_cameras.NasError) as refused:
+            nas_cameras.ask(stranger, "/v1/standby/known", {"faces": {}, "plates": {}})
+        self.assertEqual(refused.exception.status, 401)
+        self.assertEqual(list((base / "faces").iterdir()), [])
 
     def test_connects_and_sends_what_to_run(self) -> None:
         self.connect()
@@ -480,6 +561,14 @@ class PairingTest(CamerasTest):
         # A list that a browser changes here would be undone.
         answer, _ = self.control("POST", "/api/cameras/remove", '{"name": "gate"}')
         self.assertEqual(answer.status, 400)
+
+    def test_sends_its_own_clips_while_the_page_shows_those_of_the_pc(self) -> None:
+        self.connect()
+        self.assertEqual(self.center.laptop.who, "Windows PC")
+        stores = {"gate": clips_only.KeepingStore(self.state.parent / "pc-clips")}
+        nas_cameras.fetch_clips(stores, 10**9, 14, pc_side.connection())
+        [clip] = stores["gate"].played.glob("*.mp4")
+        self.assertEqual(clip.read_bytes(), CLIP)
 
     def test_refuses_to_forget_cameras_that_only_the_truenas_has(self) -> None:
         FakeProgram.cameras = {"shed": {"host": "192.168.1.60", "quality": "full"}}

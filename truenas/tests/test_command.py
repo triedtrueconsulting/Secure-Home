@@ -463,11 +463,29 @@ class AppTextTest(unittest.TestCase):
         tunnel = self.services["tunnel"]
         self.assertNotIn("ports", tunnel)
         self.assertNotIn("ports", self.services["station"])
+        self.assertNotIn("ports", self.services["reader"])
         passed = re.search(r"echo '(.*)'", tunnel["entrypoint"][-1])[1]
         self.assertEqual(
             json.loads(passed)["TCP"],
             {str(port): {"TCPForward": f"center:{port}"} for port in ports},
         )
+
+    def test_reading_comes_after_everything_else(self) -> None:
+        """It may use what is left, and can't change a recording."""
+        reader = self.services["reader"]
+        others = [one for name, one in self.services.items() if name != "reader"]
+        self.assertLess(
+            reader["cpu_shares"] * 100, min(o["cpu_shares"] for o in others)
+        )
+        self.assertEqual(reader["oom_score_adj"], 1000)
+        self.assertEqual(reader["mem_limit"], "1g")
+        self.assertIn("recordings:/srv/secure-home:ro", reader["volumes"])
+        self.assertIn("known:/known:ro", reader["volumes"])
+        self.assertNotIn("lease:/lease", reader["volumes"])
+        for name in ("station", "reader"):
+            settings = self.services[name]["environment"]
+            self.assertRegex(settings["PACKAGE_SHA256"], "^[0-9a-f]{64}$")
+            self.assertIn(settings["PACKAGE_SHA256"][:16], settings["PACKAGE"])
 
     def test_has_the_same_code_as_the_repository(self) -> None:
         import base64
