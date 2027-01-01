@@ -65,6 +65,20 @@ settings, phones, incidents and recordings.
 
 The scripts were tried with stand-ins for Windows. Neither has run on a real PC yet.
 
+## If the engine's disk is deleted
+
+The engine is one file, `ext4.vhdx`, in a folder of its own. It holds the cameras, phones,
+alert settings, cases and Frigate's index. Recordings and faces are in the folder for
+recordings. Up to 1.6.0 the engine could be inside that folder, so somebody who moved the
+recordings to another drive and deleted the old folder deleted the engine too.
+
+- The app then says so, and sets the engine up again only after a yes, because the file may
+  still be in the Recycle Bin.
+- It removes what Windows remembers of the old engine only if Windows can't find the file, the
+  drive is there, and the file isn't at the same place on another drive.
+- New engines never go inside the folder for recordings. A note in the engine's folder says
+  what it is.
+
 ## The graphics card
 
 If the PC has an NVIDIA card, the engine finds people and vehicles with it. Windows passes its

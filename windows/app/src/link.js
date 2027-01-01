@@ -13,6 +13,9 @@ const TIME_MS = 60_000;
 const LOOK_MS = 15_000;
 // The engine may be busy for a moment. After this many looks it has stopped answering.
 const MISSED = 6;
+// Something on the PC, such as a VPN that connects, can block the network at any time. Going
+// around it is quicker than a restart, and nothing that is being recorded gets lost.
+const BLOCKED = 3;
 const READY_MS = 180_000;
 const STEADY_MS = 120_000;
 // Where the engine downloads from. It asks whether it can get there, and so does the app.
@@ -196,6 +199,7 @@ class Link extends EventEmitter {
     if (!this.door.place || this.stopped) return;
     const alive = await this.door.alive();
     this.missed = alive ? 0 : this.missed + 1;
+    if (this.missed === BLOCKED) this.#usePipe("it stopped answering");
     if (this.missed >= MISSED) await this.#restart("it stopped answering");
   }
 

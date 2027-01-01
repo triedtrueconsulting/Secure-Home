@@ -3,7 +3,7 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-const ASK = ["inspect", "install", "restart-pc", "retry", "settings", "save-settings", "sign-in", "report", "open-folder", "back"];
+const ASK = ["inspect", "install", "restart-pc", "retry", "replace-engine", "settings", "save-settings", "sign-in", "report", "open-folder", "back"];
 
 contextBridge.exposeInMainWorld("app", {
   ask: (what, ...details) => (ASK.includes(what) ? ipcRenderer.invoke(what, ...details) : Promise.reject(new Error("Unknown request"))),

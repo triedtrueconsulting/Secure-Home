@@ -43,6 +43,18 @@
     <div class="actions"><button id="restart-now">Restart now</button></div>
   </section>
 
+  <section id="lost" hidden>
+    <h1>Secure Home's engine is missing</h1>
+    <p class="error" id="lost-reason"></p>
+    <ol>
+      <li>Look in the Recycle Bin for <b>ext4.vhdx</b> or the folder it was in. If it is there, restore it and choose Try again. Everything is then back.</li>
+      <li>If it is gone, choose Set up again. This downloads several GB. Then add your cameras, phones, alert settings and the link to a TrueNAS again.</li>
+    </ol>
+    <p>Setting up again doesn't touch what is in <b id="lost-storage"></b>. Older recordings there stay as files, but they don't show up in Secure Home and it doesn't delete them when space runs low. Cameras stay on your Wi-Fi, so choose "a camera that is already on your Wi-Fi" and use the same camera password.</p>
+    <p id="lost-saved" role="status"></p>
+    <div class="actions"><button id="lost-retry">Try again</button><button id="replace">Set up again</button><button class="quiet" id="lost-report">Save a report</button></div>
+  </section>
+
   <section id="failed" hidden>
     <h1>Setup stopped</h1>
     <p class="error" id="reason"></p>

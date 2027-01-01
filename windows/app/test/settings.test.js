@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const host = require("../src/host");
-const { Settings, engineFolder, storageProblem, suggestStorage } = require("../src/settings");
+const { Settings, engineFolder, newEngineFolder, storageProblem, suggestStorage } = require("../src/settings");
 const { goodVersion } = require("../src/wsl");
 
 const DRIVES = [{ name: "C:", free: 100e9 }, { name: "D:", free: 900e9 }];
@@ -84,4 +84,13 @@ test("knows which WSL can run the engine", () => {
   assert.equal(goodVersion({ code: 0, output: "WSL version: 2.6.3.0" }), true);
   assert.equal(goodVersion({ code: 0, output: "WSL-Version: 1.2.5.0" }), false);
   assert.equal(goodVersion({ code: 1, output: "Invalid command line option: --version" }), false);
+});
+
+test("the engine gets a folder of its own, outside the recordings", () => {
+  const LOCAL = "C:\\Users\\me\\AppData\\Local\\Secure Home";
+  const drives = (c, e, g) => [{ name: "C:", free: c * 1e9 }, { name: "E:", free: e * 1e9 }, { name: "G:", free: g * 1e9 }];
+  assert.equal(newEngineFolder(drives(200, 90, 90), LOCAL, ["E:"]), `${LOCAL}\\engine`);
+  assert.equal(newEngineFolder(drives(46, 132, 163), LOCAL, ["G:\\Secure-Home\\Engine", "E:\\Secure-Home"]), "G:\\Secure-Home-Engine");
+  assert.equal(newEngineFolder(drives(46, 132, 20), LOCAL, ["G:\\Secure-Home\\Engine", "E:\\Secure-Home"]), "E:\\Secure-Home-Engine");
+  assert.equal(newEngineFolder(drives(46, 50, 50), LOCAL, ["E:"]), "E:\\Secure-Home-Engine");
 });

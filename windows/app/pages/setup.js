@@ -60,9 +60,15 @@ async function work(what, choice) {
   progress("windows");
   showOnly("working");
   try {
-    const { result, text } = await window.app.ask(what, choice);
+    const { result, text, storage } = await window.app.ask(what, choice);
     if (result === "restart") showOnly("restart");
     if (result === "problem") fail(text);
+    if (result === "lost") {
+      $("#lost-reason").textContent = text;
+      $("#lost-storage").textContent = storage;
+      $("#lost-saved").textContent = "";
+      showOnly("lost");
+    }
     if (result === "choice") {
       $("#choice-error").textContent = text;
       showOnly("choose");
@@ -85,9 +91,13 @@ $("#choose").addEventListener("submit", (event) => {
 });
 $("#again").addEventListener("click", look);
 $("#retry").addEventListener("click", look);
+$("#lost-retry").addEventListener("click", look);
+$("#replace").addEventListener("click", () => work("replace-engine"));
 $("#restart-now").addEventListener("click", () => window.app.ask("restart-pc"));
-$("#report").addEventListener("click", async () => {
-  const { text } = await window.app.ask("report");
-  $("#saved").textContent = text;
-});
+for (const [button, note] of [["#report", "#saved"], ["#lost-report", "#lost-saved"]]) {
+  $(button).addEventListener("click", async () => {
+    const { text } = await window.app.ask("report");
+    $(note).textContent = text;
+  });
+}
 look();

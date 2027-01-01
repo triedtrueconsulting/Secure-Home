@@ -8,6 +8,7 @@ const GB = 1e9;
 // Windows itself needs room for updates and its own files.
 const KEEP_FREE_GB = 40;
 const SMALLEST_GB = 20;
+const ENGINE_ROOM_GB = 60;
 const DEFAULTS = {
   setUp: false,
   storage: null, // such as D:\Secure-Home
@@ -68,4 +69,16 @@ function storageProblem(drives, driveName, maxGb, used = 0) {
   return null;
 }
 
-module.exports = { KEEP_FREE_GB, SMALLEST_GB, Settings, engineFolder, largestSize, storageProblem, suggestSize, suggestStorage };
+/**
+ * Where a new engine goes. It is about 25 GB with Frigate, and quickest on the drive Windows is
+ * on. wanted: paths on the drives to try next. Never inside the folder for recordings, which
+ * people delete after moving those to another drive.
+ */
+function newEngineFolder(drives, local, wanted) {
+  const roomy = (name) => drives.some((drive) => drive.name.toUpperCase() === name.toUpperCase() && drive.free > ENGINE_ROOM_GB * GB);
+  if (roomy(local.slice(0, 2))) return path.win32.join(local, "engine");
+  const names = wanted.filter(Boolean).map((one) => one.slice(0, 2));
+  return `${names.find(roomy) ?? names.at(-1)}\\Secure-Home-Engine`;
+}
+
+module.exports = { KEEP_FREE_GB, SMALLEST_GB, Settings, engineFolder, largestSize, newEngineFolder, storageProblem, suggestSize, suggestStorage };

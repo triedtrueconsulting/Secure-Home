@@ -9,6 +9,7 @@ const { Readable, Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 
 const { problems, warnings } = require("./host");
+const { newEngineFolder } = require("./settings");
 
 // Microsoft's own package. This version is known to work on Windows 10, and some later
 // ones did not start there: https://github.com/microsoft/WSL/issues/40696
@@ -19,6 +20,17 @@ const WSL = {
 const RESTART = 3010;
 const DECLINED = 1223;
 const NO_VIRTUALIZATION = "Windows can't start the engine, because virtualization is turned off. Turn on Intel VT-x or AMD SVM in the PC's BIOS, then try again.";
+// What wsl.exe says in every language when the engine's disk file is not where it was
+const NO_DISK = /ERROR_(PATH|FILE)_NOT_FOUND/;
+const DISK = "ext4.vhdx";
+const NOTE = "DO NOT DELETE THIS FOLDER.txt";
+const NOTE_TEXT = [
+  "Secure Home runs from this folder.",
+  "It holds your camera list, connected phones, alert settings and cases.",
+  "If you delete it, Secure Home stops and has to be set up again.",
+  "To move recordings to another drive, use Storage and app settings in Secure Home. This folder stays here.",
+  "",
+].join("\r\n");
 const REASONS = {
   [DECLINED]: "Windows asked for permission and the answer was no. Try again and choose Yes.",
   10: "Windows could not turn on Virtual Machine Platform and Windows Subsystem for Linux. Install all Windows updates, restart the PC and try again.",
@@ -50,10 +62,13 @@ sync
 
 class SetupError extends Error {}
 
+/** The engine's disk file is gone. Setting it up again takes a yes, because the file may be in the Recycle Bin. */
+class EngineLost extends SetupError {}
+
 class Setup {
-  /** parts: { wsl, look, elevate, fetch, uptime }, so that tests can stand in for Windows. */
+  /** parts: { wsl, look, elevate, fetch, uptime, exists }, so that tests can stand in for Windows. */
   constructor({ parts, settings, resources, temporary, local, log }) {
-    Object.assign(this, { parts, settings, resources, temporary, local, log });
+    Object.assign(this, { parts: { exists: fs.existsSync, ...parts }, settings, resources, temporary, local, log });
     this.version = fs.readFileSync(path.join(resources, "engine-version.txt"), "utf8").trim();
   }
 
@@ -63,14 +78,27 @@ class Setup {
     return { pc, problems: problems(pc), warnings: warnings(pc) };
   }
 
-  /** Runs what is left. say(step, percent) reports progress. Returns "ready" or "restart". */
-  async run(say) {
+  /**
+   * Runs what is left. say(step, percent) reports progress. Returns "ready" or "restart".
+   * With replace, an engine whose disk file is gone is set up again. Otherwise that is an EngineLost.
+   */
+  async run(say, { replace = false } = {}) {
     if (await this.#prepareWindows(say) === "restart") return "restart";
     say("engine");
     await this.#clearHalfImport();
-    if (!(await this.parts.wsl.hasEngine())) await this.#importEngine();
+    let known = null;
+    if (await this.parts.wsl.hasEngine()) {
+      known = await this.#askVersion();
+      if (await this.#isLost(known)) {
+        if (!replace) throw new EngineLost(this.#lostText());
+        await this.#forgetEngine();
+        known = null;
+      }
+    }
+    if (!known) await this.#importEngine();
     say("program");
-    await this.#updateProgram();
+    await this.#updateProgram(known);
+    this.#leaveNote();
     this.settings.save({ setUp: true });
     return "ready";
   }
@@ -137,12 +165,62 @@ class Setup {
     if (!this.settings.values.importing) return;
     this.log("The last import did not finish, starting it again");
     if (await this.parts.wsl.hasEngine()) await this.parts.wsl.remove();
-    fs.rmSync(path.join(this.#engineFolder(), "ext4.vhdx"), { force: true });
+    fs.rmSync(path.join(this.#engineFolder(), DISK), { force: true });
     this.settings.save({ importing: false });
   }
 
   #engineFolder() {
     return this.settings.values.engineFolder ?? path.join(this.local, "engine");
+  }
+
+  #askVersion() {
+    const { wsl } = this.parts;
+    return wsl.run(wsl.inside("/bin/cat", "/usr/lib/secure-home/version"), { timeout: 180_000 });
+  }
+
+  /** Whether the engine's disk file is really gone, and not only on a drive that is away or has another letter. */
+  async #isLost({ code, output }) {
+    if (code === 0 || !NO_DISK.test(output)) return false;
+    const ours = path.win32.join(this.#engineFolder(), DISK);
+    const named = /[a-z]:\\[^'"\r\n]*?ext4\.vhdx/i.exec(output)?.[0];
+    for (const file of new Set([named ?? ours, ours])) {
+      const { root } = path.win32.parse(file);
+      if (!this.parts.exists(root)) {
+        throw new SetupError(`Drive ${root.slice(0, 2)} is not there, and Secure Home's engine is on it. Connect or unlock the drive, then try again. Nothing was changed.`);
+      }
+      if (this.parts.exists(file)) return false; // it is there, so something else is wrong
+      const { drives = [] } = await this.parts.look();
+      const moved = drives.map(({ name }) => `${name}\\${file.slice(root.length)}`).find((one) => this.parts.exists(one));
+      if (moved) {
+        throw new SetupError(`Secure Home's engine is now at ${moved}, but it has to be at ${file}. Move it back, or give the drive its old letter in Windows' Disk Management, then try again. Nothing was changed.`);
+      }
+    }
+    this.log("The engine's disk file is gone");
+    return true;
+  }
+
+  #lostText() {
+    return `The file ${path.win32.join(this.#engineFolder(), DISK)} was deleted or moved. Secure Home runs from it, so nothing is being recorded now.`;
+  }
+
+  /** Only called once the disk file is gone. This removes what Windows still remembers of it. */
+  async #forgetEngine() {
+    const { drives = [] } = await this.parts.look();
+    const { code, output } = await this.parts.wsl.remove();
+    this.log(`Removing the engine without a disk ended with ${code}: ${output}`);
+    if (code !== 0) throw new SetupError(`Windows could not remove what is left of the old engine: ${output.slice(-300) || code}`);
+    this.settings.save({ engineFolder: newEngineFolder(drives, this.local, [this.#engineFolder(), this.settings.values.storage]) });
+  }
+
+  /** People clean up their drives, and this folder looks like something left over. */
+  #leaveNote() {
+    const file = path.join(this.#engineFolder(), NOTE);
+    if (fs.existsSync(file)) return;
+    try {
+      fs.writeFileSync(file, NOTE_TEXT);
+    } catch (error) {
+      this.log(`The note in the engine's folder: ${error.message}`);
+    }
   }
 
   async #importEngine() {
@@ -159,11 +237,10 @@ class Setup {
     throw new SetupError(`The engine could not be installed. Windows said: ${output.slice(-300) || code}`);
   }
 
-  async #updateProgram() {
+  async #updateProgram(known) {
     const { wsl } = this.parts;
-    const known = await wsl.run(wsl.inside("/bin/cat", "/usr/lib/secure-home/version"), { timeout: 180_000 });
     // Windows can add warnings of its own, for example about a proxy.
-    if (known.code === 0 && known.output.split(/\r?\n/).includes(this.version)) return;
+    if (known?.code === 0 && known.output.split(/\r?\n/).includes(this.version)) return;
     const input = fs.createReadStream(path.join(this.resources, "payload.tar.gz"));
     const { code, output } = await wsl.run(wsl.inside("/bin/sh", "-c", UNPACK, "unpack", this.version), { input, timeout: 600_000 });
     input.destroy();
@@ -172,4 +249,4 @@ class Setup {
   }
 }
 
-module.exports = { RESTART, Setup, SetupError, UNPACK, WSL };
+module.exports = { EngineLost, RESTART, Setup, SetupError, UNPACK, WSL };
