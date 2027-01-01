@@ -6,7 +6,7 @@ Alerts and video from your own cameras. The recordings stay on your own computer
 
 | File | For |
 |---|---|
-| [Windows installer 1.6.0 (ZIP, about 440 MB)](https://github.com/triedtrueconsulting/secure-home/archive/7447489ef91aaa3cc02ff350f4e481fdeaa2d6fc.zip) | Windows 10 PC, the main computer. Extract it, open `make-windows.bat`, then the installer that it makes. `START-HERE-WINDOWS.txt` in it has the steps. |
+| [Windows installer 1.6.1 (ZIP, about 440 MB)](https://github.com/triedtrueconsulting/secure-home/archive/ce59f3ce4c19b1c36b1dca8cdcc50bd9b0b79443.zip) | Windows 10 PC, the main computer. Extract it, open `make-windows.bat`, then the installer that it makes. `START-HERE-WINDOWS.txt` in it has the steps. |
 | [secure-home.yaml](https://github.com/triedtrueconsulting/secure-home/blob/downloads/secure-home.yaml) | TrueNAS 24.10 or newer, one app for everything: takes over the cameras while the Windows PC is off, or always runs them, reads plates and faces, and shows alerts and video in a browser and on phones. [Guide](truenas/command/README.md) |
 | [secure-home.apk](https://github.com/triedtrueconsulting/secure-home/raw/refs/heads/downloads/secure-home.apk) | Android phone. [Guide](android/README.md) |
 | [All files (ZIP, about 500 MB)](https://github.com/triedtrueconsulting/secure-home/archive/refs/heads/downloads.zip) | Only for a laptop. It also holds the files above, except the one for Windows. Open `START-HERE.txt` in it first. |
