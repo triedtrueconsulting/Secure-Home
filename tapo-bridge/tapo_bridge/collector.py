@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from .camera import CameraBusyError, DownloadError
+from .camera import CameraBusyError, DownloadError, knock
 from .clips import Clip, ClipStore
 from .video import save
 from .watcher import Watcher
@@ -28,6 +28,13 @@ NO_CARD_POLL_MINUTES = 12 * 60
 LISTEN_SECONDS = 1
 # The newest clip can't be from further ahead than this.
 CLOCK_JUMP_SECONDS = 3600
+# A camera that has been silent for this long is tried in a way that wakes it, and then
+# less and less often. One that answers in its sleep is never woken for this.
+SILENT_SECONDS = 120
+KNOCK_MINUTES = (0, 1, 5, 10, 20, 30)
+OFFLINE_KNOCKS = 2
+# After one that never answers in its sleep turned out to be there
+KNOCK_AGAIN_MINUTES = 60
 
 
 class Camera(Protocol):
@@ -53,6 +60,7 @@ class Collector(threading.Thread):
         last_viewed: Callable[[], float | None] = lambda: None,
         max_bytes: int | None = None,
         has_card: Callable[[], bool] = lambda: True,
+        host: str | None = None,
     ) -> None:
         super().__init__(name=f"collect-{name}", daemon=True)
         self.camera_name = name
@@ -76,6 +84,53 @@ class Collector(threading.Thread):
         self._has_card = has_card
         self._max_bytes = max_bytes
         self._last_check: float | None = None
+        self._since = time.monotonic()
+        self._heard_at: float | None = None
+        self._knocks = 0
+        self._knocked_at: float | None = None
+        self._host = host
+
+    def silent_seconds(self) -> float:
+        """How long the camera has not been heard from in any way."""
+        answered = self._watcher.last_answer() if self._watcher else None
+        times = [at for at in (answered, self._heard_at) if at is not None]
+        return time.monotonic() - max(times, default=self._since)
+
+    @property
+    def online(self) -> bool | None:
+        """None while that isn't known yet."""
+        if self._knocks >= OFFLINE_KNOCKS:
+            return False
+        answered = self._watcher.last_answer() if self._watcher else None
+        return True if answered is not None or self._heard_at is not None else None
+
+    def _check_online(self) -> None:
+        if self._host is None:
+            return
+        now = time.monotonic()
+        if self.silent_seconds() < SILENT_SECONDS:
+            if self._knocks >= OFFLINE_KNOCKS:
+                logger.info("%s: the camera is back", self.camera_name)
+                self._last_check = None  # look after it now
+            self._knocks = 0
+            return
+        if self._knocked_at is not None:
+            minutes = KNOCK_MINUTES[min(self._knocks, len(KNOCK_MINUTES) - 1)]
+            if self._heard_at is not None and not self._knocks:
+                minutes = KNOCK_AGAIN_MINUTES
+            if now - self._knocked_at < minutes * 60:
+                return
+        try:
+            knock(self._host, tries=3)
+        except OSError as error:
+            self._knocks += 1
+            if self._knocks == OFFLINE_KNOCKS:
+                logger.warning("%s: the camera is offline: %s", self.camera_name, error)
+        else:
+            self._knocks = 0
+            self._heard_at = time.monotonic()
+        finally:
+            self._knocked_at = time.monotonic()
 
     def run(self) -> None:
         # Start the cursor now, so clips recorded while the first
@@ -86,16 +141,24 @@ class Collector(threading.Thread):
             logger.warning("%s: could not note the time: %s", self.camera_name, error)
         while not self._stopping.is_set():
             now = time.monotonic()
-            if now >= self.next_check(now):
+            # One that is offline gets looked after when it is back. Trying to sign in
+            # until then would only take the time in which it may show up.
+            offline = self._watcher is not None and self.online is False
+            if now >= self.next_check(now) and not offline:
                 self.poll()
                 self._last_check = time.monotonic()
             elif self._watcher:
                 self._look(self._watcher, now)
+                self._check_online()
             now = time.monotonic()
             wait = max(self.next_check(now) - now, 0)
             if self._watcher:
-                hears = self._watcher.hears_traffic()
-                wait = min(wait, LISTEN_SECONDS if hears else self._watch_seconds)
+                # One that is silent in its sleep only answers while it is awake,
+                # which must not be missed.
+                often = self._watcher.hears_traffic() or self._watcher.missed_answer()
+                wait = min(wait, LISTEN_SECONDS if often else self._watch_seconds)
+                if self.online is False:
+                    wait = LISTEN_SECONDS
             self._stopping.wait(wait)
 
     def _look(self, watcher: Watcher, now: float) -> None:
@@ -108,7 +171,11 @@ class Collector(threading.Thread):
 
     def _last_used(self) -> float:
         """When a check or live video last kept the camera awake."""
-        return max(self._last_check, self._last_viewed() or self._last_check)
+        return max(
+            self._last_check,
+            self._last_viewed() or self._last_check,
+            self._knocked_at or self._last_check,
+        )
 
     def next_check(self, now: float) -> float:
         if self._last_check is None:
@@ -157,6 +224,7 @@ class Collector(threading.Thread):
                 self._camera = self._connect()
             found_clips = self._collect(self._camera)
             self.failures = 0
+            self._heard_at = time.monotonic()
             if self._watcher:
                 self._watcher.checked(started, found_clips, CLIP_SETTLE_SECONDS)
             # An open connection keeps the camera awake. It logs in again next time.

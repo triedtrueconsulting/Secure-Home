@@ -22,14 +22,24 @@ function start(t) {
       return child;
     },
     async stop() { this.stopped += 1; },
+    pipe: () => ({ stderr: new PassThrough() }),
   };
   const door = { place: null, up: true, alive: async () => door.up };
   const pc = { address: "192.168.1.20" };
-  const link = new Link(wsl, door, () => ({ ...pc }), () => {});
+  const pipes = [];
+  const parts = {
+    online: async () => pc.online,
+    makePipe() {
+      const pipe = Object.assign(new EventEmitter(), { close() { pipe.closed = true; } });
+      pipes.push(pipe);
+      return pipe;
+    },
+  };
+  const link = new Link(wsl, door, () => ({ address: pc.address }), () => {}, parts);
   const events = [];
   for (const name of ["ready", "lost", "problem"]) link.on(name, () => events.push(name));
   link.start();
-  return { children, wsl, door, pc, link, events };
+  return { children, wsl, door, pc, link, events, pipes };
 }
 const READY = '{"event":"ready","address":"172.20.0.2","port":18790,"key":"k"}\n';
 
@@ -45,6 +55,35 @@ test("tells the engine about the PC and remembers the way in", async (t) => {
   await settle();
   const told = children[0].said.trim().split("\n").map(JSON.parse);
   assert.deepEqual(told.map(({ address }) => address), ["192.168.1.20", "192.168.1.21"]);
+});
+
+test("goes around a network that is blocked", async (t) => {
+  const { children, door, events, pipes } = start(t);
+  door.up = false;
+  children[0].stdout.write(READY);
+  await settle();
+  assert.equal(door.pipe, pipes[0]);
+  assert.deepEqual(events, ["ready"]);
+  pipes[0].emit("close", "it ended");
+  assert.equal(door.pipe, null);
+  t.mock.timers.tick(2000);
+  assert.equal(door.pipe, pipes[1]);
+  children[0].emit("close", 1);
+  assert.equal(pipes[1].closed, true);
+  assert.equal(door.pipe, null);
+});
+
+test("goes around it when only the engine has no internet", async (t) => {
+  const { children, pc, pipes } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  children[0].stdout.write('{"event":"offline"}\n');
+  await settle();
+  assert.equal(pipes.length, 0); // nor has the PC
+  pc.online = true;
+  children[0].stdout.write('{"event":"offline"}\n{"event":"offline"}\n');
+  await settle();
+  assert.equal(pipes.length, 1);
 });
 
 test("connects again, waiting longer each time", async (t) => {

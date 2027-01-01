@@ -90,14 +90,13 @@ function heatChart(title, points, now, lines) {
   });
 }
 
-function weather({ camera: [coldest, hottest], charge: [freezing], room: [cold, hot] }, nas) {
+function weather({ camera: [coldest, hottest], charge: [freezing], room }) {
   const rows = [
     [`Below ${degrees(freezing)}`, "The camera works, but its battery can't charge, not even from the solar panel."],
     [`Below ${degrees(coldest)}`, "The camera may switch off until it warms up."],
     [`Above ${degrees(hottest)}`, "The battery stops charging and the camera may switch off. Shade helps."],
-    // Those are for the laptop. A TrueNAS watches its own temperature.
-    ...nas ? [] : [[`Room below ${degrees(cold)} or above ${degrees(hot)}`, "Outside what Asus gives for its laptops. Keep the computer indoors and its vents free."]],
-  ];
+    room && [`Room below ${degrees(room[0])} or above ${degrees(room[1])}`, "Outside what Asus gives for its laptops. Keep the computer indoors and its vents free."],
+  ].filter(Boolean);
   return make("section", {},
     make("h2", { textContent: "Cold and heat" }),
     make("table", { className: "notes" }, make("tbody", {}, ...rows.map((cells) =>
@@ -109,7 +108,7 @@ function group(title, rows, ...more) {
   return make("section", {}, make("h2", { textContent: title }), checkList(rows), ...more);
 }
 
-export function drawHealth(root, { time, cameras, computer, copies = [], history, processor, limits }, nas) {
+export function drawHealth(root, { time, cameras, computer, copies = [], history, processor, limits }) {
   if (!time) {
     root.replaceChildren(make("h1", { textContent: "Health" }), make("p", { className: "hint", textContent: "Checking. This takes about a minute after a start." }));
     return;
@@ -134,5 +133,5 @@ export function drawHealth(root, { time, cameras, computer, copies = [], history
   root.replaceChildren(heading, make("div", { className: "health" }, ...boxes,
     group("This computer", computer, heatChart("Processor temperature", processor, time, [])),
     copies.length ? group("Copies on the TrueNAS", copies) : "",
-    weather(limits, nas)));
+    weather(limits)));
 }

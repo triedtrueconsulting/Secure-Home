@@ -154,7 +154,7 @@ function reveal(selector) {
 /** Where a camera is added, with the first way open. */
 async function addCamera() {
   const loaded = reveal("#add");
-  $(status?.windows || status?.nas ? "#new-camera" : "#first-setup").open = true;
+  $(status?.nas ? "#new-camera" : "#first-setup").open = true;
   $("#add").scrollIntoView({ block: "start" });
   await loaded;
   $("#add").scrollIntoView({ block: "start" }); // the list above has grown
@@ -277,7 +277,7 @@ async function showHealth() {
   if (status.time - healthAt < HEALTH_SECONDS) return;
   drawHealth ??= (await import("/health.js")).drawHealth;
   const health = await get("/api/health");
-  if (changed("health", health)) drawHealth($("#health"), health, status.nas);
+  if (changed("health", health)) drawHealth($("#health"), health);
   healthAt = health.time ? status.time : 0;
 }
 
@@ -572,16 +572,17 @@ function showTapo(cameras, { cameras: quality, light_video: light }) {
   if ($("#tapo").contains(document.activeElement) && document.activeElement.matches("select")) return;
   if (!changed("tapo", cameras, quality)) return;
   $("#tapo").replaceChildren(...(cameras.length ? cameras.map(([name, host]) => {
-    const { battery, failures } = quality[name] ?? {};
-    const state = failures ? "Not reached" : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
+    const { battery, failures, online } = quality[name] ?? {};
+    const bad = failures || online === false;
+    const state = online === false ? "Offline" : failures ? "Not reached" : battery == null ? "Not checked yet" : `Connected, battery ${battery}%`;
     return make("div", { className: "camera-row" },
       make("div", { className: "who" },
         make("b", { textContent: capital(readable(name)) }),
-        make("span", { className: `state ${failures ? "bad" : battery == null ? "" : "good"}`, textContent: state }),
+        make("span", { className: `state ${bad ? "bad" : battery == null ? "" : "good"}`, textContent: state }),
         make("small", { textContent: host })),
       qualityChoice(name, quality[name] ?? { quality: "full" }),
       removeButton(readable(name), () => post("/api/cameras/remove", { name })),
-      failures ? make("p", { className: "hint", textContent: "Open it in the Tapo app to wake it. Check that Third-Party Compatibility is on there, and that the Tapo account password is right. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
+      bad ? make("p", { className: "hint", textContent: online === false ? "Secure-Home keeps trying, and goes on by itself when the camera is back. Check that it is charged and near the router or Wi-Fi extender." : "Walk past it to wake it, and check its password. If it was set up with the Tapo app, Third-Party Compatibility has to be on there. To try again right away, press Remove and add the camera again. Its clips stay." }) : null);
   }) : [make("p", { className: "hint", textContent: "None yet. Add the first one below." })]));
 }
 
@@ -659,8 +660,8 @@ async function findCameras() {
 
 const FIRST_STEPS = {
   searching: "Looking for Wi-Fi networks. This takes about 20 seconds.",
-  asking: "Joining the camera's own Wi-Fi. This takes up to a minute.",
-  sending: "Giving the camera your Wi-Fi. This takes up to a minute.",
+  asking: "Joining the camera's own Wi-Fi. This takes up to 2 minutes.",
+  sending: "Giving the camera your Wi-Fi. This takes up to 2 minutes.",
   waiting: "Waiting for the camera on your Wi-Fi. This takes up to 2 minutes.",
   claiming: "Giving the camera its password.",
 };
@@ -677,7 +678,7 @@ async function showFirstSetup() {
   $("#first-state").textContent = busy ? FIRST_STEPS[step]
     : done ? `${done.name} is set up at ${done.address}. The list above shows when it is connected.${done.motion ? "" : " It did not turn on motion detection."}`
       : searched && !found.some(({ likely }) => likely) ? "No network has the usual name of a new camera. Its light has to blink red and green. If it does, its network may have another name: turn the camera off, search, turn it on and search again. The new one is marked." : "";
-  $("#first-problem").textContent = !busy && problem ? `${problem}. If it doesn't work, use the steps with the Tapo app below.` : "";
+  $("#first-problem").textContent = !busy && problem ? `${problem}.${status?.windows ? "" : " If it doesn't work, use the steps with the Tapo app below."}` : "";
   $("#first-finish").hidden = busy || !unfinished;
   $("#first-refused").hidden = busy || !refused;
   fillTable("#first-found", busy ? [] : found.map(({ name, signal, bssid, open, near, likely }) => [
@@ -702,9 +703,11 @@ async function showFirstSetup() {
     form.elements.target.replaceChildren(...targets.map(({ kind, name }) =>
       new Option({ router: `${name} (your router, may not work if hidden)`, other: "Your router (type its Wi-Fi name)" }[kind] ?? `${name} (this laptop)`, kind)));
   }
+  const own = targets.find((target) => target.own)?.own;
+  if (own && !form.elements.ssid.value) form.elements.ssid.value = own;
   showTarget();
   form.dataset.camera = asked ?? "";
-  $("#first-router-hint").hidden = targets.some(({ kind }) => kind !== "cameras");
+  $("#first-router-hint").hidden = Boolean(status?.windows) || targets.some(({ kind }) => kind !== "cameras");
   form.elements.password.required = !saved;
   for (const part of ["#first-password", "#first-password-hint"]) $(part).hidden = saved;
 }

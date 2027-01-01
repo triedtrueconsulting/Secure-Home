@@ -14,7 +14,8 @@ logger = logging.getLogger(__name__)
 
 BRIDGE = "http://127.0.0.1:8710"
 # The bridge answers once the camera is awake and has sent its first picture.
-ANSWER_SECONDS = 30
+# A camera behind a weak Wi-Fi extender can need several tries to wake up.
+ANSWER_SECONDS = 60
 CHUNK = 64 * 1024
 
 # The video is only repacked, not converted, so it takes almost no processor time.

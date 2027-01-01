@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 import logging
+import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -30,6 +32,15 @@ DISCONNECTED = "disconnected"
 # The speaker of a C425 swallows more than the first second, according to pytapo.
 SPEAKER_WARM_UP_SECONDS = 2
 STOP_CHECK_SECONDS = 0.1
+# Only a connection to the control port wakes a sleeping camera. The video port does
+# not even answer until then, and the camera sleeps again seconds after the last use.
+CONTROL_PORT = 443
+KNOCK_TRIES = 4
+KNOCK_SECONDS = 4
+SIGNED_IN_SECONDS = 10
+# The video port can open a moment after the camera woke up.
+VIDEO_PORT_TRIES = 6
+VIDEO_PORT_PAUSE_SECONDS = 1
 
 
 class DownloadError(Exception):
@@ -42,6 +53,37 @@ class CameraBusyError(Exception):
 
 class OldLoginError(Exception):
     """Something at the camera's address asked for the login that gives away too much."""
+
+
+def knock(host: str, tries: int = KNOCK_TRIES) -> None:
+    """Wake the camera, or raise OSError if nothing answers at its address.
+
+    Being connected is not enough. In the Windows app, something in between can take
+    the connection before it has reached the camera.
+    """
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    for number in range(1, tries + 1):
+        # Longer each time, for a slow camera behind a weak Wi-Fi extender
+        seconds = KNOCK_SECONDS + 2 * (number - 1)
+        try:
+            with (
+                socket.create_connection((host, CONTROL_PORT), seconds) as plain,
+                context.wrap_socket(plain),
+            ):
+                return
+        except (ssl.SSLEOFError, ssl.SSLZeroReturnError):
+            # Taken and dropped again without a word: that was not the camera.
+            if number == tries:
+                raise
+            time.sleep(1)
+        except ssl.SSLError:
+            return  # it answered, and only wants older encryption than this one
+        except OSError:
+            if number == tries:
+                raise
+            time.sleep(1)
 
 
 _offers_safe_login = pyTapo._isSecureConnection
@@ -84,8 +126,22 @@ class TapoCamera:
         # Battery models have no separate camera account. They take "admin"
         # and the password of the Tapo account that owns them.
         self._tapo = Tapo(host, "admin", password, cloudPassword=password)
+        self._signed_in_at: float | None = time.monotonic()
         self._searched_to: date | None = None
         self._clock_error = 0
+
+    @classmethod
+    def reach(cls, host: str, password: str) -> "TapoCamera":
+        """Wake it first: pytapo takes a camera that sleeps for an older kind."""
+        knock(host)
+        return cls(host, password)
+
+    def wake(self) -> None:
+        """Sign in again, which wakes the camera, unless that was only just done."""
+        at = self._signed_in_at
+        if at is None or time.monotonic() - at > SIGNED_IN_SECONDS:
+            self._tapo.getBasicInfo()
+            self._signed_in_at = time.monotonic()
 
     def battery_percent(self) -> int | None:
         value = find_value(self._tapo.getBasicInfo(), "battery_percent")
@@ -189,9 +245,28 @@ class TapoCamera:
 
         A small picture gives the camera less to send, which saves its battery.
         """
-        # This may ask the camera something, which cannot be done inside asyncio.run.
-        session = self._tapo.getMediaSession(StreamType.Stream)
-        asyncio.run(self._live(session, write, seconds, small))
+        self.wake()
+        received = False
+
+        def pass_on(chunk: bytes) -> None:
+            nonlocal received
+            received = True
+            write(chunk)
+
+        for left in reversed(range(VIDEO_PORT_TRIES)):
+            try:
+                # This may ask the camera something, which can't be done inside
+                # asyncio.run.
+                session = self._tapo.getMediaSession(StreamType.Stream)
+                return asyncio.run(self._live(session, pass_on, seconds, small))
+            except (
+                ConnectionRefusedError,
+                ConnectionResetError,
+                asyncio.IncompleteReadError,
+            ):
+                if received or not left:
+                    raise
+                time.sleep(VIDEO_PORT_PAUSE_SECONDS)
 
     async def _live(
         self,
@@ -283,4 +358,5 @@ class TapoCamera:
             playing.result()  # raises what went wrong, if anything
 
     def close(self) -> None:
+        self._signed_in_at = None
         self._tapo.close()

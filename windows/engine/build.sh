@@ -98,7 +98,7 @@ make_payload() {
   sed -i -e '/^\[Install\]/,$d' -e '/^\[Unit\]/a ConditionPathExists=/etc/secure-home/ready' \
     "$payload"/etc/systemd/system/secure-home-*.service
   cp "$repo/usb-os/rootfs/usr/local/sbin/secure-home-mode" "$payload/usr/local/sbin/"
-  chmod +x "$payload"/usr/local/sbin/* "$payload/usr/lib/secure-home/link"
+  chmod +x "$payload"/usr/local/sbin/* "$payload"/usr/lib/secure-home/{link,pipe}
   cp -r "$repo/usb-os/secure_home" "$repo/tapo-bridge/tapo_bridge" "$payload/usr/lib/secure-home/"
 
   # The bridge's own packages, made with the same Python they will run on

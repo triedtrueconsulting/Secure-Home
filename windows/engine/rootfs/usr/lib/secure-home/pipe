@@ -1,0 +1,5 @@
+#!/bin/sh
+# Started by the Windows program if its network to this system is blocked.
+# See secure_home/windows_pipe.py.
+cd /usr/lib/secure-home || exit 1
+exec python3 -m secure_home.windows_pipe

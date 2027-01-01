@@ -1,11 +1,12 @@
-"""Set up a new Tapo camera from the laptop, without the Tapo app.
+"""Set up a new Tapo camera from this computer, without the Tapo app.
 
 A new camera makes an open Wi-Fi of its own, such as Tapo_Cam_12AB. The USB adapter that
 otherwise listens for devices joins it for a moment, so the camera Wi-Fi and the
 connection to the router stay as they are. The page lists every network in range, because
 a C410 may use another name. Only an open one that somebody chose is joined, and it gets
 the owner's Wi-Fi only after it answered like a new camera. Afterwards the adapter
-listens again.
+listens again. In the Windows app, the PC's own Wi-Fi does the same: see
+windows_wifi.py.
 
 What the camera answers comes from tapo_bridge.first_setup. Nobody has tried any of this
 on a real C410, so what was seen is kept for whoever has to find out why it failed.
@@ -22,7 +23,15 @@ import time
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from . import camera_net, cameras, files, router_wifi, wifi_watch, windows
+from . import (
+    camera_net,
+    cameras,
+    files,
+    router_wifi,
+    wifi_watch,
+    windows,
+    windows_wifi,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +72,8 @@ def _run(*command: str, seconds: float = 60) -> subprocess.CompletedProcess[str]
 
 
 def adapter() -> str:
+    if files.on_windows():
+        return "PC"  # whether it has one shows when the app searches with it
     try:
         found = wifi_watch.find_adapter(files.load_settings()["wifi"]["adapter"])
     except OSError:
@@ -99,6 +110,9 @@ table inet secure_home_first_setup {{
 def borrowed() -> Iterator[str]:
     """The listening adapter, as one that can join a network."""
     card = adapter()
+    if files.on_windows():
+        yield card
+        return
     files.write_text(BORROWED, card)
     try:
         _run("systemctl", "stop", LISTENER)
@@ -120,6 +134,9 @@ def borrowed() -> Iterator[str]:
 
 def give_back() -> None:
     """Let the adapter listen again. Also after a restart in the middle."""
+    if files.on_windows():
+        windows_wifi.give_back()
+        return
     if not BORROWED.exists():
         return
     card = BORROWED.read_text().strip()
@@ -148,6 +165,13 @@ def _nearest(networks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(kept.values(), key=lambda one: (not one["likely"], -one["signal"]))
 
 
+def _rated(one: dict[str, Any]) -> dict[str, Any]:
+    return one | {
+        "near": one["signal"] >= MIN_SIGNAL,
+        "likely": one["open"] and bool(NAME.fullmatch(one["name"])),
+    }
+
+
 def read_scan(listing: str) -> list[dict[str, Any]]:
     """All networks in range. "likely" is an open one with the name of a new camera."""
     found = []
@@ -163,13 +187,13 @@ def read_scan(listing: str) -> list[dict[str, Any]]:
             "bssid": part[:17],
             "open": not (locked or "\tRSN:" in part or "\tWPA:" in part),
         }
-        one["near"] = one["signal"] >= MIN_SIGNAL
-        one["likely"] = one["open"] and bool(NAME.fullmatch(one["name"]))
-        found.append(one)
+        found.append(_rated(one))
     return _nearest(found)
 
 
 def search(card: str) -> list[dict[str, Any]]:
+    if files.on_windows():
+        return _nearest(map(_rated, windows_wifi.scan()))
     frequencies = [str(2407 + 5 * channel) for channel in range(1, 14)]
     found: dict[str, dict[str, Any]] = {}
     worked = False
@@ -191,6 +215,10 @@ def search(card: str) -> list[dict[str, Any]]:
 @contextlib.contextmanager
 def joined(card: str, name: str, bssid: str) -> Iterator[str]:
     """On the camera's own network. Gives the camera's address."""
+    if files.on_windows():
+        with windows_wifi.joined(name, bssid) as host:
+            yield host
+        return
     _run("nmcli", "device", "set", card, "managed", "yes")
     _run("nmcli", "connection", "delete", CONNECTION)
     added = _run(
@@ -270,6 +298,8 @@ def tool(**order: Any) -> dict[str, Any]:
 
 def targets() -> list[dict[str, Any]]:
     """The networks that a camera can move to, without their passwords."""
+    if files.on_windows():
+        return [{"kind": "other", "name": None, "own": windows_wifi.own_network()}]
     found: list[dict[str, Any]] = []
     router = router_wifi.load()
     if router and router.get("worked"):
@@ -342,8 +372,8 @@ class FirstSetup:
                     )
                 if not one["near"]:
                     raise FirstSetupError(
-                        "That camera is too far away. Put yours beside this laptop and "
-                        "search again"
+                        f"That camera is too far away. Put yours beside this "
+                        f"{files.computer()} and search again"
                     )
                 return one
         raise FirstSetupError("Search for the camera again")
@@ -465,7 +495,11 @@ class FirstSetup:
         with borrowed() as card:
             if kind != "cameras":
                 # The camera can't see a hidden name, so it is told the transmitter.
-                bssid = router_wifi.find_transmitter(card, target["ssid"])
+                bssid = (
+                    windows_wifi.find_transmitter(target["ssid"])
+                    if files.on_windows()
+                    else router_wifi.find_transmitter(card, target["ssid"])
+                )
                 if bssid is None:
                     raise FirstSetupError(NO_ROUTER)
                 target = target | {"bssid": bssid}
@@ -489,7 +523,8 @@ class FirstSetup:
                 None  # it is in the list, so there is nothing to go on with
             )
             raise FirstSetupError(
-                "The camera was added, but recording did not start. Restart this laptop"
+                "The camera was added, but recording did not start. Restart this "
+                f"{files.computer()}"
             ) from None
         self._unfinished = None
         self._note({"camera": camera["name"], "done": done})
@@ -525,14 +560,16 @@ class FirstSetup:
                     return new[0]
             else:
                 with contextlib.suppress(ValueError):  # the search did not work
-                    for one in windows.find_cameras(router_wifi.home_networks()):
+                    for one in windows.find_cameras(
+                        None if files.on_windows() else router_wifi.home_networks()
+                    ):
                         number = re.sub(r"[^0-9a-f]", "", (one["id"] or "").lower())
                         if number.endswith(ends):
                             return one["address"]
             time.sleep(3)
         raise FirstSetupError(
             "The camera took the Wi-Fi's name and password, but did not turn up there. "
-            "Leave it on beside this laptop, and press Go on"
+            f"Leave it on beside this {files.computer()}, and press Go on"
         )
 
 

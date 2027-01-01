@@ -73,6 +73,7 @@ def camera_health() -> dict[str, dict[str, Any]]:
         name: {
             "battery": camera.get("battery"),
             "failures": camera.get("failed_checks_in_a_row", 0),
+            "online": camera.get("online"),
             "warnings": camera.get("warnings") or [],
             "recording": camera.get("recording"),
         }

@@ -41,7 +41,11 @@ class TestPlayer(unittest.TestCase):
         self.server = BridgeServer(
             ("127.0.0.1", 0),
             {"barn": self.player},
-            {"barn": SimpleNamespace(battery=71, failures=0)},
+            {
+                "barn": SimpleNamespace(
+                    battery=71, failures=0, online=True, silent_seconds=lambda: 30
+                )
+            },
             {"barn": self.store},
             {"barn": Caretaker("barn", {})},
             {},
@@ -166,6 +170,10 @@ class TestPlayer(unittest.TestCase):
                         "battery": 71,
                         "clips_waiting": 0,
                         "failed_checks_in_a_row": 0,
+                        "online": True,
+                        "silent_minutes": 0,
+                        "video_problem": None,
+                        "video_failures": 0,
                         "warnings": [],
                         "camera": {},
                         "camera_checked_minutes_ago": None,

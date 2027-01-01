@@ -19,6 +19,12 @@ QUIET_ASK_SECONDS = 30
 # this long without, count as waking up. Both are guesses until tried on a camera.
 BURST_PACKETS = 15
 BURST_QUIET_SECONDS = 60
+# Some cameras may not answer in their sleep. After this many questions without an
+# answer, one that says it is awake has just woken up, or came back.
+SILENT_ASKS = 3
+# Such a camera may still see something after its first recording. A camera that is
+# always awake looks the same after it was cut off, and must not record for ever.
+SILENT_MOTION_SECONDS = 600
 
 
 class Watcher:
@@ -50,6 +56,18 @@ class Watcher:
         self._asked_at: float | None = None
         self._sleeping = False
         self._burst_at: float | None = None
+        self._silent_asks = 0
+        self._last_alarm: int | None = None
+        self._spoke_up_at: float | None = None
+
+    def last_answer(self) -> float | None:
+        return self._last_answer
+
+    def missed_answer(self) -> bool:
+        return self._silent_asks > 0
+
+    def is_silent(self) -> bool:
+        return self._silent_asks >= SILENT_ASKS
 
     def works(self, now: float) -> bool:
         """Whether the camera can be relied on to show when it wakes up."""
@@ -77,9 +95,20 @@ class Watcher:
         # Our question and its answer are traffic too.
         self._new_packets()
         if status is None:
+            self._silent_asks += 1
+            if self.is_silent():
+                self._asleep_at = now  # as far as anyone can tell
+                if self.in_motion:
+                    self.in_motion = False
+                    self.motion_ended = now
             self._look_at_traffic(now, last_used, new_packets)
             return
         self._last_answer = now
+        was_silent = self.is_silent()
+        self._silent_asks = 0
+        if was_silent:
+            self._spoke_up_at = now
+        alarm_before, self._last_alarm = self._last_alarm, status.last_alarm
         self._sleeping = status.sleeping
         if status.battery is not None:
             self.battery = status.battery
@@ -87,16 +116,29 @@ class Watcher:
 
         if status.sleeping:
             self._seen_asleep = True
-            self._asleep_at = now
+            slept_before, self._asleep_at = self._asleep_at, now
             if self.in_motion:
                 self.in_motion = False
                 self.motion_ended = now
-        elif self.works(now) and not self._awake_for_us(now, last_used):
+            elif (
+                None not in (alarm_before, status.last_alarm, slept_before)
+                and status.last_alarm > alarm_before
+                and (last_used is None or last_used < slept_before)
+            ):
+                logger.info("%s: camera woke up and slept again", self.camera_name)
+                self._tell(now)
+        elif (self.works(now) or self._just_spoke_up(now)) and not self._awake_for_us(
+            now, last_used
+        ):
             if not self.in_motion:
                 logger.info("%s: camera woke up", self.camera_name)
             elif last_used is None or last_used <= self._told_at:
                 return  # still the same motion, already dealt with
             self._tell(now)
+
+    def _just_spoke_up(self, now: float) -> bool:
+        at = self._spoke_up_at
+        return at is not None and now - at < SILENT_MOTION_SECONDS
 
     def _tell(self, now: float) -> None:
         self._told_at = now

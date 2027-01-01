@@ -23,6 +23,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -35,10 +36,17 @@ PLACES = {
     b"control": ("127.0.0.1", 8080),
     b"frigate": ("127.0.0.1", 5000),
     b"phones": ("127.0.0.1", 8790),
+    # Waits there until this system asks a new camera something. See windows_wifi.py
+    b"camera": ("127.0.0.1", 18791),
 }
 # The only port the firewall opens, in windows/engine/rootfs/etc/nftables.conf
 PORT = 18790
 KEY_SECONDS = 5
+# Where Frigate is downloaded from. windows/app/src/link.js asks the same for Windows.
+OUTSIDE = ("ghcr.io", 443)
+OUTSIDE_SECONDS = 5
+AGAIN_SECONDS = 600
+SOON_SECONDS = 30
 CHUNK = 256 * 1024
 # A clock that is off by less than this is not worth a jump.
 CLOCK_SECONDS = 1.0
@@ -200,6 +208,24 @@ def own_address() -> str:
         return probe.getsockname()[0]
 
 
+def gets_out() -> bool:
+    """Whether the internet can be reached. Frigate is downloaded from there."""
+    try:
+        with socket.create_connection(OUTSIDE, OUTSIDE_SECONDS):
+            return True
+    except OSError:
+        return False
+
+
+def watch_internet() -> None:
+    """Tell the app each time it can't. A VPN or a firewall in Windows may block it."""
+    while True:
+        worked = gets_out()
+        if not worked:
+            say(event="offline")
+        time.sleep(AGAIN_SECONDS if worked else SOON_SECONDS)
+
+
 def say(**what: Any) -> None:
     print(json.dumps(what), flush=True)
 
@@ -237,9 +263,15 @@ async def run() -> None:
         if server is None and windows.host():
             await asyncio.to_thread(first_start)
             await asyncio.to_thread(update_settings)
-            server = await asyncio.start_server(Door(key).enter, own_address(), PORT)
-            place = server.sockets[0].getsockname()
-            say(event="ready", address=place[0], port=place[1], key=key)
+            try:
+                address = own_address()
+            except OSError:  # Windows gave this system no network
+                address = None
+            server = await asyncio.start_server(
+                Door(key).enter, address or "127.0.0.1", PORT
+            )
+            say(event="ready", address=address, port=PORT, key=key)
+            threading.Thread(target=watch_internet, daemon=True).start()
 
 
 def main() -> None:

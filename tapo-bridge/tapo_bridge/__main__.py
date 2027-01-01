@@ -29,6 +29,9 @@ from .watcher import Watcher
 logger = logging.getLogger(__name__)
 
 PORT = 8710
+# No use of a camera takes this long. Live video ends after 2 minutes.
+STUCK_SECONDS = 900
+STUCK_LOOK_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,7 @@ class CameraParts:
     collector: Collector
     speaker: Speaker
     transfers: Transfers
+    camera: SharedCamera
 
 
 def set_up_camera(
@@ -52,7 +56,7 @@ def set_up_camera(
     host = config.cameras[name]
     caretaker = Caretaker(name, config.settings[name])
     # One login per camera: the collector and live video take turns on it.
-    camera = SharedCamera(partial(TapoCamera, host, password), caretaker)
+    camera = SharedCamera(partial(TapoCamera.reach, host, password), caretaker)
     live_view = LiveView(
         camera,
         config.min_battery,
@@ -93,9 +97,12 @@ def set_up_camera(
         last_viewed=camera.last_viewed,
         max_bytes=config.max_bytes_per_camera,
         has_card=camera.has_card,
+        host=host,
     )
     speaker = Speaker(camera, config.min_battery)
-    return CameraParts(caretaker, live_view, collector, speaker, camera.transfers)
+    return CameraParts(
+        caretaker, live_view, collector, speaker, camera.transfers, camera
+    )
 
 
 def make_server(
@@ -161,7 +168,13 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     logger.info("Serving %s on port %s", ", ".join(players), PORT)
 
-    stopping.wait()
+    while not stopping.wait(STUCK_LOOK_SECONDS):
+        for name, one in parts.items():
+            if one.camera.stuck_seconds() > STUCK_SECONDS:
+                # Everything else for this camera waits for it, and would for ever.
+                logger.error("%s: a connection hangs, starting over", name)
+                logging.shutdown()
+                os._exit(1)  # systemd or Docker starts the bridge again
     for player in players.values():
         player.join(timeout=10)
 

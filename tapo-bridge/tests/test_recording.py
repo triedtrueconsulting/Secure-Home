@@ -242,10 +242,11 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(self.failed, [])
 
     def test_says_when_a_recording_did_not_work_after_all(self):
-        self.fail_with((OSError("gone"), 0), (OSError("gone"), 0))
+        self.fail_with(*[(OSError("gone"), 0)] * live.MAX_TRIES)
         self.view.record()
         self.wait_until(lambda: self.failed)
         self.assertEqual(self.failed, ["The camera sent no live video"])
+        self.assertEqual((self.view.problem, self.view.failures), ("gone", 1))
         self.assertEqual(self.store.pending_clips(), [])
 
     def test_a_wrong_password_is_not_tried_twice(self):

@@ -375,6 +375,7 @@ class ControlTest(unittest.TestCase):
                         "recording": None,
                         "battery": None,
                         "failures": 0,
+                        "online": None,
                     }
                 },
                 "light_video": None,
