@@ -6,7 +6,7 @@ const FROZEN_SECONDS = 6;
 const SEEN = "seen-alert";
 
 /** What this page gets the alerts and pictures from. */
-const source = () => (state?.here ? "camera program" : "laptop");
+const source = () => (state?.here ? "camera program" : state?.pc ? "Windows PC" : "laptop");
 let state = null;
 let events = null;
 let live = null;
@@ -210,7 +210,7 @@ function draw(newest) {
 
   document.body.classList.toggle("silent", state.silent);
   $("#silent").hidden = !state.silent;
-  $("#link").textContent = state.connected ? (state.here ? "This TrueNAS runs the cameras" : "Connected to the laptop")
+  $("#link").textContent = state.connected ? (state.here ? "This TrueNAS runs the cameras" : `Connected to the ${source()}`)
     : `${state.problem ?? `Connecting to the ${source()}`}${state.problem ? `, last heard at ${when(state.heard)}` : ""}`;
   if (state.gone) {
     showTrouble(`The ${source()} stopped answering`, `Last heard at ${when(state.heard)}. The pictures below are old, and no camera alerts arrive until it is back.`);
@@ -273,7 +273,7 @@ function drawWall() {
     if (!names.length) {
       wall.append(make("p", { className: "hint", textContent: state.here
         ? "No cameras yet. Connect each one to your router's Wi-Fi with the Tapo app first. Then open the control center and choose Add a camera. It shows every step."
-        : "No cameras yet. Add them on the laptop, and they appear here by themselves." }));
+        : `No cameras yet. Add them on the ${source()}, and they appear here by themselves.` }));
     }
   }
   const alerting = new Set(state.alerts.filter(isOpen).map((alert) => alert.camera));
@@ -519,12 +519,22 @@ const STATIONS = {
   ready: "This TrueNAS runs them. No other computer has to stay on.",
 };
 
-function drawStation({ on, state: now, problem, rival, port }) {
+function drawStation({ on, state: now, problem, rival, port, standby }) {
   const box = $("#station");
   box.querySelector("p").textContent = problem ? `${problem}.` : STATIONS[now] ?? "The camera program is starting.";
+  if (standby && on && !problem) {
+    box.querySelector("p").textContent = standby.mine
+      ? `The Windows PC at ${standby.address} is offline, so this TrueNAS runs them until it is back.`
+      : now === "ready"
+        ? `The Windows PC at ${standby.address} runs them. This TrueNAS takes over by itself when the PC goes offline.`
+        : `The Windows PC at ${standby.address} runs them. ${STATIONS[now] ?? ""} After that, it can take over.`;
+    if (standby.problem) box.querySelector("p").textContent += ` ${standby.problem}.`;
+  }
+  box.querySelector(".pc").hidden = Boolean(standby);
+  box.querySelector("details").hidden = Boolean(standby);
   box.querySelector(".off").hidden = on;
   box.querySelector(".on").hidden = !on;
-  box.querySelector(".here").textContent = location.hostname;
+  for (const place of box.querySelectorAll(".here")) place.textContent = location.hostname;
   box.querySelector(".on a").href = `https://${location.hostname}:${port}/`;
   if (rival) box.querySelector("p").textContent += " But the laptop also connects to its cameras, so both lose the connection again and again. Let it hand them over, as below.";
   if (rival) box.querySelector("details").open = true;

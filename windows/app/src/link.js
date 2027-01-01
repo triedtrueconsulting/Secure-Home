@@ -18,6 +18,8 @@ const STEADY_MS = 120_000;
 // Where the engine downloads from. It asks whether it can get there, and so does the app.
 const OUTSIDE = { host: "ghcr.io", port: 443 };
 const OUTSIDE_MS = 8000;
+// The engine gives this much to the TrueNAS, so that it takes over the cameras at once.
+const LEAVE_MS = 4000;
 
 /** Whether Windows itself has internet. */
 function online() {
@@ -40,6 +42,7 @@ class Link extends EventEmitter {
     this.wait = FIRST_WAIT_MS;
     this.missed = 0;
     this.sent = null;
+    this.leaving = false;
   }
 
   start() {
@@ -47,7 +50,7 @@ class Link extends EventEmitter {
     this.stopped = false;
     this.#connect();
     this.timers = [
-      setInterval(() => this.#say({ time: Date.now() / 1000 }), TIME_MS),
+      setInterval(() => { if (!this.leaving) this.#say({ time: Date.now() / 1000 }); }, TIME_MS),
       setInterval(() => this.#look(), LOOK_MS),
     ];
   }
@@ -55,18 +58,36 @@ class Link extends EventEmitter {
   /** Say what has changed on the PC, if anything did. */
   update() {
     const now = this.describe();
-    if (JSON.stringify(now) === this.sent) return;
+    if (this.leaving || JSON.stringify(now) === this.sent) return;
     this.sent = JSON.stringify(now);
     this.#say({ ...now, time: Date.now() / 1000 });
   }
 
+  /** Whether the router answers. Without it, the PC may be the one that is cut off. */
+  tellLan(works) {
+    this.#say({ lan: works });
+  }
+
+  /** The PC goes to sleep or the app ends. A TrueNAS that stands by can take over. */
+  leave() {
+    if (!this.door.place) return Promise.resolve();
+    this.leaving = true;
+    this.#say({ leaving: true });
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, LEAVE_MS);
+      this.once("left", () => { clearTimeout(timer); resolve(); });
+    });
+  }
+
   /** After the PC slept, the engine's clock is behind. */
   woke() {
+    this.leaving = false;
     this.#say({ time: Date.now() / 1000 });
     this.#look();
   }
 
   async stop() {
+    if (!this.stopped) await this.leave();
     this.stopped = true;
     this.timers?.forEach(clearInterval);
     clearTimeout(this.retry);
@@ -85,6 +106,7 @@ class Link extends EventEmitter {
   #connect() {
     const child = this.wsl.link();
     this.child = child;
+    this.leaving = false;
     const started = Date.now();
     let ended = false;
     const end = (why) => {
@@ -115,6 +137,7 @@ class Link extends EventEmitter {
       this.log(`engine: ${told.text}`);
       this.emit("problem", told.text);
     }
+    if (told.event === "left") this.emit("left");
     if (told.event === "offline") {
       // Only this PC's internet being away is no reason. That comes back by itself.
       this.online().then((is) => { if (is && child === this.child) this.#usePipe("the engine has no internet"); });

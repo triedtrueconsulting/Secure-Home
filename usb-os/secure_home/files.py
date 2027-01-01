@@ -44,6 +44,8 @@ WAKE = RUN / "wake"
 IDLE = RUN / "kiosk" / "idle"
 # When the dashboard on the screen last asked for news, which it does every few seconds
 DASHBOARD = RUN / "dashboard"
+# Only there on a TrueNAS that stands by while the Windows PC runs the cameras
+PAUSED = RUN / "paused"
 # Since when this computer has no power, and what was said about it
 POWER = RUN / "power.json"
 

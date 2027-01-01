@@ -76,6 +76,7 @@ nav button[aria-current]::after { content: ""; position: absolute; left: 0; top:
 #alert, #watch-live { background: var(--alert); }
 
 #page { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#paused-band { flex: none; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); }
 #silent-band { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; flex: none; padding: 12px 24px; background: var(--text); color: var(--ground); }
 #silent-band .icon { width: 32px; height: 32px; }
 #silent-band div { flex: 1 1 280px; }

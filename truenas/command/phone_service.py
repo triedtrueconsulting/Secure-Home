@@ -119,6 +119,33 @@ class Phones:
             tokens = [phone["token"] for phone in self._phones]
         return any(hmac.compare_digest(each, given) for each in tokens)
 
+    def find(self, token: str) -> dict[str, Any] | None:
+        given = center.digest(token)
+        with self._lock:
+            for phone in self._phones:
+                if hmac.compare_digest(phone["token"], given):
+                    return phone
+        return None
+
+    def has(self, number: str) -> bool:
+        with self._lock:
+            return any(phone["id"] == number for phone in self._phones)
+
+    def only_pc(self, number: str) -> None:
+        """One Windows PC at a time. An earlier connection of it is of no use."""
+        with self._lock:
+            old = [
+                phone["id"]
+                for phone in self._phones
+                if phone.get("pc") and phone["id"] != number
+            ]
+        for one in old:
+            self.forget(one)
+
+    def forget(self, number: str) -> None:
+        with contextlib.suppress(center.Refused):
+            self.remove(number)
+
     def is_laptop(self, token: str) -> bool:
         given = center.digest(token)
         with self._lock:
@@ -154,7 +181,9 @@ class Phones:
                 "added": time.time(),
                 "token": center.digest(token),
                 # May hand over its cameras, and gets their video
-                "laptop": body.get("kind") == "laptop",
+                "laptop": body.get("kind") in ("laptop", "pc"),
+                # Runs the cameras itself, and this TrueNAS stands by
+                "pc": body.get("kind") == "pc",
             }
             center.write_json(self._saved, [*self._phones, phone])
             self._phones.append(phone)
@@ -293,6 +322,30 @@ class PhoneHandler(center.Handler):
             raise center.Refused(404, "Not found")
         self._send_json(200, {})
 
+    def _post_standby(self, path: str, body: dict[str, Any]) -> None:
+        """For the Windows PC, which runs the cameras while it is on."""
+        phone = self.server.door.find(self._token()) or {}
+        if not phone.get("pc"):
+            raise center.Refused(403, "Only the Windows PC may do that")
+        standby, answer = self.server.standby, {}
+        if path == "/start":
+            try:
+                answer = standby.start(phone["id"], body)
+            except (center.Refused, center.NoAnswer):
+                self.server.door.forget(phone["id"])
+                raise
+        elif path == "":
+            answer = standby.ask(body)
+        elif path == "/cameras":
+            standby.take_list(body)
+        elif path == "/leave":
+            standby.leave()
+        elif path == "/end":
+            standby.end()
+        else:
+            raise center.Refused(404, "Not found")
+        self._send_json(200, answer)
+
     def _speak(self) -> None:
         length = self.headers.get("Content-Length", "")
         if not re.fullmatch(r"\d{1,7}", length) or int(length) > MAX_SOUND:
@@ -322,6 +375,8 @@ class PhoneHandler(center.Handler):
             # ended, and a camera may have to wake up first.
             with self.server.laptop.fetch(self.path, 95, body) as answer:
                 self._send_json(answer.status, center.read_answer(answer))
+        elif self.path.startswith("/v1/standby"):
+            self._post_standby(self.path.removeprefix("/v1/standby"), body)
         elif self.path.startswith("/v1/station"):
             self._post_station(self.path.removeprefix("/v1/station"), body)
         else:
@@ -359,6 +414,7 @@ class PhoneServer(center.Server):
         self.door = page.phones
         self.laptop = page.laptop
         self.station = page.station
+        self.standby = page.standby
         self.cache = page.cache
         super().__init__(address, PhoneHandler, page.encryption)
 

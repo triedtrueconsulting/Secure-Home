@@ -40,7 +40,8 @@ class AppTextTest(unittest.TestCase):
         cls.text = make_text()
         cls.app = YAML(typ="safe").load(cls.text)
         [program] = [part for part in cls.app["x-program"] if len(part) > 5000]
-        packed = lzma.decompress(base64.b64decode(program))
+        program = "".join(program.split()).translate(str.maketrans(",.:", "${}"))
+        packed = lzma.decompress(base64.b85decode(program))
         cls.files = zipfile.ZipFile(io.BytesIO(packed))
         cls.changes = json.loads(cls.files.read("changes.json"))
 

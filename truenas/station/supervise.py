@@ -30,12 +30,18 @@ RUN = Path("/run/secure-home")
 ETC = Path("/etc/secure-home")
 VAR = Path("/var/lib")
 CLIPS = Path("/srv/secure-home/clips")
+# In memory, and shared with the page's program, which says who may use the cameras
+LEASE = Path("/lease")
+BOOT = Path("/proc/sys/kernel/random/boot_id")
+PAUSED = RUN / "paused"
 ORDERS = "/run/secure-home-orders.sock"
 USER = "secure-home"
 DOOR = 18790
 TELL_SECONDS = 60
 AGAIN_SECONDS = 5
 STOP_SECONDS = 10
+GUARD_SECONDS = 0.25
+LET_GO_SECONDS = 2
 
 
 @dataclass
@@ -45,6 +51,8 @@ class Service:
     # Which ways to run it belongs to. Empty for all of them.
     ways: tuple[str, ...] = ()
     needs: Path | None = None
+    # Connects to the cameras, which only one computer may do
+    cameras: bool = False
     words: tuple[str, ...] = ()
     program: subprocess.Popen | None = None
     wanted: bool = True
@@ -56,17 +64,25 @@ SERVICES = {
     "control": Service("secure_home.control"),
     "phones": Service("secure_home.phones", USER),
     "incidents": Service("secure_home.incidents"),
-    "clips": Service("secure_home.clips_only", USER, ("lite",), needs=ETC / "tapo.yml"),
+    "clips": Service(
+        "secure_home.clips_only",
+        USER,
+        ("lite",),
+        needs=ETC / "tapo.yml",
+        cameras=True,
+    ),
     "bridge": Service(
         "tapo_bridge",
         USER,
         ("helped",),
         needs=ETC / "tapo.yml",
         words=(str(ETC / "tapo.yml"), str(CLIPS)),
+        cameras=True,
     ),
     "copies": Service("secure_home.copies", USER, needs=ETC / "copies.json"),
 }
 _changing = threading.RLock()
+_said_using: bool | None = None
 
 
 def make_places() -> None:
@@ -188,7 +204,58 @@ def way_to_run() -> str:
     return "helped" if settings.get("server") else "lite"
 
 
+def may_use_cameras() -> bool:
+    """Whether the page's program said so a moment ago. See command/standby.py."""
+    try:
+        lease = json.loads((LEASE / "lease.json").read_text())
+        return (
+            lease["boot"] == BOOT.read_text().strip()
+            and time.monotonic() < lease["until"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def say_using(using: bool) -> None:
+    global _said_using
+    if using == _said_using:
+        return
+    _said_using = using
+    temporary = LEASE / "using.tmp"
+    temporary.write_text(json.dumps({"using": using}))
+    temporary.replace(LEASE / "using.json")
+
+
+def guard() -> None:
+    """Let go of the cameras the moment another computer may have them."""
+    while True:
+        time.sleep(GUARD_SECONDS)
+        allowed = may_use_cameras()
+        if allowed == PAUSED.exists():
+            if allowed:
+                PAUSED.unlink()
+            else:
+                PAUSED.touch()
+        if allowed:
+            continue
+        for service in SERVICES.values():
+            program = service.program
+            if service.cameras and program and program.poll() is None:
+                print("Another computer runs the cameras now", flush=True)
+                program.terminate()
+                try:
+                    program.wait(LET_GO_SECONDS)
+                except subprocess.TimeoutExpired:
+                    program.kill()
+                    program.wait()
+        with _changing:  # nothing is being started now
+            if not any(s.cameras and running(s) for s in SERVICES.values()):
+                say_using(False)
+
+
 def may_run(service: Service) -> bool:
+    if service.cameras and not may_use_cameras():
+        return False
     if service.ways and way_to_run() not in service.ways:
         return False
     return service.needs is None or service.needs.exists()
@@ -240,6 +307,13 @@ def look_after(now: float) -> None:
                     print(f"{name} ended and starts again", flush=True)
             should = service.wanted and may_run(service)
             if service.program is None and should and now >= service.again_at:
+                if service.cameras:
+                    # First say so, then look again. In the other order, the page's
+                    # program could hand the cameras out between the two.
+                    say_using(True)
+                    if not may_use_cameras():
+                        say_using(False)
+                        continue
                 start(service)
             elif service.program is not None and not should:
                 stop(service)
@@ -344,6 +418,9 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, end)
     signal.signal(signal.SIGINT, end)
+    say_using(False)
+    PAUSED.touch()
+    threading.Thread(target=guard, daemon=True).start()
     threading.Thread(target=take_orders, daemon=True).start()
     threading.Thread(target=open_door, args=(key,), daemon=True).start()
     print("This TrueNAS runs the cameras", flush=True)

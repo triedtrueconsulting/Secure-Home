@@ -82,7 +82,13 @@ def install(address: str, sha256: str) -> Path:
 
 def newest_here() -> Path | None:
     """An older version, for when the new one can't be downloaded."""
-    done = sorted(CODE.glob(f"*/{DONE}"), key=lambda path: path.stat().st_mtime)
+    done = [
+        path
+        for path in CODE.glob(f"*/{DONE}")
+        # One from before the page decided who uses the cameras would never let go.
+        if "LEASE" in (path.parent / "supervise.py").read_text()
+    ]
+    done.sort(key=lambda path: path.stat().st_mtime)
     return done[-1].parent if done else None
 
 

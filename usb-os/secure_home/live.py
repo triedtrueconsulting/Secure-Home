@@ -10,6 +10,8 @@ import urllib.request
 from collections.abc import Callable
 from http.client import HTTPResponse
 
+from . import files
+
 logger = logging.getLogger(__name__)
 
 BRIDGE = "http://127.0.0.1:8710"
@@ -74,6 +76,9 @@ class LiveProxy:
         ticket: int,
     ) -> None:
         try:
+            if files.PAUSED.exists():
+                other = "Windows PC" if files.on_nas() else "TrueNAS"
+                raise LiveError(f"The {other} runs the cameras now. Watch it there")
             source = self._ask_bridge(camera, by_itself)
         except LiveError as error:
             with self._lock:

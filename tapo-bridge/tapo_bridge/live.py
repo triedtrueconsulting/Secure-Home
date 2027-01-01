@@ -115,6 +115,9 @@ class LiveView:
             return f"The battery is at {battery}%, live view is off"
         return None
 
+    def is_recording(self) -> bool:
+        return self._recording
+
     def warnings(self) -> list[str]:
         if self._refused_small():
             return [

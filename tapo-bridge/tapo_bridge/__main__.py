@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from . import permit
 from .alerts import send_motion_alert
 from .camera import TapoCamera
 from .clips import ClipStore
@@ -44,6 +45,11 @@ class CameraParts:
     camera: SharedCamera
 
 
+def connect(host: str, password: str) -> TapoCamera:
+    permit.check()
+    return TapoCamera.reach(host, password)
+
+
 def set_up_camera(
     name: str,
     config: Config,
@@ -56,7 +62,7 @@ def set_up_camera(
     host = config.cameras[name]
     caretaker = Caretaker(name, config.settings[name])
     # One login per camera: the collector and live video take turns on it.
-    camera = SharedCamera(partial(TapoCamera.reach, host, password), caretaker)
+    camera = SharedCamera(partial(connect, host, password), caretaker)
     live_view = LiveView(
         camera,
         config.min_battery,
@@ -139,6 +145,8 @@ def main() -> None:
     if not password:
         sys.exit("Set TAPO_PASSWORD to the password of your Tapo account")
 
+    given = permit.is_given()
+    permit.end_when_changed(given)
     stopping = threading.Event()
     turns = threading.Semaphore(config.clips_at_once)
     board = MotionBoard()
@@ -163,8 +171,13 @@ def main() -> None:
     server = make_server(("", PORT), players, stores, parts, board)
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signal_number, lambda *_: stopping.set())
-    for thread in (*players.values(), *(one.collector for one in parts.values())):
-        thread.start()
+    for player in players.values():
+        player.start()
+    if given:
+        for one in parts.values():
+            one.collector.start()
+    else:
+        logger.info("%s. Only saved clips are played", permit.OTHER)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     logger.info("Serving %s on port %s", ", ".join(players), PORT)
 

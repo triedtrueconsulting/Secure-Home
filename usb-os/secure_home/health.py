@@ -90,6 +90,11 @@ NO_BRIDGE = row(
 )
 
 
+def paused_row() -> Row:
+    other = "Windows PC" if files.on_nas() else "TrueNAS"
+    return row("Connection", None, f"The {other} runs this camera now")
+
+
 def readable(name: str) -> str:
     return name.replace("_", " ")
 
@@ -584,7 +589,9 @@ class HealthWatch:
             name: camera_rows(name, camera, self.history.days_left(name, now))
             for name, camera in (bridge or {}).items()
         }
-        if bridge is None:
+        if files.PAUSED.exists():
+            cameras = {name: [paused_row()] for name in self._cameras()}
+        elif bridge is None:
             cameras = {name: [NO_BRIDGE] for name in self._cameras()}
         cameras |= frigate_rows(stats, set(cameras))
         return {

@@ -36,6 +36,8 @@ RIVAL_SECONDS = 60
 MAX_REQUEST = 65536
 CONTROL_HOST = "127.0.0.1:8080"
 CAMERA = re.compile(r"[a-z][a-z0-9_]{0,30}")
+# While a Windows PC is connected, its list counts.
+PC_ONLY = ("/api/cameras/add", "/api/cameras/remove", "/api/cameras/quality")
 PASSED_ON = ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
 # The control center draws its charts with styles, and plays video in the page.
 POLICY = (
@@ -62,6 +64,13 @@ class Station:
         self._former: dict[str, Any] | None = center.read_json(self._former_file, None)
         self.rival = False
         self._changing = threading.Lock()
+        # Set by center.py. Decides who may use the cameras. See standby.py
+        self.standby: Any = None
+        self._own_file = folder / "station-link.json"
+        # The way to the camera program, also while the page shows the Windows PC
+        self.own: dict[str, Any] | None = center.read_json(self._own_file, None)
+        if self.own is None and laptop.link and laptop.link["address"] == HOST:
+            self.keep(laptop.link)  # from before this was a file of its own
 
     @property
     def on(self) -> bool:
@@ -72,6 +81,13 @@ class Station:
         told = center.read_json(extras.SHARED / WANTED, {})
         return told if isinstance(told, dict) else {}
 
+    def networks(self) -> list[str]:
+        return [str(one) for one in self._wanted().get("networks", [])]
+
+    def keep(self, link: dict[str, Any]) -> None:
+        self.own = link
+        center.write_json(self._own_file, link)
+
     def _told(self) -> dict[str, Any]:
         path = extras.SHARED / "station.json"
         with contextlib.suppress(OSError):
@@ -81,8 +97,7 @@ class Station:
         return {}
 
     def ready(self) -> bool:
-        link = self._laptop.link
-        return self.on and bool(link) and link["address"] == HOST
+        return self.on and self.own is not None
 
     def view(self) -> dict[str, Any]:
         told = self._told()
@@ -93,6 +108,7 @@ class Station:
             "problem": told.get("problem") if self.on else None,
             "rival": self.on and self.rival,
             "port": PORT,
+            "standby": self.standby and self.standby.view(),
         }
 
     def turn_on(self, address: str) -> None:
@@ -107,7 +123,7 @@ class Station:
                 return
             center.write_json(extras.SHARED / WANTED, wanted)
             link = self._laptop.link
-            if link and link["address"] != HOST:
+            if link and link["address"] != HOST and link.get("kind") != "pc":
                 self._former = link
                 center.write_json(self._former_file, link)
 
@@ -116,6 +132,8 @@ class Station:
         with self._changing:
             center.write_json(extras.SHARED / WANTED, self._wanted() | {"on": False})
             former, self._former = self._former, None
+            self.own = None
+            self._own_file.unlink(missing_ok=True)
             self._former_file.unlink(missing_ok=True)
             self.rival = False
             if former:
@@ -207,6 +225,9 @@ class Station:
         """The way a phone connects, with a code that nobody has to type."""
         self.change("/api/phones/code", {})
         link = center.pair(HOST, self.get("/api/phones")["code"])
+        self.keep(link)
+        if self.standby and self.standby.paired:
+            return  # That one decides when the page shows it.
         self._laptop.use(link, same=False)
         print("This TrueNAS runs the cameras now")
 
@@ -263,6 +284,11 @@ class Dashboard(center.Handler):
             raise center.Refused(400, "That is not readable")
         if not self._known():
             raise center.Refused(401, "Sign in first")
+        standby = self.server.station.standby
+        if standby and standby.paired and self.path in PC_ONLY:
+            raise center.Refused(
+                400, "Do that on the Windows PC. This TrueNAS then does the same"
+            )
         if self.path == "/api/cameras/add" and self.server.station.rival:
             raise center.Refused(
                 400,

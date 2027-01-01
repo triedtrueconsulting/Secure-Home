@@ -56,6 +56,7 @@ from .handover import handover
 from .live import LiveError, LiveProxy
 from .lock import Locked, lock
 from .motion_live import WAIT_SECONDS, MotionLive
+from .standby import standby
 from .wifi_protect import EventLog
 
 try:
@@ -329,6 +330,8 @@ def news() -> dict[str, Any]:
         # Inside the Windows app the sensors for power, Wi-Fi and Bluetooth can't work.
         "windows": files.on_windows(),
         "nas": files.on_nas(),
+        # The other computer runs the cameras now. See standby.py.
+        "paused": files.PAUSED.exists(),
         "download_percent": windows.progress() if frigate == "downloading" else None,
         "wake": last_wake(),
         "newest_alert": newest_alert(),
@@ -594,6 +597,15 @@ def on_laptop_only(action: Any) -> Any:
     return run
 
 
+def on_nas_only(action: Any) -> Any:
+    def run(*body: dict[str, Any]) -> Any:
+        if not files.on_nas():
+            raise RequestError("This is only for the TrueNAS")
+        return action(*body)
+
+    return run
+
+
 def where_wifi_is(action: Any) -> Any:
     """The laptop has a Wi-Fi of its own, and the Windows app lends the PC's."""
 
@@ -630,6 +642,7 @@ READ = {
     "/api/copies": copies.view,
     "/api/reader": reader.view,
     "/api/nas-cameras": on_laptop_only(handover.view),
+    "/api/standby": on_windows_only(standby.view),
     "/api/cases": cases.view,
     "/api/plates": plates_view.view,
     "/api/sounds": sounds.view,
@@ -677,6 +690,9 @@ CHANGE = {
     "/api/reader/connect": reader.connect,
     "/api/nas-cameras/connect": on_laptop_only(handover.connect),
     "/api/nas-cameras/disconnect": on_laptop_only(handover.disconnect),
+    "/api/standby/connect": on_windows_only(standby.connect),
+    "/api/standby/disconnect": on_windows_only(standby.disconnect),
+    "/api/standby/cameras": on_nas_only(cameras.take_over),
     "/api/reader/disconnect": reader.disconnect,
     "/api/power": power,
     "/api/ai": on_windows_only(windows.set_ai),
@@ -934,6 +950,8 @@ def main() -> None:
     threading.Thread(target=motion.run, daemon=True).start()
     threading.Thread(target=health_watch.run, daemon=True).start()
     threading.Thread(target=moved.run, daemon=True).start()
+    if files.on_windows():
+        threading.Thread(target=standby.run, daemon=True).start()
     if not files.is_guest():
         threading.Thread(target=mains_watch.run, daemon=True).start()
         threading.Thread(target=give_back, daemon=True).start()

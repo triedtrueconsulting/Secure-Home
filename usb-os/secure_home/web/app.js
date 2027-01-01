@@ -510,6 +510,7 @@ async function showSystem() {
   });
   showAlertHours();
   if (status.windows) await showAi();
+  if (status.windows) showStandby(await get("/api/standby"));
   $("#phone-address").textContent = `https://${status.address ?? "secure-home.local"}:8971`;
   $("#motion-live").hidden = status.motion_live_enabled === undefined;
   $("#motion-live input").checked = Boolean(status.motion_live_enabled);
@@ -851,6 +852,16 @@ function showNasCameras({ host, done, problem }) {
     : `${where} takes over the cameras in a few minutes. Until then, this laptop runs them, so leave it on.${problem ? ` ${problem}.` : ""}`;
 }
 
+function showStandby({ host, holds, problem }) {
+  $("#standby-on").hidden = !host;
+  $("#standby-connect").hidden = Boolean(host);
+  if (!host) return;
+  const text = $("#standby-state");
+  text.className = problem ? "error" : "";
+  const now = holds ? "This PC runs the cameras." : "The TrueNAS runs the cameras, until this PC takes them back.";
+  text.textContent = problem ? `${now} ${problem}.` : `${now} The TrueNAS at ${host} takes over about a minute after the PC goes offline.`;
+}
+
 const READER = {
   running: "On.",
   starting: "Starting. This takes a minute.",
@@ -955,6 +966,10 @@ async function refresh() {
   }
   sleepOrWake();
   showHeader();
+  $("#paused-band").hidden = !status.paused;
+  $("#paused-band").textContent = status.nas
+    ? "The Windows PC runs the cameras now. This TrueNAS takes over by itself when the PC goes offline. Until then, you find new recordings on the PC, and here what the TrueNAS recorded itself."
+    : "The TrueNAS still runs the cameras. This PC takes them back in a moment.";
   showRecordings();
   if (!$("#asleep").hidden) return;
   if (tab === "watch") await showWatch();
@@ -1105,6 +1120,20 @@ $("#reader-stop").addEventListener("click", async () => {
 onSubmit($("#nas-cameras-connect"), async ({ host, code }) => {
   await post("/api/nas-cameras/connect", { host: host.value, code: code.value });
   $("#nas-cameras-connect").reset();
+});
+onSubmit($("#standby-connect"), async ({ host, code }) => {
+  await post("/api/standby/connect", { host: host.value, code: code.value });
+  $("#standby-connect").reset();
+});
+$("#standby-stop").addEventListener("click", async () => {
+  const error = $("#standby-on .error:last-child");
+  error.textContent = "";
+  try {
+    await post("/api/standby/disconnect", {});
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
 });
 $("#nas-cameras-stop").addEventListener("click", async () => {
   const error = $("#nas-cameras-on .error:last-child");

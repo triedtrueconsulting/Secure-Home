@@ -22,6 +22,11 @@ import make_package  # noqa: E402
 MAIN = "import importlib, os\n\nimportlib.import_module(os.environ['RUN']).main()\n"
 
 
+# Shorter than base64. Without the characters that mean something to Compose, JSON or a
+# program that fills in texts: $ " \\ { }
+INSTEAD = bytes.maketrans(b"${}", b",.:")
+
+
 def pack(contents: dict[str, bytes]) -> str:
     """A zip file that Python can run, compressed as a whole to make it smaller."""
     packed = io.BytesIO()
@@ -30,7 +35,7 @@ def pack(contents: dict[str, bytes]) -> str:
             # Always the same time, so that the same code gives the same text
             file.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), content)
     small = lzma.compress(packed.getvalue(), preset=9 | lzma.PRESET_EXTREME)
-    return base64.b64encode(small).decode()
+    return base64.b85encode(small).translate(INSTEAD).decode()
 
 
 def fill(app: Path, packed: str) -> str:

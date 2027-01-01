@@ -35,7 +35,7 @@ def _save(link: dict[str, Any]) -> None:
     shutil.chown(files.NAS_CAMERAS, group="secure-home")
 
 
-def _pair(host: str, code: str) -> dict[str, Any]:
+def pair_with(host: str, code: str, name: str, kind: str) -> dict[str, Any]:
     """Like a phone, with a code from the page. Neither side sends the code."""
     line, seen = dial(host, None, ANSWER_SECONDS)
     nonce = secrets.token_hex(16)
@@ -45,7 +45,7 @@ def _pair(host: str, code: str) -> dict[str, Any]:
     def proof(side: str) -> str:
         return hmac.new(key, f"{side}|{nonce}|{seen}".encode(), "sha256").hexdigest()
 
-    question = {"name": "Secure Home laptop", "kind": "laptop", "nonce": nonce}
+    question = {"name": name, "kind": kind, "nonce": nonce}
     try:
         line.request(
             "POST", "/v1/pair", json.dumps(question | {"proof": proof("phone")})
@@ -97,7 +97,7 @@ class Handover:
                 f"The TrueNAS can't reach cameras on this laptop's own Wi-Fi. Connect "
                 f"them to your router first: {', '.join(inside)}"
             )
-        link = _pair(host, code)
+        link = pair_with(host, code, "Secure Home laptop", "laptop")
         # Turns it on there. It has to download its program the first time.
         near = [*cameras.list_cameras().values(), host]
         ask(link, "/v1/station/start", {"near": near[:3]})

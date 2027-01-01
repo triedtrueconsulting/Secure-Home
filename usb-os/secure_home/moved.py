@@ -33,6 +33,8 @@ def look() -> None:
     """Note who is at each known address, and search for whoever is missing there."""
     if files.NAS_RUNS.exists():
         return  # The TrueNAS does this for its cameras.
+    if files.on_nas() and files.PAUSED.exists():
+        return  # The Windows PC does.
     known = {
         name: host
         for name, host in cameras.list_cameras().items()

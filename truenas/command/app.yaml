@@ -12,6 +12,7 @@ services:
       - tunnel:/tunnel:ro
       - copies:/copies:ro
       - shared:/shared
+      - lease:/lease
     environment: { RUN: center }
     ports:
       # All are encrypted. The pages ask for a password, and the phone app for a
@@ -38,7 +39,9 @@ services:
       - |
         import base64, lzma, runpy, sys
         with open("/tmp/app.zip", "wb") as file:
-            file.write(lzma.decompress(base64.b64decode(sys.argv[1])))
+            letters = str.maketrans(",.:", "$${}")
+            packed = "".join(sys.argv[1].split()).translate(letters)
+            file.write(lzma.decompress(base64.b85decode(packed)))
         runpy.run_path("/tmp/app.zip", run_name="__main__")
       - |
         @PROGRAM@
@@ -61,6 +64,7 @@ services:
       - station-state:/state
       - recordings:/srv/secure-home
       - shared:/shared
+      - lease:/lease
     # No "ports" on purpose. Everything goes through the page and its password.
     cpu_shares: 768
     mem_limit: 768m
@@ -163,6 +167,9 @@ volumes:
   code:
   station-state:
   recordings:
+  # Who may use the cameras now. In memory, because it is written every second.
+  lease:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m" }
   # A fixed name, because the app for plates and faces uses it too.
   shared:
     name: secure-home-shared

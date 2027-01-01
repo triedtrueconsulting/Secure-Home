@@ -156,9 +156,11 @@ def laptop_address(text: Any) -> str:
     return str(address)
 
 
-def name_of(address: str) -> str:
-    """What runs at an address, in the words of the page."""
-    return "camera program" if address == cameras.HOST else "laptop"
+def name_of(link: dict[str, Any]) -> str:
+    """What a connection leads to, in the words of the page."""
+    if link.get("kind") == "pc":
+        return "Windows PC"
+    return "camera program" if link["address"] == cameras.HOST else "laptop"
 
 
 def connect(
@@ -181,7 +183,8 @@ def connect(
         link.sock.settimeout(timeout)
     except OSError as error:
         link.close()
-        raise NoAnswer(f"The {name_of(address)} doesn't answer") from error
+        who = name_of({"address": address})
+        raise NoAnswer(f"The {who} doesn't answer") from error
     except NoAnswer:
         link.close()
         raise
@@ -261,10 +264,15 @@ class Laptop:
         for work in (self._listen, self._keep_looking, self._notice_silence):
             threading.Thread(target=work, daemon=True).start()
 
-    def use(self, link: dict[str, Any], same: bool) -> None:
-        """Start using a laptop that was just connected, or its new address."""
+    def use(self, link: dict[str, Any], same: bool | None) -> None:
+        """Start using a laptop that was just connected, or its new address.
+
+        With None for same, it is one that was used before, and knows itself how far.
+        """
         with self.changed:
             after = (self.link or {}).get("after", 0) if same else 0
+            if same is None:
+                after = link.get("after", 0)
             if not same:
                 self._home = {"cameras": [], "recordings": []}
             self.link = link | {"after": after}
@@ -294,7 +302,7 @@ class Laptop:
 
     @property
     def who(self) -> str:
-        return name_of(self.link["address"]) if self.link else "laptop"
+        return name_of(self.link) if self.link else "laptop"
 
     def say(self, title: str, text: str, **more: Any) -> None:
         """An alert of this page itself, or of a laptop that adds its sensors."""
@@ -310,7 +318,8 @@ class Laptop:
             return {
                 "time": time.time(),
                 "address": self.link["address"] if self.link else None,
-                "here": self.who != "laptop",
+                "here": self.who == "camera program",
+                "pc": self.who == "Windows PC",
                 "connected": self._connected,
                 "gone": self._gone,
                 "heard": self._heard[1],
@@ -376,7 +385,7 @@ class Laptop:
             return link, link.getresponse()
         except (OSError, http.client.HTTPException) as error:
             link.close()
-            who = name_of(used["address"])
+            who = name_of(used)
             raise NoAnswer(f"The {who} doesn't answer") from error
         except NoAnswer:
             link.close()
@@ -524,8 +533,14 @@ class Laptop:
             reason = (
                 "It may have lost its power or its Wi-Fi, or somebody switched it off."
             )
-            if self.who != "laptop":
+            if self.who == "camera program":
                 reason = "Restart the app on the TrueNAS."
+            elif self.who == "Windows PC":
+                # Without its questions, this TrueNAS would have taken over by now.
+                reason = (
+                    "It is on and runs the cameras, but lets nobody in. Allow Secure "
+                    "Home in its firewall, for private networks."
+                )
             self._add(
                 f"The {self.who} stopped answering",
                 f"{reason} Until it answers, no camera alerts arrive here.",
@@ -1149,6 +1164,8 @@ class Center(Server):
         self.phones = phone_service.Phones(
             state, phone_service.fingerprint(certificate)
         )
+        self.standby = standby.Standby(state, self.station, self.laptop, self.phones)
+        self.station.standby = self.standby
         super().__init__(address, Handler, encryption)
 
     def new_log_code(self) -> None:
@@ -1183,7 +1200,12 @@ def main() -> None:
     center.laptop.start()
     phones = phone_service.PhoneServer(("", phone_service.PORT), center)
     dashboard = cameras.DashboardServer(("", cameras.PORT), center)
-    for work in (phones.serve_forever, dashboard.serve_forever, center.station.run):
+    for work in (
+        phones.serve_forever,
+        dashboard.serve_forever,
+        center.station.run,
+        center.standby.run,
+    ):
         threading.Thread(target=work, daemon=True).start()
     print(f"Ready. Open https://<address of this TrueNAS>:{PORT} in a browser")
     center.serve_forever()
@@ -1193,3 +1215,4 @@ def main() -> None:
 import cameras
 import extras
 import phone_service
+import standby

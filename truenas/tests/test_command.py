@@ -21,7 +21,7 @@ from ruamel.yaml import YAML
 
 ROOT = Path(__file__).parents[2]
 COMMAND = ROOT / "truenas/command"
-sys.path[:0] = [str(COMMAND), str(ROOT / "usb-os")]
+sys.path[:0] = [str(COMMAND), str(ROOT / "usb-os"), str(ROOT / "tapo-bridge")]
 import center
 
 # The laptop's real service, so that both sides are tested together
@@ -473,7 +473,9 @@ class AppTextTest(unittest.TestCase):
         import base64
 
         self.assertEqual(self.services["receiver"]["command"], self.app["command"])
-        program = lzma.decompress(base64.b64decode(self.app["command"][-1]))
+        letters = str.maketrans(",.:", "${}")
+        packed = "".join(self.app["command"][-1].split()).translate(letters)
+        program = lzma.decompress(base64.b85decode(packed))
         packed = zipfile.ZipFile(io.BytesIO(program))
         receiver = (ROOT / "truenas/copies/receiver.py").read_bytes()
         self.assertEqual(packed.read("receiver.py"), receiver)
