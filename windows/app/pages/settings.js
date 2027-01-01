@@ -12,6 +12,7 @@ function showDrive() {
 
 function draw() {
   $("#folder").textContent = state.storage;
+  $("#engine-folder").textContent = state.engineFolder ?? "";
   $("#used").textContent = `${Math.round(state.used)} GB of ${state.maxGb} GB`;
   const own = state.storage.slice(0, 2);
   const names = state.drives.map(({ name, label, free }) => new Option(`${name} ${label} (${Math.floor(free / 1e9)} GB free)`.replace("  ", " "), name, false, name === own));

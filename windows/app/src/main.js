@@ -11,8 +11,8 @@ const { Alerts } = require("./alerts");
 const { Door, PhoneEntrance, WindowProxy } = require("./door");
 const host = require("./host");
 const { Link } = require("./link");
-const { KEEP_FREE_GB, Settings, engineFolder, largestSize, storageProblem, suggestSize, suggestStorage } = require("./settings");
-const { Setup, SetupError } = require("./setup");
+const { KEEP_FREE_GB, Settings, engineFolder, largestSize, newEngineFolder, storageProblem, suggestSize, suggestStorage } = require("./settings");
+const { EngineLost, Setup, SetupError } = require("./setup");
 const { Sounds } = require("./sounds");
 const { Wifi } = require("./wifi");
 const wsl = require("./wsl");
@@ -20,6 +20,7 @@ const wsl = require("./wsl");
 const HOME = "http://127.0.0.1:8080/";
 const FRIGATE = "http://127.0.0.1:5000/";
 const FOLDER = "Secure-Home";
+const LOCAL = () => path.join(process.env.LOCALAPPDATA ?? app.getPath("userData"), "Secure Home");
 const NETWORK_MS = 10_000;
 const LOG_BYTES = 2_000_000;
 const RETRY_PAGE_MS = 2000;
@@ -309,13 +310,13 @@ async function lockAfterStart() {
 }
 
 /** Make this PC ready, or find out that it is. Runs at every start, which also installs a new version. */
-async function prepare() {
+async function prepare(how = {}) {
   if (installing) return { result: "busy" };
   installing = true;
   lastProblem = null;
   updateTray();
   try {
-    const result = await setup.run((step, percent) => window.webContents.send("progress", step, percent));
+    const result = await setup.run((step, percent) => window.webContents.send("progress", step, percent), how);
     if (result === "ready") {
       startWithWindows(settings.values.startWithWindows);
       startEngine();
@@ -327,7 +328,7 @@ async function prepare() {
   } catch (error) {
     log(`Setup stopped: ${error.stack}`);
     lastProblem = error instanceof SetupError ? error.message : "Something unexpected went wrong. Restart the PC and open Secure Home again. If that does not help, save a report on this page.";
-    return { result: "problem", text: lastProblem };
+    return { result: error instanceof EngineLost ? "lost" : "problem", text: lastProblem, storage: settings.values.storage };
   } finally {
     installing = false;
     updateTray();
@@ -358,26 +359,20 @@ answer("install", async ({ drive, maxGb }) => {
   const { pc } = await setup.inspect();
   const text = storageProblem(pc.drives, drive, maxGb);
   if (text) return { result: "choice", text };
-  settings.save({ storage: `${drive}\\${FOLDER}`, maxGb, engineFolder: chooseEngineFolder(pc.drives, drive) });
+  settings.save({ storage: `${drive}\\${FOLDER}`, maxGb, engineFolder: settings.values.engineFolder ?? newEngineFolder(pc.drives, LOCAL(), [drive]) });
   makeStorage();
   const answered = await prepare();
   if (answered.result === "ready") show(ready ? "home" : "starting");
   return answered;
 });
 
-/** The engine itself is about 25 GB with Frigate. It is quickest on the drive Windows is on. */
-function chooseEngineFolder(drives, storageDrive) {
-  if (settings.values.engineFolder) return settings.values.engineFolder;
-  const local = app.getPath("userData");
-  const own = drives.find(({ name }) => local.toUpperCase().startsWith(name.toUpperCase()));
-  return own && own.free > 60e9 ? path.join(process.env.LOCALAPPDATA ?? local, "Secure Home", "engine") : `${storageDrive}\\${FOLDER}\\Engine`;
-}
-
-answer("retry", async () => {
-  const answered = await prepare();
+async function goOn(how) {
+  const answered = await prepare(how);
   if (answered.result === "ready") show(ready ? "home" : "starting");
   return answered;
-});
+}
+answer("retry", () => goOn());
+answer("replace-engine", () => goOn({ replace: true }));
 answer("restart-pc", () => execFile("shutdown.exe", ["/r", "/t", "0"]));
 answer("back", () => show(ready ? "home" : "starting"));
 answer("open-folder", () => shell.openPath(settings.values.storage));
@@ -389,6 +384,7 @@ async function currentState() {
   const status = await door.getJson("/api/status").catch(() => null);
   return {
     storage, maxGb, startWithWindows, openOnAlert, sound, fullScreen, signsIn,
+    engineFolder: settings.values.engineFolder,
     drives: drives.map((one) => ({ ...one, most: largestSize(one), suggested: suggestSize(one) })),
     drive: drive ?? null,
     used: status ? Math.max(maxGb * status.disk_used_percent / 100, 0) : 0,
@@ -443,6 +439,12 @@ answer("report", async () => {
   await add("The app", async () => fs.readFileSync(path.join(app.getPath("logs"), "secure-home.log"), "utf8").slice(-100_000));
   await add("The network of this PC", async () => (await host.runScript(path.join(SCRIPTS, "network.ps1"))).stdout);
   await add("Settings", async () => JSON.stringify(settings.values, null, 2));
+  await add("Folders", async () => {
+    const { engineFolder: engine, storage } = settings.values;
+    const size = (file) => { try { return `${(fs.statSync(file).size / 1e9).toFixed(1)} GB`; } catch (error) { return error.code; } };
+    const disk = path.join(engine ?? path.join(LOCAL(), "engine"), "ext4.vhdx");
+    return `${disk}: ${size(disk)}\r\n${storage}: ${storage && fs.existsSync(storage) ? "there" : "missing"}`;
+  });
   await add("WSL", async () => (await wsl.run(["--version"], { timeout: 20_000 })).output);
   await add("WSL systems", async () => (await wsl.run(["--list", "--verbose"], { timeout: 20_000 })).output);
   if (settings.values.setUp) {
@@ -500,7 +502,7 @@ app.whenReady().then(async () => {
     settings,
     resources: RESOURCES,
     temporary: app.getPath("temp"),
-    local: path.join(process.env.LOCALAPPDATA ?? app.getPath("userData"), "Secure Home"),
+    local: LOCAL(),
     log,
   });
 

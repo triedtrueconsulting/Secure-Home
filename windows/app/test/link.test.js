@@ -103,6 +103,22 @@ test("connects again, waiting longer each time", async (t) => {
   assert.deepEqual(events, ["ready", "lost", "lost"]);
 });
 
+test("goes around a network that gets blocked later, without a restart", async (t) => {
+  const { children, wsl, door, pipes } = start(t);
+  children[0].stdout.write(READY);
+  await settle();
+  const look = async (times) => { for (let n = 0; n < times; n += 1) { t.mock.timers.tick(15_000); await settle(); } };
+  door.up = false;
+  await look(2);
+  assert.equal(pipes.length, 0);
+  await look(1);
+  assert.equal(door.pipe, pipes[0]);
+  door.up = true; // reached through the pipe
+  await look(8);
+  assert.equal(wsl.stopped, 0);
+  assert.equal(children.length, 1);
+});
+
 test("restarts an engine that stopped answering", async (t) => {
   const { children, wsl, door } = start(t);
   children[0].stdout.write(READY);
