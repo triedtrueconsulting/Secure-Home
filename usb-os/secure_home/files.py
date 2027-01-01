@@ -24,6 +24,8 @@ TAPO_CONFIG = ETC / "tapo.yml"
 # The TrueNAS that this laptop gives its cameras to, and that they have been handed over
 NAS_CAMERAS = ETC / "nas-cameras.json"
 NAS_RUNS = ETC / "nas-runs-cameras"
+# On a TrueNAS, what its reader found in the clips. See clip_reads.py.
+READS = Path("/reads")
 TAPO_PASSWORD = ETC / "tapo.env"
 FRIGATE_CONFIG = DATA / "frigate" / "config.yml"
 CLIPS = DATA / "clips"
@@ -130,6 +132,15 @@ def way_to_run(settings: dict[str, Any]) -> str:
         return "lite"  # Nothing else may connect to the cameras then.
     helped = settings["mode"] == "lite" and settings["server"]
     return "helped" if helped else settings["mode"]
+
+
+def reads_clips() -> bool:
+    """Whether a program beside this one reads the plates and faces in saved clips."""
+    return on_nas() and (READS / "state.json").exists()
+
+
+def reads_plates(settings: dict[str, Any]) -> bool:
+    return way_to_run(settings) != "lite" or reads_clips()
 
 
 def save_settings(settings: dict[str, Any]) -> None:

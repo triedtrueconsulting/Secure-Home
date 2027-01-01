@@ -13,6 +13,7 @@ services:
       - copies:/copies:ro
       - shared:/shared
       - lease:/lease
+      - known:/known
     environment: { RUN: center }
     ports:
       # All are encrypted. The pages ask for a password, and the phone app for a
@@ -65,6 +66,7 @@ services:
       - recordings:/srv/secure-home
       - shared:/shared
       - lease:/lease
+      - reads:/reads:ro
     # No "ports" on purpose. Everything goes through the page and its password.
     cpu_shares: 768
     mem_limit: 768m
@@ -74,6 +76,35 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp:size=64m", "/run:size=16m"]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "2" }
+    command: *program
+  # Reads plates and faces in the recordings, and finds people, vehicles and animals. It
+  # comes after everything else: it only works while the processor has nothing better to
+  # do, can't change a recording, and the cameras and alerts go on without it.
+  reader:
+    image: python:3.13-slim
+    restart: unless-stopped
+    init: true
+    environment:
+      RUN: reader
+      PACKAGE: "@READER@"
+      PACKAGE_SHA256: "@READER_SHA256@"
+    volumes:
+      - recordings:/srv/secure-home:ro
+      - reader-code:/code
+      - reads:/reads
+      - known:/known:ro
+    cpu_shares: 2
+    mem_limit: 1g
+    oom_score_adj: 1000 # the first to go if the TrueNAS runs out of memory
+    pids_limit: 64
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH] # to read the recordings, which have another owner
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
     logging:
       driver: json-file
       options: { max-size: 1m, max-file: "2" }
@@ -167,6 +198,9 @@ volumes:
   code:
   station-state:
   recordings:
+  reader-code:
+  reads:
+  known:
   # Who may use the cameras now. In memory, because it is written every second.
   lease:
     driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m" }

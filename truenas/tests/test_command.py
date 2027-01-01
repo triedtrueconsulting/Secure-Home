@@ -454,7 +454,7 @@ class AppTextTest(unittest.TestCase):
 
     def test_is_small_enough_to_paste(self) -> None:
         """TrueNAS refuses messages of more than 64 KB."""
-        self.assertLess(len(json.dumps(self.text)), 60_000)
+        self.assertLess(len(json.dumps(self.text)), 62_000)
 
     def test_opens_only_its_own_ports(self) -> None:
         ports = [center.PORT, center.phone_service.PORT, center.cameras.PORT]

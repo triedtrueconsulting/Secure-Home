@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import center
+import known
 
 PORT = 8790
 CODE_SECONDS = 600
@@ -361,6 +362,13 @@ class PhoneHandler(center.Handler):
     def _post(self) -> None:
         if SPEAKER.fullmatch(self.path):
             self._speak()
+            return
+        if self.path == "/v1/standby/known":
+            # Before reading, because it can be large
+            if not (self.server.door.find(self._token()) or {}).get("pc"):
+                self.close_connection = True
+                raise center.Refused(401, "Only the Windows PC may do that")
+            self._send_json(200, known.take(known.read_large(self)))
             return
         body = self._read_body()
         if self.path == "/v1/pair":

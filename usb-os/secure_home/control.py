@@ -323,6 +323,7 @@ def news() -> dict[str, Any]:
         "mode": settings["mode"],
         "server": settings["server"],
         "frigate": frigate,
+        "reads_clips": files.reads_clips(),
         "address": local_address(),
         "disk_free_gb": disk["free_gb"],
         "disk_used_percent": disk["used_percent"],

@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from . import alerts, copies, files, silent, watch
+from . import alerts, clip_reads, copies, files, silent, watch
 from . import health_sensors as sensors
 from .away import WARN_DAYS, away
 
@@ -302,6 +302,7 @@ def computer_rows(
 ) -> list[Row]:
     windows = files.on_windows()
     rows = [_processor(), _drive(), _storage(storage), _memory(), _work(), _ai(stats)]
+    rows.append(_reads())
     if windows:
         text = "Windows does not pass on temperatures. The PC looks after its own"
         rows[0] = row("Temperature", None, text)
@@ -403,6 +404,21 @@ def _work() -> Row:
         text = "More work than it can do. Pictures are skipped and alerts come later"
         return row("Processor", None, text, level=100, unit="busy")
     return row("Processor", True, "Keeping up", level=min(busy, 100), unit="busy")
+
+
+def _reads() -> Row | None:
+    """The reader of plates and faces on a TrueNAS. It may be slow, never in the way."""
+    told = clip_reads.state()
+    if told is None:
+        return None
+    name, waiting = "Plates and faces", told["waiting"]
+    if told["state"] == "downloading":
+        return row(name, None, "Downloading what it needs to read them, once")
+    if told["state"] != "reading":
+        return row(name, None, "Not read now. Recording and alerts go on without it")
+    clips = "1 clip" if waiting == 1 else f"{waiting} clips"
+    text = f"Reading, {clips} waiting" if waiting else "Every clip is read"
+    return row(name, True, text)
 
 
 def _ai(stats: dict[str, Any] | None) -> Row | None:

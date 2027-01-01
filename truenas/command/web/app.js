@@ -498,9 +498,9 @@ async function showExtras() {
   faces.querySelector("a").href = `https://${location.hostname}:8971/faces`;
   faces.querySelectorAll("b")[1].textContent = plates?.owner_password ?? "";
   if (station.on) {
-    drawExtra("#plates", "Not available yet while this TrueNAS runs the cameras.");
+    drawExtra("#plates", "This TrueNAS reads them in its recordings, a little later than it records, because cameras and alerts come first. Look under Plates and Incidents in the control center. The Windows PC passes on the names and photos you added there.");
   } else if (!plates) {
-    drawExtra("#plates", "Not installed. It is a second app, secure-home-plates-faces, because it is large.");
+    drawExtra("#plates", "This starts by itself once this TrueNAS has cameras.");
   } else if (plates.ready) {
     drawExtra("#plates", plates.cameras.length
       ? `It is running, and looks at ${plates.cameras.map(readable).join(", ")}.`

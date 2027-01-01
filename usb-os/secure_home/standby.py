@@ -33,6 +33,7 @@ from tapo_bridge import permit
 from . import cameras, files, phones, windows
 from .handover import HOST, pair_with
 from .nas_cameras import PORT, NasError, ask, dial
+from .standby_known import Sender
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,8 @@ class Standby:
         self._searched_at: float | None = None
         self._nowhere = False
         self._sent_at = -float(SYNC_AGAIN_SECONDS)
+        self._names = Sender()
+        self._names_sent_at = -float(SYNC_AGAIN_SECONDS)
         self._fetching = threading.Lock()
         self._fetched_at = -float(CLIPS_AGAIN_SECONDS)
         self._asked_to_stop = -float(FORCE_SECONDS)
@@ -244,6 +247,7 @@ class Standby:
             question = {
                 "holding": holds(),
                 "digest": digest(told),
+                "known": self._names.digest(),
                 "address": (windows.host() or {}).get("address"),
             }
             try:
@@ -264,6 +268,10 @@ class Standby:
         if answer.get("need_cameras") and asked_at - self._sent_at > SYNC_AGAIN_SECONDS:
             self._sent_at = asked_at
             self._start(self._send_list, link, told)
+        names, sent = self._names.known, asked_at - self._names_sent_at
+        if names and answer.get("need_known") and sent > SYNC_AGAIN_SECONDS * 2:
+            self._names_sent_at = asked_at
+            self._start(self._names.send, link, names)
         due = asked_at - self._fetched_at > CLIPS_AGAIN_SECONDS
         recorded = answer.get("clips")
         if recorded and recorded != link.get("clips") and due:

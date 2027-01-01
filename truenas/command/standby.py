@@ -20,6 +20,7 @@ from typing import Any
 
 import cameras
 import center
+import known
 
 # In memory and shared with the camera program, because it is written all the time
 LEASE = Path("/lease")
@@ -330,6 +331,7 @@ class Standby:
             return {
                 "yours": self._is_clear(),
                 "need_cameras": ready and body.get("digest") != self._saved.get("list"),
+                "need_known": ready and body.get("known") not in (None, known.digest()),
                 "clips": self._saved.get("clips"),
                 "problem": None
                 if ready

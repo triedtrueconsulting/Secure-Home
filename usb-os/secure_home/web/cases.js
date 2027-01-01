@@ -181,7 +181,7 @@ export function mount(root, { openIncident, openPlate }) {
         : make("p", { className: "hint", textContent: page.reads_plates
           ? `None in the past ${plural(page.kept_days, "day")}. A vehicle shows up here when its plate is read on two visits.`
           : page.drives[0]?.id === "download"
-            ? "Plates are not read yet while the TrueNAS runs the cameras. You can still start a case yourself."
+            ? "The TrueNAS is still getting ready to read plates. You can already start a case yourself."
             : "This computer doesn't read plates itself. A TrueNAS can do it: see Plates and faces on the System page. You can still start a case yourself." }),
       make("h2", { textContent: "Your case files" }),
       cases.length ? make("div", { className: "files" }, ...cases)

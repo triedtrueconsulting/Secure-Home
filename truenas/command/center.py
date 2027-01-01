@@ -1196,6 +1196,7 @@ def make_certificate(folder: Path) -> Path:
 def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     os.umask(0o077)
+    known.prepare()
     center = Center(("", PORT), STATE)
     center.laptop.start()
     phones = phone_service.PhoneServer(("", phone_service.PORT), center)
@@ -1214,5 +1215,6 @@ def main() -> None:
 # At the end, because these parts build on this one
 import cameras
 import extras
+import known
 import phone_service
 import standby

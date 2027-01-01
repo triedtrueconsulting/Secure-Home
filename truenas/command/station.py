@@ -57,7 +57,7 @@ def install(address: str, sha256: str) -> Path:
     if (folder / DONE).exists():
         return folder
     tell("downloading")
-    print("Downloading the camera program", flush=True)
+    print("Downloading the program", flush=True)
     data = download(address, sha256)
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -92,9 +92,9 @@ def newest_here() -> Path | None:
     return done[-1].parent if done else None
 
 
-def clean_up(used: Path) -> None:
+def clean_up(used: Path, *kept: str) -> None:
     for folder in CODE.iterdir():
-        if folder.is_dir() and folder != used:
+        if folder.is_dir() and folder != used and folder.name not in kept:
             shutil.rmtree(folder, ignore_errors=True)
 
 

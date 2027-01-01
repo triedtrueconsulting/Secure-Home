@@ -29,7 +29,7 @@ def view() -> dict[str, Any]:
     chosen = stores.settings()
     shared = {
         "kept_days": chosen["kept_days"],
-        "reads_plates": files.way_to_run(chosen["all"]) != "lite",
+        "reads_plates": files.reads_plates(chosen["all"]),
     }
     if not (stores.FOLDER / "incidents.db").exists():
         return shared | {

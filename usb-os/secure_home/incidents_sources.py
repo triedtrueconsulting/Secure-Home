@@ -6,6 +6,7 @@ not changed is not stored twice.
 
 import json
 import logging
+import re
 import sqlite3
 import urllib.error
 import urllib.parse
@@ -50,6 +51,7 @@ CLOCK_WARNING_SECONDS = 120
 # Without clips, the same kind of animal is noted once in this time.
 ANIMALS_SECONDS = 600
 LONGEST_DESCRIPTION = 500
+CLIP = re.compile(r"\d+-\d+(?:[+-]\d+)?\.mp4")
 
 REPLAYED = "Frigate saw this in a clip played {late} later. Moved back to when it was recorded, to within a few seconds."
 UNMATCHED = "This camera's clips reach Frigate late, and this one could not be matched. The time is when Frigate saw it, not when it happened."
@@ -230,8 +232,12 @@ def event_signals(
         signal = _event_signal(event, camera, label, settings)
         if signal is None:
             continue
-        by_hand = (event.get("data") or {}).get("type") == "api"
-        if camera in clips and not by_hand:
+        data = event.get("data") or {}
+        by_hand = data.get("type") == "api"
+        if read_in := data.get("clip"):
+            # Read from the file itself, so the times are right. See clip_reads.py.
+            signal.data["clip"] = read_in
+        elif camera in clips and not by_hand:
             clip = _clip_of(event["start_time"], clips[camera])
             if clip is None and now - event["start_time"] < HOLD_SECONDS:
                 continue

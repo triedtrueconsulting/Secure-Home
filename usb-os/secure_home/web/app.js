@@ -326,9 +326,11 @@ async function mountPlates() {
   });
 }
 
-/** Only this project's own build of Frigate logs vehicles, so the page appears when it does. */
+/** Only this project's own build of Frigate logs vehicles, so the page appears when it does.
+ * A TrueNAS reads the plates in its clips instead. */
 async function showVehicles() {
   let vehicles;
+  if (status.reads_clips) $("[data-tab=vehicles]").hidden = false;
   if (status.mode === "full" && status.frigate === "running" && status.time - vehiclesAt >= VEHICLES_SECONDS) {
     vehiclesAt = status.time;
     const log = await get("/api/vehicles");
